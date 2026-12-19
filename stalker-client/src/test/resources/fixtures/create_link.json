@@ -1,0 +1,1 @@
+{"js":{"id":"","cmd":"ffmpeg http://stream.example.invalid/live/play/abc.ts?token=SECRET","streamer_id":0,"link_id":0,"load":0,"error":""}}

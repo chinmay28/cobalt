@@ -4,7 +4,8 @@ A native Android TV / Fire TV IPTV client for Stalker Middleware portals.
 The user experience mirrors STB Emulator: enter a portal URL and a MAC address,
 and the app logs in as a MAG set-top box and streams live channels.
 
-Status: design draft. No code yet.
+Status: v1 built to this design (milestones 1–5). Where the code differs from the draft,
+§15 says so.
 
 ## 1. Goals and non-goals
 
@@ -272,3 +273,39 @@ Profiles ──► Genres + Channels (two-pane) ──► Fullscreen player
   be an optional backend, so the TV client can stay thin? The `LiveTv`
   interface lets us add a second implementation later without UI changes.
 - Is full EPG (`get_epg_info`) worth it in v1, or is now/next enough?
+
+## 15. As built
+
+The modules, contracts and rules above are what the code does. Where it differs:
+
+- **MAC as a type.** `DeviceIdentity.mac` is a `MacAddress`, which only
+  `MacAddress.parse` makes, so an invalid MAC cannot reach the protocol.
+- **Keepalive.** `StalkerSession.keepAlive()` is a suspending loop the app runs in
+  `repeatOnLifecycle(STARTED)`: cancellation is what stops it in the background.
+- **Time in tests.** The protocol's only clock is `delay`, so the watchdog is tested
+  on the coroutine test scheduler's virtual time rather than through a clock object.
+  The catalog takes a `Clock` for staleness.
+- **Profiles on disk.** A typed DataStore holding JSON through kotlinx.serialization,
+  rather than Proto DataStore: the same atomic whole-document writes, without a
+  protobuf toolchain.
+- **Short EPG.** Cached in memory (it lives 15 minutes at most); only the channel
+  list is in Room. An entry also ends when the programme it calls "now" ends, and
+  failures are remembered for a minute so a portal without a guide is not asked on
+  every scroll.
+- **Discovery.** A remembered endpoint that stops answering (an HTTP error or a
+  non-portal reply) triggers discovery once before the login fails. A
+  `stalker_portal` endpoint keeps that segment in its Referer, as a MAG does.
+- **Stream limit.** `create_link` answering with a limit error is
+  `TooManyConnections`, and the player does not retry it; nor a refused MAC or an
+  expired account.
+- **Background.** Leaving the app stops the stream (to free the account's stream
+  slot) and resumes the same channel on return.
+- **Look.** The screens take SAND TV's design: its palette (navy `#0A0E17`, amber
+  `#D97706` / `#F59E0B`), the amber focus ring and lift, `.btn` / `.tab` / pill
+  controls, the code-box keypad (here for the MAC), overscan-safe padding, and the
+  gradient player bar with an amber progress line.
+- **App tests.** Robolectric walkthroughs run the real app against a fake portal
+  on MockWebServer: profile validation, the MAC keypad, login, browsing by genre,
+  watching, channel up, and focus returning to the playing channel. They also draw
+  `docs/screenshots`.
+

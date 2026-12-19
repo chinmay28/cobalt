@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Most Stalker portals, and the stream servers behind them, are plain HTTP on
+  hosts the user types in, so cleartext cannot be limited to a list of
+  domains. The app says so wherever a portal is http (see the profile editor
+  and the channel screen). HTTPS portals use the system's trust store.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

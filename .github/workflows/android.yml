@@ -1,0 +1,58 @@
+name: Build and test
+
+# Every module's unit tests, lint, the Robolectric app walkthroughs (which
+# redraw docs/screenshots), and a release APK to sideload.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Check and build the APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # versionCode is the commit count; a shallow clone would undercount.
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # The runner image ships the Android SDK; ANDROID_HOME points at it.
+      - name: Tests and lint
+        run: ./gradlew --no-daemon check
+
+      - name: Release APK
+        run: ./gradlew --no-daemon assembleRelease
+
+      # The FFmpeg audio decoder is native; an APK without it for both ARM
+      # ABIs builds fine and plays AC-3 in silence on sticks without AC-3.
+      - name: Check the FFmpeg decoder is in the APK
+        run: |
+          apk=$(ls app/build/outputs/apk/release/*.apk)
+          for abi in armeabi-v7a arm64-v8a; do
+            unzip -l "$apk" | grep -q "lib/$abi/libffmpegJNI.so" || { echo "no libffmpegJNI.so for $abi" >&2; exit 1; }
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipstb-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: docs/screenshots/*.png

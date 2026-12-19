@@ -1,0 +1,112 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+}
+
+// The version: 0.1.<commit count>, so each build installs over the last.
+// -PipstbVersionCode / -PipstbVersionName win, for a release to stamp.
+val commitCount: Int = (findProperty("ipstbVersionCode") as String?)?.toIntOrNull() ?: runCatching {
+    providers.exec {
+        commandLine("git", "rev-list", "--count", "HEAD")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim().toInt()
+}.getOrDefault(1)
+
+android {
+    namespace = "io.ipstb.tv"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "io.ipstb.tv"
+        // Fire OS 6: the 2nd-gen Fire TV Stick 4K / 4K Max and later.
+        minSdk = 25
+        targetSdk = 34
+        versionCode = commitCount.coerceAtLeast(1)
+        versionName = (findProperty("ipstbVersionName") as String?) ?: "0.1.$commitCount"
+
+        // Fire TVs are ARM: 32-bit userspace on most sticks, 64-bit on the newest.
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            // Signed with the release key when the build is handed one
+            // (ANDROID_KEYSTORE*), so each release installs over the last;
+            // otherwise the debug key, which sideloads but differs per machine.
+            signingConfig = System.getenv("ANDROID_KEYSTORE")?.takeIf { it.isNotEmpty() }?.let { path ->
+                signingConfigs.create("release") {
+                    storeFile = file(path)
+                    storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                    keyAlias = System.getenv("ANDROID_KEY_ALIAS")?.takeIf { it.isNotEmpty() } ?: "ipstb"
+                    keyPassword = System.getenv("ANDROID_KEY_PASSWORD")?.takeIf { it.isNotEmpty() }
+                        ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                }
+            } ?: signingConfigs.getByName("debug")
+        }
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+        // java.time arrived in API 26; Fire OS 6 is API 25.
+        isCoreLibraryDesugaringEnabled = true
+    }
+    kotlinOptions { jvmTarget = "17" }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.systemProperty("ipstb.screenshots", rootProject.file("docs/screenshots").absolutePath)
+            it.maxHeapSize = "2g"
+            // One JVM per test class: each app scenario starts the app afresh.
+            it.forkEvery = 1
+            // Where Robolectric fetches its Android jars, if not its default mirror.
+            (findProperty("robolectricRepo") as String?)?.let { url ->
+                it.systemProperty("robolectric.dependency.repo.url", url)
+            }
+        }
+    }
+    lint {
+        // A TV app has no touchscreen and no portrait mode; these checks are about phones.
+        disable += setOf("MissingLeanbackLauncher", "ImpliedTouchscreenHardware")
+    }
+}
+
+dependencies {
+    implementation(project(":stalker-client"))
+    implementation(project(":profiles"))
+    implementation(project(":catalog"))
+    implementation(project(":player"))
+
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.ui.tooling.preview)
+    debugImplementation(libs.compose.ui.tooling)
+    implementation(libs.tv.material)
+    implementation(libs.activity.compose)
+    implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.media3.ui)
+    implementation(libs.coil.compose)
+    implementation(libs.coroutines.android)
+
+    coreLibraryDesugaring(libs.desugar)
+
+    testImplementation(libs.junit4)
+    // The walkthrough: the real app under Robolectric, against a portal on
+    // MockWebServer, with each screen saved as a picture.
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.okhttp.mockwebserver)
+    debugImplementation(libs.compose.ui.test.manifest)
+}

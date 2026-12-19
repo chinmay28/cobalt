@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- SAND TV's palette: navy ground, amber accent. -->
+    <color name="ipstb_bg">#FF0A0E17</color>
+    <color name="ipstb_accent">#FFD97706</color>
+    <!-- The icon's plate, as SAND Harbor's. -->
+    <color name="ic_launcher_background">#030B26</color>
+</resources>
