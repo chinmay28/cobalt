@@ -55,9 +55,10 @@ JDK 17+ and the Android SDK (`ANDROID_HOME` or `local.properties`).
 `stalker-cli` logs in to a real portal from a terminal and prints genres, channels and a
 stream link: the protocol end to end with no TV in the way.
 
-Releases are cut by `.github/workflows/release.yml`: a push to `main` whose version
-(`v0.1.<commit count>`) has a section in [`CHANGELOG.md`](CHANGELOG.md) builds the APK
-and publishes a release with it attached as `ipstb.apk`. Any other push is skipped.
+Releases are cut by `.github/workflows/release.yml`: when a push to `main` finds a new
+section on top of [`CHANGELOG.md`](CHANGELOG.md) (`## v0.1.9`, say) that has no release yet,
+it builds the APK and publishes that release with it attached as `ipstb.apk`. Any other
+push is skipped.
 A release is signed with the key in `ANDROID_KEYSTORE` / `ANDROID_KEYSTORE_PASSWORD`
 (alias `ipstb`, or `ANDROID_KEY_ALIAS`) when set, and with the debug key otherwise.
 
