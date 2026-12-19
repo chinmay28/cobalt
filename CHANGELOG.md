@@ -1,12 +1,9 @@
 # Changelog
 
-Releases are `v0.1.PATCH`, where the patch number is the repository's commit
-count: the same number the app is stamped with as its `versionCode`.
-
-Each section below is the body of the corresponding GitHub release, and is what
-publishes it: when a push to `main` builds a version that has a section here,
-`.github/workflows/release.yml` builds the APK and publishes the release with it
-attached. A heading must name the version exactly.
+Each section below is the body of a GitHub release, and the newest one is what
+publishes: when a push to `main` finds a section on top whose version has no
+release yet, `.github/workflows/release.yml` builds the APK and publishes that
+release with it attached. To cut a release, add a section above the others.
 
 ## v0.1.9
 

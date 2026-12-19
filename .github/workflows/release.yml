@@ -3,12 +3,12 @@ name: Release
 # Builds the APK and publishes a GitHub release with it attached, the way SAND
 # TV's release does.
 #
-# The version is computed, not typed: v0.1.PATCH with PATCH the commit count
-# (the same number app/build.gradle.kts stamps as versionCode), so the full
-# history matters. The release body is the CHANGELOG.md section whose heading
-# names that version exactly, and that section is the gate: a push to main
-# whose version has no section is an ordinary commit and is skipped. A tag or
-# a manual dispatch without the section is an error.
+# The release is named by the newest "## vX.Y.Z" heading in CHANGELOG.md, and
+# that section is its body. A push to main publishes it when no release of that
+# name exists yet; once one does, later pushes are skipped until a new section
+# goes on top. So adding a section is what cuts a release, however the PR is
+# merged. The APK's versionCode is still the commit count, so each release
+# installs over the last.
 #
 # The APK is attached as ipstb.apk, a name that never changes, so
 # .../releases/latest/download/ipstb.apk is short enough to type into the Fire
@@ -17,8 +17,6 @@ name: Release
 on:
   workflow_dispatch:
   push:
-    tags:
-      - "v*"
     branches:
       - main
 
@@ -31,53 +29,50 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # the patch number is the commit count; shallow = 1
+          fetch-depth: 0 # versionCode is the commit count; shallow = 1
 
-      - name: Compute version
+      - name: Version and notes from CHANGELOG.md
         id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          PATCH="$(git rev-list --count HEAD)"
-          VERSION="v0.1.${PATCH}"
-          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "${VERSION}" ]; then
-            echo "tag ${GITHUB_REF_NAME} names a commit that builds ${VERSION}: refusing to publish it" >&2
+          VERSION="$(sed -n 's/^## \(v[0-9][0-9.]*\)[[:space:]]*$/\1/p' CHANGELOG.md | head -n 1)"
+          if [ -z "${VERSION}" ]; then
+            echo "CHANGELOG.md has no '## vX.Y.Z' section" >&2
             exit 1
           fi
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "patch=${PATCH}" >> "$GITHUB_OUTPUT"
-
-      - name: Release notes from CHANGELOG.md
-        id: notes
-        run: |
-          awk -v tag="${{ steps.version.outputs.version }}" '
+          awk -v tag="${VERSION}" '
             $0 == "## " tag { found = 1; next }
             /^## / && found { exit }
             found { print }
           ' CHANGELOG.md > notes.md
           if ! grep -q '[^[:space:]]' notes.md; then
-            if [ "${GITHUB_REF_TYPE}" = "branch" ] && [ "${GITHUB_EVENT_NAME}" = "push" ]; then
-              echo "no '## ${{ steps.version.outputs.version }}' section in CHANGELOG.md: not a release commit, skipping"
-              echo "release=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            echo "CHANGELOG.md has no '## ${{ steps.version.outputs.version }}' section: a version the changelog does not name must not be published" >&2
+            echo "the ${VERSION} section of CHANGELOG.md is empty" >&2
             exit 1
           fi
-          echo "release=true" >> "$GITHUB_OUTPUT"
+          if gh release view "${VERSION}" --json tagName >/dev/null 2>&1; then
+            echo "${VERSION} is already released: nothing new in CHANGELOG.md, skipping"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "patch=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@v4
-        if: steps.notes.outputs.release == 'true'
+        if: steps.version.outputs.release == 'true'
         with:
           distribution: temurin
           java-version: "17"
 
       - uses: gradle/actions/setup-gradle@v4
-        if: steps.notes.outputs.release == 'true'
+        if: steps.version.outputs.release == 'true'
 
       # The release key when the repository has one, so each release installs
       # over the last. Without it the APK is signed with this runner's debug
       # key: it sideloads fine, but needs the old one uninstalled first.
       - name: Release signing key
-        if: steps.notes.outputs.release == 'true'
+        if: steps.version.outputs.release == 'true'
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -92,7 +87,7 @@ jobs:
 
       # The runner image ships the Android SDK; ANDROID_HOME points at it.
       - name: Build ipstb.apk
-        if: steps.notes.outputs.release == 'true'
+        if: steps.version.outputs.release == 'true'
         run: |
           ./gradlew --no-daemon assembleRelease \
             -PipstbVersionName="${{ steps.version.outputs.version }}" \
@@ -108,18 +103,18 @@ jobs:
       # The FFmpeg audio decoder is native; an APK without it for both ARM ABIs
       # builds fine and plays AC-3 in silence on sticks without AC-3.
       - name: Check the FFmpeg decoder is in the APK
-        if: steps.notes.outputs.release == 'true'
+        if: steps.version.outputs.release == 'true'
         run: |
           for abi in armeabi-v7a arm64-v8a; do
             unzip -l dist/ipstb.apk | grep -q "lib/$abi/libffmpegJNI.so" || { echo "no libffmpegJNI.so for $abi" >&2; exit 1; }
           done
 
       - name: Checksums
-        if: steps.notes.outputs.release == 'true'
+        if: steps.version.outputs.release == 'true'
         run: (cd dist && sha256sum ipstb.apk > SHA256SUMS)
 
       - name: Publish release
-        if: steps.notes.outputs.release == 'true'
+        if: steps.version.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
