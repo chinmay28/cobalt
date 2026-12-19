@@ -1,0 +1,4 @@
+{"js":[
+{"id":"9002","ch_id":"101","name":"Late Bulletin","descr":"Headlines","start_timestamp":"1700003600","stop_timestamp":"1700007200"},
+{"id":"9001","ch_id":"101","name":"Evening News","descr":"","start_timestamp":1700000000,"stop_timestamp":1700003600}
+]}

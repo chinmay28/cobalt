@@ -1,0 +1,6 @@
+{"js":{"total_items":3,"max_page_items":14,"selected_item":0,"cur_page":0,"data":[
+{"id":"203","name":"Example Sports HD","number":"3","cmd":"ffmpeg http://localhost/ch/203_","logo":"http://example.invalid/logos/203.png","tv_genre_id":"11"},
+{"id":101,"name":"Example News","number":1,"cmd":"auto http://localhost/ch/101_","logo":"101.png","tv_genre_id":10},
+{"id":"102","name":"Example News 2","number":"2","cmd":"ffmpeg http://localhost/ch/102_","logo":"","tv_genre_id":"10"},
+{"name":"broken, no id","cmd":"x"}
+]}}
