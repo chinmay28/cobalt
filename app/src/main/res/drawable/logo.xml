@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The icon's television, on its own, for the app's screens. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="60"
+    android:viewportHeight="60">
+    <path android:fillColor="#030B26" android:pathData="M12,0h36a12,12 0 0 1 12,12v36a12,12 0 0 1 -12,12h-36a12,12 0 0 1 -12,-12v-36a12,12 0 0 1 12,-12z" />
+    <path android:fillColor="#0F1A3A" android:pathData="M14,20h32a5,5 0 0 1 5,5v16a5,5 0 0 1 -5,5h-32a5,5 0 0 1 -5,-5v-16a5,5 0 0 1 5,-5z" />
+    <path
+        android:strokeColor="#F59E0B"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M14,20h32a5,5 0 0 1 5,5v16a5,5 0 0 1 -5,5h-32a5,5 0 0 1 -5,-5v-16a5,5 0 0 1 5,-5z M23,10L30,20L37,10" />
+    <path android:fillColor="#F59E0B" android:pathData="M26,27L26,39L36,33Z" />
+</vector>

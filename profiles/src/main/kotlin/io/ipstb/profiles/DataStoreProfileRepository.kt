@@ -6,6 +6,9 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.Serializer
 import androidx.datastore.dataStoreFile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -84,8 +87,15 @@ public class DataStoreProfileRepository(private val store: DataStore<ProfileStor
     }
 
     public companion object {
-        public fun create(context: Context): DataStoreProfileRepository = DataStoreProfileRepository(
-            DataStoreFactory.create(ProfileStoreSerializer) { context.dataStoreFile("profiles.json") },
+        /**
+         * The app's repository. One per process: DataStore refuses a second
+         * instance on the same file until [scope] is cancelled.
+         */
+        public fun create(
+            context: Context,
+            scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+        ): DataStoreProfileRepository = DataStoreProfileRepository(
+            DataStoreFactory.create(ProfileStoreSerializer, scope = scope) { context.dataStoreFile("profiles.json") },
         )
     }
 }

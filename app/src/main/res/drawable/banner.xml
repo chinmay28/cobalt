@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The 320x180dp home-screen tile: the icon's television on its navy plate,
+     and the name, "IP" in the text colour and "STB" in amber, the way SAND TV
+     sets "SAND" against an amber "TV". -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path android:fillColor="#030B26" android:pathData="M0,0h320v180h-320z" />
+    <path
+        android:fillColor="#0F1A3A"
+        android:pathData="M38,66h62a8,8 0 0 1 8,8v38a8,8 0 0 1 -8,8h-62a8,8 0 0 1 -8,-8v-38a8,8 0 0 1 8,-8z" />
+    <path
+        android:strokeColor="#F59E0B"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M38,66h62a8,8 0 0 1 8,8v38a8,8 0 0 1 -8,8h-62a8,8 0 0 1 -8,-8v-38a8,8 0 0 1 8,-8z M55,46L69,66L83,46" />
+    <path android:fillColor="#F59E0B" android:pathData="M61,80L61,106L83,93Z" />
+    <path
+        android:strokeColor="#E2E8F0"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M132,68L132,112 M148,112L148,68L163,68Q175,68 175,79Q175,90 163,90L148,90" />
+    <path
+        android:strokeColor="#F59E0B"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M216,68L200,68Q188,68 188,79Q188,90 200,90L204,90Q216,90 216,101Q216,112 204,112L188,112 M228,68L258,68 M243,68L243,112 M270,68L270,112L286,112Q298,112 298,101Q298,90 286,90L270,90 M270,68L284,68Q295,68 295,79Q295,90 284,90" />
+</vector>

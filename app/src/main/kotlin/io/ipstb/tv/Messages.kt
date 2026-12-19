@@ -1,0 +1,60 @@
+package io.ipstb.tv
+
+import io.ipstb.player.FailReason
+import io.ipstb.profiles.FieldError
+import io.ipstb.stalker.PortalError
+
+/** A headline and a sentence or two: how every problem is put to the user. */
+data class Message(val title: String, val body: String)
+
+/** What each [PortalError] means to someone holding a remote. */
+object Messages {
+
+    fun portal(error: PortalError, host: String? = null): Message = when (error) {
+        PortalError.PortalNotFound -> Message(
+            "No portal at this address",
+            "Nothing at ${host ?: "this address"} answered as a Stalker portal. Check the address your " +
+                "provider gave you — it usually ends in /c/.",
+        )
+        PortalError.MacNotRegistered -> Message(
+            "This MAC address isn't registered",
+            "The portal turned away the box below. Ask your provider to register this exact MAC address, " +
+                "or correct it in the portal's settings.",
+        )
+        PortalError.AccountExpired -> Message(
+            "Your subscription has expired",
+            "The portal says this account has expired. Renew it with your provider, then try again.",
+        )
+        PortalError.TooManyConnections -> Message(
+            "Too many screens",
+            "This account is already streaming on as many devices as it allows. Stop playback on " +
+                "another one and try again.",
+        )
+        is PortalError.Http -> Message(
+            "The portal answered with an error",
+            "It replied HTTP ${error.code}. It may be down for a while; try again later.",
+        )
+        is PortalError.Network -> Message(
+            "Can't reach the portal",
+            "Check this TV's network connection, then try again.",
+        )
+        is PortalError.Malformed -> Message(
+            "The portal sent something unexpected",
+            "Its answer could not be read (${error.detail.take(80)}). It may not be a Stalker portal.",
+        )
+    }
+
+    fun playback(reason: FailReason): Message = when (reason) {
+        is FailReason.Portal -> portal(reason.error).let {
+            if (reason.error is PortalError.TooManyConnections) it else Message("This channel won't play", it.body)
+        }
+        is FailReason.Player -> Message("This channel won't play", "${reason.message}. The portal may have it off the air.")
+    }
+
+    fun field(error: FieldError): String = when (error) {
+        FieldError.REQUIRED -> "Required"
+        FieldError.INVALID_URL -> "Not a web address — try http://portal.example.com/c/"
+        FieldError.INVALID_MAC -> "Twelve hex digits, like 00:1A:79:12:34:56"
+        FieldError.TOO_LONG -> "Too long"
+    }
+}
