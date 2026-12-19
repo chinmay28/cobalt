@@ -19,7 +19,8 @@ which run the real app under Robolectric against a fake portal.
 
 1. On the Fire TV: *Settings → My Fire TV → Developer options*, and allow apps from
    unknown sources (for the Downloader app, or ADB debugging for `adb`).
-2. Build the APK (below), or take `ipstb-apk` from a CI run.
+2. Download the APK from the [latest release](https://github.com/chinmay28/ipstb/releases/latest)
+   (`https://github.com/chinmay28/ipstb/releases/latest/download/ipstb.apk`), or build it (below).
 3. `adb connect <fire-tv-ip> && adb install -r app/build/outputs/apk/release/app-release.apk`,
    or serve the APK on your network and open it in Downloader.
 
@@ -54,6 +55,8 @@ JDK 17+ and the Android SDK (`ANDROID_HOME` or `local.properties`).
 `stalker-cli` logs in to a real portal from a terminal and prints genres, channels and a
 stream link: the protocol end to end with no TV in the way.
 
+Publishing a GitHub release builds the APK and attaches it as `ipstb.apk`
+(`.github/workflows/release.yml`); it can also be run by hand for an existing tag.
 A release is signed with the key in `ANDROID_KEYSTORE` / `ANDROID_KEYSTORE_PASSWORD`
 (alias `ipstb`, or `ANDROID_KEY_ALIAS`) when set, and with the debug key otherwise.
 
