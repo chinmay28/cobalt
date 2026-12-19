@@ -1,0 +1,147 @@
+package io.ipstb.player
+
+import android.content.Context
+import android.os.Looper
+import androidx.annotation.OptIn
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import io.ipstb.stalker.Channel
+import io.ipstb.stalker.MagRequest
+import io.ipstb.stalker.Redact
+import io.ipstb.stalker.Stream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * The app's one ExoPlayer, driven by a [PlaybackSupervisor].
+ *
+ * Each link is played with the headers it came with ([Stream.headers]): the
+ * MAG's User-Agent and cookie, which some stream servers check.
+ */
+@OptIn(UnstableApi::class)
+public class PlayerController(
+    context: Context,
+    source: StreamSource,
+    scope: CoroutineScope,
+    forceSoftwareDecoder: Boolean = false,
+    policy: RetryPolicy = RetryPolicy(),
+    private val log: (String) -> Unit = {},
+) : MediaSink {
+
+    public val player: ExoPlayer = ExoPlayer.Builder(context, renderers(context, forceSoftwareDecoder))
+        .setLooper(Looper.getMainLooper())
+        .build()
+        .apply { playWhenReady = true }
+
+    private val supervisor = PlaybackSupervisor(source, this, scope, policy)
+
+    public val state: StateFlow<PlaybackState> = supervisor.state
+
+    /** The channel playing, or being opened. */
+    public val channel: Channel? get() = supervisor.channel
+
+    init {
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) supervisor.onPlaying()
+                // A live stream that ends has dropped: treat it as an error.
+                if (playbackState == Player.STATE_ENDED) supervisor.onPlayerError("The stream ended")
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                log("player error ${error.errorCodeName}")
+                supervisor.onPlayerError(describe(error))
+            }
+        })
+    }
+
+    public fun play(channel: Channel): Unit = supervisor.play(channel)
+
+    /** Stops playback and lets go of the stream (and the portal's stream slot). */
+    public fun stopPlayback(): Unit = supervisor.stop()
+
+    public fun release() {
+        supervisor.stop()
+        player.release()
+    }
+
+    override fun load(stream: Stream) {
+        log("playing ${Redact.url(stream.url)}")
+        val http = DefaultHttpDataSource.Factory()
+            .setUserAgent(stream.headers["User-Agent"] ?: MagRequest.USER_AGENT)
+            .setDefaultRequestProperties(stream.headers - "User-Agent")
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(10_000)
+            .setReadTimeoutMs(15_000)
+        val item = MediaItem.Builder().setUri(stream.url).apply {
+            if (StreamKind.of(stream.url) == StreamKind.HLS) setMimeType(MimeTypes.APPLICATION_M3U8)
+        }.build()
+        val media: MediaSource = when (StreamKind.of(stream.url)) {
+            StreamKind.HLS -> HlsMediaSource.Factory(http).createMediaSource(item)
+            StreamKind.PROGRESSIVE -> ProgressiveMediaSource.Factory(http, extractors()).createMediaSource(item)
+        }
+        player.setMediaSource(media)
+        player.prepare()
+        player.play()
+    }
+
+    override fun stop() {
+        player.stop()
+        player.clearMediaItems()
+    }
+
+    private companion object {
+        /**
+         * The TV's decoders first, falling back to FFmpeg for audio it cannot
+         * decode; with [forceSoftware], software video decoders ahead of
+         * hardware ones, for streams the hardware chokes on.
+         */
+        fun renderers(context: Context, forceSoftware: Boolean): DefaultRenderersFactory =
+            DefaultRenderersFactory(context)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+                .setEnableDecoderFallback(true)
+                .apply { if (forceSoftware) setMediaCodecSelector(softwareFirst) }
+
+        val softwareFirst = MediaCodecSelector { mime, secure, tunneling ->
+            MediaCodecUtil.getDecoderInfos(mime, secure, tunneling).sortedBy { !it.softwareOnly }
+        }
+
+        /** Live MPEG-TS from IPTV servers often starts mid-GOP; read it anyway. */
+        fun extractors(): DefaultExtractorsFactory = DefaultExtractorsFactory()
+            .setTsExtractorFlags(
+                DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                    DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS,
+            )
+            .setTsExtractorTimestampSearchBytes(1500 * 188)
+
+        fun describe(error: PlaybackException): String = when (error.errorCode) {
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "The stream server refused the stream"
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            -> "Could not reach the stream server"
+            PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> "Fell behind the live stream"
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+            -> "The stream could not be read"
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+            -> "This TV cannot decode the stream"
+            else -> "Playback failed (${error.errorCodeName})"
+        }
+
+    }
+}

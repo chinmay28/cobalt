@@ -19,3 +19,6 @@ rootProject.name = "ipstb"
 // Dependency direction: app → {catalog, profiles, player} → stalker-client.
 include(":stalker-client")
 include(":stalker-cli")
+include(":profiles")
+include(":catalog")
+include(":player")
