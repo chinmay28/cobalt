@@ -35,6 +35,11 @@ object Messages {
             "Nothing here on this portal",
             "The portal took this box but sent nothing back for this.",
         )
+        is PortalError.NoStream -> Message(
+            "Nothing to play here right now",
+            "The portal has no stream for this at the moment (it said \u201c${error.reason.take(40)}\u201d). " +
+                "It may be off air or not in your package. Try again in a moment, or pick another.",
+        )
         PortalError.TooManyConnections -> Message(
             "Too many screens",
             "This account is already streaming on as many devices as it allows. Stop playback on " +
@@ -54,11 +59,18 @@ object Messages {
         )
     }
 
-    fun playback(reason: FailReason): Message = when (reason) {
-        is FailReason.Portal -> portal(reason.error).let {
-            if (reason.error is PortalError.TooManyConnections) it else Message("This channel won't play", it.body)
+    /** Why something will not play: a channel if [live], else a film, episode or track. */
+    fun playback(reason: FailReason, live: Boolean = true): Message {
+        val title = if (live) "This channel won't play" else "This won't play"
+        return when (reason) {
+            is FailReason.Portal -> portal(reason.error).let {
+                if (reason.error is PortalError.TooManyConnections || reason.error is PortalError.NoStream) it else Message(title, it.body)
+            }
+            is FailReason.Player -> Message(
+                title,
+                "${reason.message}. " + if (live) "The portal may have it off the air." else "The portal may not have the file.",
+            )
         }
-        is FailReason.Player -> Message("This channel won't play", "${reason.message}. The portal may have it off the air.")
     }
 
     fun field(error: FieldError): String = when (error) {

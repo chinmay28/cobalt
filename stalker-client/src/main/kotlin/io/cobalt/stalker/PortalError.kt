@@ -27,6 +27,13 @@ public sealed interface PortalError {
      */
     public data class DeviceMismatch(val message: String) : PortalError
 
+    /**
+     * The portal would not give a link for this one channel or title:
+     * `nothing_to_play` and the like, its own word in [reason]. Off air, not
+     * in the package, or a passing hiccup at the portal.
+     */
+    public data class NoStream(val reason: String) : PortalError
+
     /** The account is already streaming on as many devices as it may. */
     public data object TooManyConnections : PortalError
 

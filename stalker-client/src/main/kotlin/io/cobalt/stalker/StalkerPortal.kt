@@ -221,28 +221,38 @@ public class StalkerPortal(
         }
         // Series files are linked through the VOD module, on every portal that has one.
         val type = if (item.section == MediaSection.SERIES) MediaSection.VOD.type else item.section.type
-        val url = try {
-            Parse.link(
-                call(
-                    listOf(
-                        "type" to type,
-                        "action" to "create_link",
-                        "cmd" to cmd,
-                        "series" to (item.episode?.toString() ?: ""),
-                        "forced_storage" to "",
-                        "disable_ad" to "0",
-                        "download" to "0",
-                        "force_ch_link_check" to "0",
-                    ),
+        suspend fun link(cmd: String): String = Parse.link(
+            call(
+                listOf(
+                    "type" to type,
+                    "action" to "create_link",
+                    "cmd" to cmd,
+                    "series" to (item.episode?.toString() ?: ""),
+                    "forced_storage" to "",
+                    "disable_ad" to "0",
+                    "download" to "0",
+                    "force_ch_link_check" to "0",
                 ),
-            )
+            ),
+        )
+        val url = try {
+            link(cmd)
         } catch (e: PortalException) {
-            // Some portals' VOD cmds are already links, and create_link has nothing to add.
-            val fallback = direct?.takeIf { e.error is PortalError.Malformed || e.error is PortalError.Http }
-            fallback ?: throw e
+            if (e.error !is PortalError.NoStream && e.error !is PortalError.Malformed && e.error !is PortalError.Http) throw e
+            // A server finds a film by /media/<id>.mpg in cmd; a list that
+            // gave the cmd some other shape gets "nothing to play". Ask as a
+            // MAG would, by the film's id, then fall back to a cmd that is
+            // already a link.
+            val byId = byIdCmd(item)?.takeIf { it != cmd }
+            val again = byId?.let { runCatching { link(it) }.getOrNull() }
+            again ?: direct ?: throw e
         }
         Stream(url, MagRequest.streamHeaders(config.identity))
     }
+
+    /** The cmd a MAG asks for a film by: `/media/<id>.mpg`. Null for anything but a film in the video club. */
+    private fun byIdCmd(item: MediaItem): String? =
+        if (item.section == MediaSection.VOD && item.kind == MediaKind.PLAYABLE && item.id.all(Char::isDigit)) "/media/${item.id}.mpg" else null
 
     override suspend fun accountInfo(): Result<List<Pair<String, String>>> = portalResult {
         Parse.accountInfo(call(listOf("type" to "account_info", "action" to "get_main_info")))

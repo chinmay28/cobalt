@@ -57,6 +57,12 @@ gets touch:
   buttons for the next, previous and last channel, the guide and the channel list; swipe up or
   down for the next or previous channel.
 - **A film or episode**: tap for the bar; tap or drag along it to seek, or use ⟲ 10 s and 30 s ⟳.
+- **Pause and stop live TV** from the banner; the mini-player has a stop button too.
+- **Cast** to a Chromecast or Google TV with the floating cast button (phones and tablets with Google
+  Play services). What is playing moves to the TV, and channels and films you choose then play there;
+  Stop casting brings it back to the phone. The TV fetches the stream itself, without the MAG headers
+  Cobalt sends, and plays HLS and MP4 best: a stream server that insists on the headers, or a plain
+  MPEG-TS channel, may not cast.
 
 ## Using it
 

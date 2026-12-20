@@ -185,6 +185,31 @@ class MediaLibraryTest {
     }
 
     @Test
+    fun `nothing to play for a film's cmd asks again by its id`() = runTest {
+        val fake = portal {
+            if (it.action != "create_link") return@portal null
+            if (it.query["cmd"] == "/media/42.mpg") FakePortal.ok("create_link.json")
+            else HttpResponse(200, """{"js":{"cmd":"","error":"nothing_to_play"}}""")
+        }
+        val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
+        val film = MediaItem(MediaSection.VOD, "42", "Film", cmd = "eyJ0eXBlIjoibW92aWUifQ==", kind = MediaKind.PLAYABLE, parent = MediaQuery(MediaSection.VOD))
+        val stream = s.mediaStream(film).getOrThrow()
+        assertTrue(stream.url.startsWith("http://stream.example.invalid/"))
+        assertEquals(listOf("eyJ0eXBlIjoibW92aWUifQ==", "/media/42.mpg"), fake.seen.filter { it.action == "create_link" }.map { it.query["cmd"] })
+    }
+
+    @Test
+    fun `nothing to play either way says so`() = runTest {
+        val fake = portal {
+            if (it.action == "create_link") HttpResponse(200, """{"js":{"cmd":"","error":"nothing_to_play"}}""") else null
+        }
+        val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
+        val film = MediaItem(MediaSection.VOD, "42", "Film", cmd = "/media/42.mpg", kind = MediaKind.PLAYABLE, parent = MediaQuery(MediaSection.VOD))
+        assertEquals(PortalError.NoStream("nothing_to_play"), s.mediaStream(film).portalError())
+        assertEquals(1, fake.seen.count { it.action == "create_link" })
+    }
+
+    @Test
     fun `a film's link comes from create_link`() = runTest {
         val fake = portal { if (it.action == "create_link") FakePortal.ok("vod_link.json") else null }
         val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
