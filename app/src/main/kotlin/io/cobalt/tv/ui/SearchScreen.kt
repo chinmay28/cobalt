@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -37,7 +38,10 @@ import io.cobalt.tv.SearchModel
 import io.cobalt.tv.ui.components.Brand
 import io.cobalt.tv.ui.components.CobaltSurface
 import io.cobalt.tv.ui.components.TvTextField
+import io.cobalt.tv.ui.components.RemoteHint
 import io.cobalt.tv.ui.theme.Cobalt
+import io.cobalt.tv.ui.theme.LocalLayout
+import io.cobalt.tv.ui.theme.screenPadding
 
 /**
  * One box for everything: channels by name or number as soon as two letters
@@ -50,9 +54,10 @@ fun SearchScreen(vm: AppViewModel, model: SearchModel) {
     val favourites by vm.favouriteIds.collectAsState()
     val box = remember { FocusRequester() }
     BackHandler { vm.closeSearch() }
-    LaunchedEffect(Unit) { runCatching { box.requestFocus() } }
+    val layout = LocalLayout.current
+    LaunchedEffect(Unit) { if (!layout.touch) runCatching { box.requestFocus() } }
 
-    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.ScreenPadding)) {
+    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.screenPadding)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             Brand()
             Text("Search", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
@@ -62,7 +67,7 @@ fun SearchScreen(vm: AppViewModel, model: SearchModel) {
             "Channel, film or series",
             ui.text,
             model::search,
-            placeholder = "OK to type",
+            placeholder = if (layout.touch) "Tap to type" else "OK to type",
             note = when {
                 !ui.searched -> "Type at least ${SearchModel.MIN_LENGTH} letters"
                 ui.loading -> "Asking the portal…"
@@ -70,10 +75,29 @@ fun SearchScreen(vm: AppViewModel, model: SearchModel) {
                 ui.error != null -> Messages.portal(ui.error!!).title
                 else -> null
             },
-            modifier = Modifier.width(560.dp),
+            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
             outerRequester = box,
         )
         Spacer(Modifier.height(16.dp))
+        if (layout.compact) {
+            // One column on a phone: each kind under its own heading.
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp)) {
+                heading("Channels", ui.channels.size)
+                items(ui.channels, key = { "c" + it.id }) { channel ->
+                    FoundChannel(
+                        channel,
+                        favourite = channel.id in favourites,
+                        onClick = { vm.watch(channel) },
+                        onLongClick = { vm.toggleFavourite(channel) },
+                    )
+                }
+                heading("Video club", ui.films.size)
+                items(ui.films, key = { "f" + it.id }) { MediaRow(it, Modifier, onClick = { vm.openFound(it) }) }
+                heading("Series", ui.series.size)
+                items(ui.series, key = { "s" + it.id }) { MediaRow(it, Modifier, onClick = { vm.openFound(it) }) }
+            }
+            return@Column
+        }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             Results("Channels", ui.channels.size, Modifier.weight(1f)) {
                 items(ui.channels, key = { "c" + it.id }) { channel ->
@@ -92,11 +116,15 @@ fun SearchScreen(vm: AppViewModel, model: SearchModel) {
                 items(ui.series, key = { "s" + it.id }) { MediaRow(it, Modifier, onClick = { vm.openFound(it) }) }
             }
         }
-        Text(
-            "OK  Type / open     Hold OK on a channel  Favourite     Back  Live TV",
-            style = Cobalt.Small.copy(color = Cobalt.Faint),
-            modifier = Modifier.padding(top = 10.dp),
-        )
+        RemoteHint("OK  Type / open     Hold OK on a channel  Favourite     Back  Live TV")
+    }
+}
+
+/** A kind's heading in the one column, when it found anything. */
+private fun androidx.compose.foundation.lazy.LazyListScope.heading(title: String, count: Int) {
+    if (count == 0) return
+    item(key = "h$title") {
+        Text("$title  $count", style = Cobalt.H2, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp))
     }
 }
 

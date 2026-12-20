@@ -56,6 +56,14 @@ import io.cobalt.tv.ui.components.ProgressLine
 import io.cobalt.tv.ui.components.VideoSurface
 import io.cobalt.tv.ui.components.rememberNow
 import io.cobalt.tv.ui.theme.Cobalt
+import io.cobalt.tv.ui.theme.LocalLayout
+import io.cobalt.tv.ui.theme.screenPadding
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
 
 private val time = TimeText()
@@ -74,6 +82,7 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
     val root = remember { FocusRequester() }
     val retry = remember { FocusRequester() }
     val failed = playback is PlaybackState.Failed
+    val touch = LocalLayout.current.touch
 
     fun showBanner() {
         banner = true
@@ -89,8 +98,9 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
     }
     LaunchedEffect(failed) { runCatching { (if (failed) retry else root).requestFocus() } }
 
+    // Back on a remote first puts the banner away; a phone's Back just leaves.
     BackHandler {
-        if (banner && !failed) banner = false else vm.backToBrowse()
+        if (banner && !failed && !touch) banner = false else vm.backToBrowse()
     }
 
     Box(
@@ -110,7 +120,22 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
                 }
             }
             .focusRequester(root)
-            .focusable(),
+            .focusable()
+            // A finger: tap shows or hides the banner, a swipe up or down changes channel.
+            .pointerInput(failed) {
+                if (!failed) detectTapGestures(onTap = { if (banner) banner = false else showBanner() })
+            }
+            .pointerInput(Unit) {
+                var travel = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { travel = 0f },
+                    onVerticalDrag = { _, dy -> travel += dy },
+                    onDragEnd = {
+                        val step = swipeStep(travel, size.height.toFloat())
+                        if (step != 0) vm.zap(step)
+                    },
+                )
+            },
     ) {
         VideoSurface(vm.player.player, Modifier.fillMaxSize())
 
@@ -128,7 +153,7 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(m.title, style = Cobalt.H2)
-                        Text(m.body, style = Cobalt.Lede, textAlign = TextAlign.Center, modifier = Modifier.width(460.dp).padding(top = 6.dp, bottom = 16.dp))
+                        Text(m.body, style = Cobalt.Lede, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 460.dp).padding(top = 6.dp, bottom = 16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Pill("Try again", onClick = vm::retry, modifier = Modifier.focusRequester(retry))
                             Pill("Channels", onClick = vm::backToBrowse)
@@ -145,7 +170,7 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            if (channel != null) Banner(session, channel)
+            if (channel != null) Banner(session, channel, touchControls = if (touch) ({ TouchControls(vm, onHide = { banner = false }) }) else null)
         }
     }
 }
@@ -170,7 +195,7 @@ private fun Chip(text: String) {
  * programme is.
  */
 @Composable
-private fun Banner(session: ActiveSession, channel: Channel) {
+private fun Banner(session: ActiveSession, channel: Channel, touchControls: (@Composable () -> Unit)?) {
     val now = rememberNow(10_000)
     val guide = rememberGuide(session, channel.id)
     val current = guide?.firstOrNull { it.startMillis <= now && now < it.endMillis }
@@ -180,7 +205,8 @@ private fun Banner(session: ActiveSession, channel: Channel) {
         Modifier
             .fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000), Color(0xF2000000))))
-            .padding(start = 48.dp, end = 48.dp, top = 48.dp, bottom = 32.dp),
+            .padding(Cobalt.screenPadding)
+            .padding(top = 24.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(channel.number.toString(), fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Cobalt.AccentBright, fontFamily = FontFamily.Monospace)
@@ -206,7 +232,36 @@ private fun Banner(session: ActiveSession, channel: Channel) {
             } else {
                 Spacer(Modifier.weight(1f))
             }
-            Text("▲▼ Channel    OK Hide    ▶❚❚ Last channel    ≡ Settings    Back List", style = Cobalt.Small.copy(color = Cobalt.Faint))
+            if (touchControls == null) {
+                Text("▲▼ Channel    OK Hide    ▶❚❚ Last channel    ≡ Settings    Back List", style = Cobalt.Small.copy(color = Cobalt.Faint))
+            }
         }
+        touchControls?.invoke()
     }
+}
+
+/** The banner's buttons on a touch screen, for what the remote's keys do on a TV. */
+@Composable
+private fun TouchControls(vm: AppViewModel, onHide: () -> Unit) {
+    Row(
+        Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Pill("▲ Next", onClick = { vm.zap(+1) })
+        Pill("▼ Previous", onClick = { vm.zap(-1) })
+        Pill("⟲ Last", onClick = vm::recall)
+        Pill("Guide", onClick = { vm.openGuide() })
+        Pill("Channels", onClick = vm::backToBrowse)
+        Pill("Hide", onClick = onHide)
+    }
+}
+
+/**
+ * A vertical swipe over [height] as a channel step: up (negative travel) is
+ * the next channel, down the previous; under a tenth of the screen is no swipe.
+ */
+internal fun swipeStep(travel: Float, height: Float): Int = when {
+    height <= 0f || kotlin.math.abs(travel) < height / 10f -> 0
+    travel < 0f -> +1
+    else -> -1
 }

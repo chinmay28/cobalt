@@ -1,5 +1,10 @@
 package io.cobalt.tv.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
+import io.cobalt.tv.ui.theme.LocalLayout
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -26,7 +31,7 @@ enum class ButtonStyle { Normal, Primary, Ghost }
  * A focusable surface the SAND way: a hairline border at rest; with focus, a
  * lighter fill, the blue ring, and a small lift.
  */
-@OptIn(ExperimentalTvMaterial3Api::class)
+@OptIn(ExperimentalTvMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun CobaltSurface(
     onClick: () -> Unit,
@@ -43,11 +48,26 @@ fun CobaltSurface(
     onLongClick: (() -> Unit)? = null,
     body: @Composable BoxScope.() -> Unit,
 ) {
+    // The TV surface answers the remote's OK, not a finger: on a touch screen
+    // a tap and a long press are taken here, and show as the press does.
+    val interactions = remember { MutableInteractionSource() }
+    val touch = LocalLayout.current.touch
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
         enabled = enabled,
-        modifier = modifier,
+        interactionSource = interactions,
+        modifier = if (touch) {
+            modifier.combinedClickable(
+                interactionSource = interactions,
+                indication = null,
+                enabled = enabled,
+                onLongClick = onLongClick,
+                onClick = onClick,
+            )
+        } else {
+            modifier
+        },
         shape = ClickableSurfaceDefaults.shape(shape),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = container,

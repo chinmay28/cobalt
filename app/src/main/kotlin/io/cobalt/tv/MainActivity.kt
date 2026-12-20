@@ -1,6 +1,15 @@
 package io.cobalt.tv
 
+import android.content.pm.ActivityInfo
 import android.os.Bundle
+import android.view.WindowManager
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.snapshotFlow
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import io.cobalt.tv.ui.theme.Layout
+import io.cobalt.tv.ui.theme.LocalLayout
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -42,13 +51,50 @@ class MainActivity : ComponentActivity() {
 
     private val vm: AppViewModel by viewModels()
 
+    /** A TV, driven by the remote, or a phone or tablet, driven by touch. */
+    internal val formFactor: FormFactor by lazy { FormFactor.of(this) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { CobaltTheme { AppRoot(vm) } }
+        // A TV is landscape; a phone turns as it is held, until something plays.
+        requestedOrientation = if (formFactor == FormFactor.TV) {
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        }
+        setContent {
+            CobaltTheme {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val layout = Layout.of(formFactor, maxWidth, maxHeight)
+                    CompositionLocalProvider(LocalLayout provides layout) { AppRoot(vm) }
+                }
+            }
+        }
+
+        // On a phone, a channel or film playing full screen takes the whole
+        // screen, sideways, with the system bars out of the way.
+        if (formFactor == FormFactor.TOUCH) {
+            lifecycleScope.launch {
+                snapshotFlow { vm.screen.isFullScreen }.collect(::fullScreen)
+            }
+        }
 
         // The portal's keepalive runs only while the app is on screen.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { vm.keepAlive() }
+        }
+    }
+
+    private fun fullScreen(on: Boolean) {
+        requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        if (on) {
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsetsCompat.Type.systemBars())
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            bars.show(WindowInsetsCompat.Type.systemBars())
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 

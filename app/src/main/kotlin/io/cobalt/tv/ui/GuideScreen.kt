@@ -55,7 +55,10 @@ import io.cobalt.tv.ui.components.CobaltSurface
 import io.cobalt.tv.ui.components.CobaltTab
 import io.cobalt.tv.ui.components.ProgressLine
 import io.cobalt.tv.ui.components.rememberNow
+import io.cobalt.tv.ui.components.RemoteHint
 import io.cobalt.tv.ui.theme.Cobalt
+import io.cobalt.tv.ui.theme.LocalLayout
+import io.cobalt.tv.ui.theme.screenPadding
 
 private val time = TimeText()
 
@@ -73,10 +76,17 @@ fun GuideScreen(vm: AppViewModel, browser: GuideBrowser) {
     val now = rememberNow()
     // Focus starts on the channel, and moves to what is on now once its day
     // is in: the first time only, so scrolling channels leaves it be.
-    var landed by remember { mutableStateOf(false) }
+    // A finger moves no focus, so there is nothing to land.
+    val layout = LocalLayout.current
+    var landed by remember { mutableStateOf(layout.touch) }
     BackHandler { vm.closeGuide() }
 
-    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.ScreenPadding)) {
+    if (layout.compact) {
+        CompactGuide(vm, browser, ui, channels, now, landed, onLanded = { landed = true })
+        return
+    }
+
+    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.screenPadding)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             Brand()
             Text("Guide", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -96,11 +106,55 @@ fun GuideScreen(vm: AppViewModel, browser: GuideBrowser) {
                 Day(vm, browser, shown, now, land = !landed, onLanded = { landed = true }, Modifier.weight(1f).fillMaxHeight())
             }
         }
-        Text(
-            "OK  Watch / play back     Hold OK  From the start     ◀  Channels     Back  Live TV",
-            style = Cobalt.Small.copy(color = Cobalt.Faint),
-            modifier = Modifier.padding(top = 10.dp),
-        )
+        RemoteHint("OK  Watch / play back     Hold OK  From the start     ◀  Channels     Back  Live TV")
+    }
+}
+
+/**
+ * The guide on a phone: the channels as chips to swipe through above the
+ * day, which takes the rest of the screen. Tap a programme to watch or play
+ * it back; hold it to start it from the beginning.
+ */
+@Composable
+private fun CompactGuide(
+    vm: AppViewModel,
+    browser: GuideBrowser,
+    ui: GuideUi?,
+    channels: List<Channel>,
+    now: Long,
+    landed: Boolean,
+    onLanded: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.screenPadding)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Brand(size = 24.dp, fontSize = 17)
+            Text("Guide", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            CobaltButton("Search", onClick = vm::openSearch, style = ButtonStyle.Ghost, compact = true)
+            CobaltButton("Live TV", onClick = vm::closeGuide, style = ButtonStyle.Ghost, compact = true)
+        }
+        val shown = channels.ifEmpty { listOfNotNull(ui?.channel) }
+        val chips = rememberLazyListState()
+        LaunchedEffect(Unit) {
+            val at = shown.indexOfFirst { it.id == ui?.channel?.id }
+            if (at > 1) chips.scrollToItem(at - 1)
+        }
+        LazyRow(
+            Modifier.padding(top = 8.dp),
+            state = chips,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(vertical = 4.dp),
+        ) {
+            items(shown, key = { it.id }) { channel ->
+                CobaltTab(
+                    "${channel.number}  ${channel.name}" + if (channel.catchupDays > 0) "  ⟲" else "",
+                    selected = channel.id == ui?.channel?.id,
+                    onClick = { browser.show(channel) },
+                )
+            }
+        }
+        if (ui != null) {
+            Day(vm, browser, ui, now, land = !landed, onLanded = onLanded, Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp))
+        }
     }
 }
 
@@ -109,11 +163,12 @@ private fun GuideChannels(channels: List<Channel>, selected: Channel?, onFocus: 
     val state = rememberLazyListState()
     val start = remember { FocusRequester() }
     val startId = remember { selected?.id }
+    val touch = LocalLayout.current.touch
     LaunchedEffect(Unit) {
         val at = channels.indexOfFirst { it.id == startId }
         if (at > 3) state.scrollToItem(at - 3)
         withFrameNanos { }
-        runCatching { start.requestFocus() }
+        if (!touch) runCatching { start.requestFocus() }
     }
     LazyColumn(modifier, state = state, verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(4.dp)) {
         items(channels, key = { it.id }) { channel ->
@@ -186,8 +241,15 @@ private fun Day(
                 style = Cobalt.Small,
             )
         }
+        // The day on show in view, even when it is the last of several.
+        val days = rememberLazyListState()
+        LaunchedEffect(ui.day) {
+            val at = ui.days.indexOf(ui.day)
+            if (at >= 0) days.animateScrollToItem(at)
+        }
         LazyRow(
             Modifier.padding(top = 8.dp, bottom = 8.dp),
+            state = days,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(4.dp),
         ) {
@@ -264,8 +326,10 @@ private fun ProgrammeRow(
                     time.range(programme),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 14.sp,
+                    maxLines = 1,
+                    softWrap = false,
                     color = if (live) Cobalt.AccentBright else Cobalt.Muted,
-                    modifier = Modifier.width(130.dp),
+                    modifier = Modifier.width(if (LocalLayout.current.compact) 122.dp else 130.dp),
                 )
                 Text(
                     programme.title,

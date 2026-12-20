@@ -6,6 +6,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +40,8 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import io.cobalt.tv.R
 import io.cobalt.tv.ui.theme.Cobalt
+import io.cobalt.tv.ui.theme.LocalLayout
+import io.cobalt.tv.ui.theme.screenPadding
 import kotlinx.coroutines.delay
 
 /** The icon and the name. */
@@ -148,7 +155,7 @@ fun Toast(text: String?, modifier: Modifier = Modifier) {
 @Composable
 fun NumberEntry(digits: String, modifier: Modifier = Modifier) {
     if (digits.isEmpty()) return
-    Box(modifier.fillMaxSize().padding(Cobalt.ScreenPadding), contentAlignment = Alignment.TopEnd) {
+    Box(modifier.fillMaxSize().padding(Cobalt.screenPadding), contentAlignment = Alignment.TopEnd) {
         Row(
             Modifier
                 .clip(RoundedCornerShape(14.dp))
@@ -169,7 +176,7 @@ fun CenterScreen(modifier: Modifier = Modifier, content: @Composable () -> Unit)
         modifier
             .fillMaxSize()
             .background(Cobalt.Bg)
-            .padding(Cobalt.ScreenPadding),
+            .padding(Cobalt.screenPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) { content() }
@@ -177,5 +184,37 @@ fun CenterScreen(modifier: Modifier = Modifier, content: @Composable () -> Unit)
 
 @Composable
 fun Lede(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = Cobalt.Lede, textAlign = TextAlign.Center, modifier = modifier.width(560.dp).padding(bottom = 18.dp))
+    Text(text, style = Cobalt.Lede, textAlign = TextAlign.Center, modifier = modifier.widthIn(max = 560.dp).padding(bottom = 18.dp))
+}
+
+/** The remote's keys for a screen, along the bottom; nothing on a touch screen, which has no remote. */
+@Composable
+fun RemoteHint(text: String, modifier: Modifier = Modifier) {
+    if (LocalLayout.current.touch) return
+    Text(text, style = Cobalt.Small.copy(color = Cobalt.Faint), modifier = modifier.padding(top = 10.dp), maxLines = 1)
+}
+
+/**
+ * Two columns side by side, each scrolling on its own; on a compact screen,
+ * one after the other in a single scrolling column.
+ */
+@Composable
+fun AdaptiveColumns(
+    modifier: Modifier = Modifier,
+    gap: Dp = 56.dp,
+    first: @Composable ColumnScope.() -> Unit,
+    second: @Composable ColumnScope.() -> Unit,
+) {
+    if (LocalLayout.current.compact) {
+        Column(modifier.verticalScroll(rememberScrollState())) {
+            first()
+            second()
+            Spacer(Modifier.height(24.dp))
+        }
+    } else {
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(gap)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), content = first)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), content = second)
+        }
+    }
 }
