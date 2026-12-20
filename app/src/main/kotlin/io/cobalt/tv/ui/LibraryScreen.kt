@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,6 +63,7 @@ import io.cobalt.tv.ui.components.CobaltTab
 import io.cobalt.tv.ui.components.rememberNow
 import io.cobalt.tv.ui.components.RemoteHint
 import io.cobalt.tv.ui.theme.Cobalt
+import io.cobalt.stalker.PortalError
 import io.cobalt.tv.ui.theme.LocalLayout
 import androidx.compose.runtime.snapshotFlow
 import io.cobalt.tv.ui.theme.screenPadding
@@ -283,6 +285,21 @@ private fun MediaList(
 private fun EmptyList(section: MediaSection, level: Level, onRetry: () -> Unit) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         when {
+            level.error == PortalError.NotOffered -> {
+                Text("No ${section.title.lowercase()} on this portal", style = Cobalt.H2)
+                Text(
+                    if (section == MediaSection.SERIES) {
+                        "The portal sent nothing back for its series section. Many portals keep series in the " +
+                            "Video club, in categories of their own."
+                    } else {
+                        "The portal sent nothing back for this section."
+                    },
+                    style = Cobalt.Lede,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 14.dp),
+                )
+                CobaltButton("Try again", onClick = onRetry, style = ButtonStyle.Ghost)
+            }
             level.error != null -> {
                 val m = Messages.portal(level.error)
                 Text(m.title, style = Cobalt.H2)

@@ -356,6 +356,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.Browse
     }
 
+    /** Stop on a phone: no more live TV, and the portal's stream slot let go, until a channel is chosen. */
+    fun stopWatching() {
+        player.stopPlayback()
+        if (screen == Screen.Player) screen = Screen.Browse
+    }
+
     // --- Video club, series, radio, karaoke, audio club ------------------
 
     /** The open session's media sections; null with no session. */

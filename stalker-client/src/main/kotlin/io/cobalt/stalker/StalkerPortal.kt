@@ -180,10 +180,15 @@ public class StalkerPortal(
             buildList {
                 add("type" to query.section.type)
                 add("action" to "get_ordered_list")
+                // As a MAG box asks: the category, and every genre within it.
+                // (genre narrows a category by genre; given the category's id
+                // too, most categories come back empty.)
                 if (query.section.hasCategories) {
                     add("category" to query.categoryId)
-                    add("genre" to query.categoryId)
+                    add("genre" to "*")
                 }
+                add("abc" to "*")
+                add("years" to "*")
                 add("p" to page.toString())
                 add("sortby" to "added")
                 add("fav" to "0")
@@ -196,7 +201,14 @@ public class StalkerPortal(
                 query.search?.takeIf { it.isNotBlank() }?.let { add("search" to it) }
             }
         }
-        Parse.mediaPage(call(params), query, base)
+        val js = try {
+            call(params)
+        } catch (e: PortalException) {
+            // An empty category, on portals that say so with no payload.
+            if (e.error != PortalError.NotOffered) throw e
+            return@portalResult MediaPage(emptyList(), total = 0, pageSize = null)
+        }
+        Parse.mediaPage(js, query, base)
     }
 
     override suspend fun mediaStream(item: MediaItem): Result<Stream> = portalResult {
@@ -262,20 +274,35 @@ public class StalkerPortal(
         return out.values.toList()
     }
 
-    /** An authenticated call, refreshing the login once if the portal has forgotten it. */
+    /**
+     * An authenticated call, refreshing the login once if the portal has
+     * forgotten it. Refused again after a good login, the box is not
+     * welcome; answered with nothing again, the portal has nothing for this.
+     */
     private suspend fun call(params: List<Pair<String, String>>): JsonElement {
         val first = login ?: error("open() the session first")
-        request(first, params)?.let { return it }
+        (request(first, params) as? Answer.Js)?.let { return it.js }
         val second = refresh(first)
-        return request(second, params) ?: fail(PortalError.MacNotRegistered)
+        return when (val again = request(second, params)) {
+            is Answer.Js -> again.js
+            Answer.Refused -> fail(PortalError.MacNotRegistered)
+            Answer.Nothing -> fail(PortalError.NotOffered)
+        }
     }
 
-    /** The payload, or null if the portal did not accept the token. */
-    private suspend fun request(with: Login, params: List<Pair<String, String>>): JsonElement? {
+    private sealed interface Answer {
+        data class Js(val js: JsonElement) : Answer
+        /** 401, 403 or "Authorization failed". */
+        data object Refused : Answer
+        /** No payload: a forgotten token, or nothing to say. */
+        data object Nothing : Answer
+    }
+
+    private suspend fun request(with: Login, params: List<Pair<String, String>>): Answer {
         val response = get(MagRequest.url(with.endpoint, params), MagRequest.headers(config.identity, with.base, with.token))
         return when (val reply = readReply(response.code, response.body)) {
-            Reply.Unauthorized -> null
-            is Reply.Payload -> reply.js.takeUnless { it.isEmptyPayload() }
+            Reply.Unauthorized -> Answer.Refused
+            is Reply.Payload -> if (reply.js.isEmptyPayload()) Answer.Nothing else Answer.Js(reply.js)
         }
     }
 

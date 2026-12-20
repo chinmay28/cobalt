@@ -83,6 +83,14 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
     val retry = remember { FocusRequester() }
     val failed = playback is PlaybackState.Failed
     val touch = LocalLayout.current.touch
+    // Paused by a finger (a remote has no pause on live TV): the banner stays up.
+    var paused by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            paused = !vm.player.player.playWhenReady
+            delay(300)
+        }
+    }
 
     fun showBanner() {
         banner = true
@@ -90,8 +98,8 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
     }
 
     LaunchedEffect(channel?.id) { showBanner() }
-    LaunchedEffect(bannerShown, banner) {
-        if (banner) {
+    LaunchedEffect(bannerShown, banner, paused) {
+        if (banner && !paused) {
             delay(5_000)
             banner = false
         }
@@ -161,16 +169,16 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
                     }
                 }
             }
-            else -> Unit
+            else -> if (paused) Centre { Chip("❚❚  Paused") }
         }
 
         AnimatedVisibility(
-            visible = banner && channel != null,
+            visible = (banner || paused) && channel != null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            if (channel != null) Banner(session, channel, touchControls = if (touch) ({ TouchControls(vm, onHide = { banner = false }) }) else null)
+            if (channel != null) Banner(session, channel, touchControls = if (touch) ({ TouchControls(vm, paused, onPause = { vm.player.togglePause(); paused = !paused }, onHide = { banner = false }) }) else null)
         }
     }
 }
@@ -242,11 +250,13 @@ private fun Banner(session: ActiveSession, channel: Channel, touchControls: (@Co
 
 /** The banner's buttons on a touch screen, for what the remote's keys do on a TV. */
 @Composable
-private fun TouchControls(vm: AppViewModel, onHide: () -> Unit) {
+private fun TouchControls(vm: AppViewModel, paused: Boolean, onPause: () -> Unit, onHide: () -> Unit) {
     Row(
         Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        Pill(if (paused) "▶ Play" else "❚❚ Pause", onClick = onPause)
+        Pill("■ Stop", onClick = vm::stopWatching)
         Pill("▲ Next", onClick = { vm.zap(+1) })
         Pill("▼ Previous", onClick = { vm.zap(-1) })
         Pill("⟲ Last", onClick = vm::recall)

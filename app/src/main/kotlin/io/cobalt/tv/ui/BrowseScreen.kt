@@ -286,6 +286,7 @@ private fun NowPlaying(vm: AppViewModel, session: ActiveSession, playback: Playb
                 }
                 Text("Tap for full screen", style = Cobalt.Small, modifier = Modifier.padding(top = 4.dp))
             }
+            CobaltButton("■", onClick = vm::stopWatching, style = ButtonStyle.Ghost, compact = true)
         }
     }
 }
