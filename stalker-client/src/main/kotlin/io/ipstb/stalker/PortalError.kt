@@ -13,6 +13,13 @@ public sealed interface PortalError {
 
     public data object AccountExpired : PortalError
 
+    /**
+     * The portal knows the MAC but has it tied to another box: the serial
+     * number, device IDs or signature sent are not the ones it registered.
+     * [message] is the portal's own reason, e.g. "Device conflict - device_id mismatch".
+     */
+    public data class DeviceMismatch(val message: String) : PortalError
+
     /** The account is already streaming on as many devices as it may. */
     public data object TooManyConnections : PortalError
 
