@@ -14,6 +14,33 @@ the version that commit builds; any other push is an ordinary commit. So a
 release commit adds its own section, with the number that commit will have on
 `main` (merge it as it is, without squashing, or the count changes).
 
+## v2026.12.23
+
+### Cast
+
+A floating cast button on a phone or tablet with Google Play services: pick a
+Chromecast or Google TV on the Wi-Fi and what is playing moves there; channels,
+films and catch-up you choose then play there, from fresh links. Stop casting
+brings playback back to the phone, a film from where it had got to. The TV
+fetches streams itself, without the MAG headers, so a stream server that
+insists on them, or a plain MPEG-TS channel, may not cast.
+
+### Fixes
+
+- Video club categories list their titles. Cobalt asked for the category
+  and also a genre with the category's id, which most portals read as "this
+  genre only": most categories came back empty.
+- A portal that does not run a series section no longer says the MAC isn't
+  registered. It says the section isn't there, and that many portals keep
+  series in the video club.
+- Films the portal answers "nothing_to_play" for are asked for again as a
+  MAG asks, by the film's id, and then by the link the list gave. When it
+  still has nothing, Cobalt says so plainly ("Nothing to play here right
+  now"), not that the portal's answer could not be read; and a film that
+  will not play is no longer called a channel.
+- On a phone, live TV pauses and stops: Pause/Play and Stop on the banner,
+  Stop on the mini-player.
+
 ## v2026.12.19
 
 ### Fixes on a phone
