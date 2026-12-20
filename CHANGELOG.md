@@ -14,6 +14,16 @@ the version that commit builds; any other push is an ordinary commit. So a
 release commit adds its own section, with the number that commit will have on
 `main` (merge it as it is, without squashing, or the count changes).
 
+## v2026.12.25
+
+### Films kept as files play
+
+Some portals keep a film as one or more files rather than under the film
+itself: asked for the film, they answer "nothing_to_play". Cobalt now does as
+a MAG box does and plays the film's first file. It takes only real file links
+from the portal's answer, so a portal that answers with some other list cannot
+start the wrong title.
+
 ## v2026.12.23
 
 ### Cast
