@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Ipstb" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
-        <item name="android:windowBackground">@color/ipstb_bg</item>
-        <item name="android:colorAccent">@color/ipstb_accent</item>
+    <style name="Theme.Cobalt" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/cobalt_bg</item>
+        <item name="android:colorAccent">@color/cobalt_accent</item>
     </style>
 </resources>

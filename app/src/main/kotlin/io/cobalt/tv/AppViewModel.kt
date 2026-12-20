@@ -1,0 +1,507 @@
+package io.cobalt.tv
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import io.cobalt.catalog.ChannelRepository
+import io.cobalt.catalog.EpgRepository
+import io.cobalt.player.PlaybackState
+import io.cobalt.player.PlayerController
+import io.cobalt.player.StreamSource
+import io.cobalt.profiles.Profile
+import io.cobalt.profiles.ProfileDraft
+import io.cobalt.player.item
+import io.cobalt.stalker.Channel
+import io.cobalt.stalker.MediaItem
+import io.cobalt.stalker.MediaSection
+import io.cobalt.stalker.Playable
+import io.cobalt.stalker.DiagnosticsLog
+import io.cobalt.stalker.Genre
+import io.cobalt.stalker.PortalError
+import io.cobalt.stalker.PortalException
+import io.cobalt.stalker.PortalUrl
+import io.cobalt.stalker.StalkerPortal
+import io.cobalt.stalker.portalError
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.util.TimeZone
+import java.util.UUID
+
+/** A portal the app is logged in to, and what hangs off it. */
+class ActiveSession(
+    val profile: Profile,
+    val portal: StalkerPortal,
+    val channels: ChannelRepository,
+    val epg: EpgRepository,
+    val endpoint: String,
+) {
+    val host: String = PortalUrl.normalize(profile.portalUrl)?.substringAfter("://") ?: profile.portalUrl
+    val cleartext: Boolean = endpoint.startsWith("http://")
+}
+
+/** Whether the channel list is being fetched, and how the last fetch went. */
+sealed interface CatalogStatus {
+    data object Idle : CatalogStatus
+    data object Updating : CatalogStatus
+    data class Failed(val error: PortalError) : CatalogStatus
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val graph = (app as CobaltApp).graph
+
+    var screen: Screen by mutableStateOf(Screen.Profiles)
+        private set
+
+    val profiles: StateFlow<List<Profile>?> = graph.profiles.profiles
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    var session: ActiveSession? by mutableStateOf(null)
+        private set
+
+    var catalogStatus: CatalogStatus by mutableStateOf(CatalogStatus.Idle)
+        private set
+
+    var selectedGenreId: String by mutableStateOf(Genre.ALL)
+        private set
+
+    /** Digits typed on the remote, shown while a number is being entered. */
+    var numberTyped: String by mutableStateOf("")
+        private set
+
+    var toast: String? by mutableStateOf(null)
+        private set
+
+    var forceSoftwareDecoder: Boolean by mutableStateOf(graph.settings.forceSoftwareDecoder)
+        private set
+
+    /** The one player. Replaced only when the decoder setting changes. */
+    var player: PlayerController by mutableStateOf(newPlayer())
+        private set
+
+    /** The channels of the genre on show: what Up and Down step through. */
+    val channelsInGenre: StateFlow<List<Channel>> =
+        snapshotFlow { session to selectedGenreId }
+            .flatMapLatest { (s, genre) -> s?.channels?.channels(genre) ?: flowOf(emptyList()) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Every channel: what the number keys look up. */
+    private val allChannels: StateFlow<List<Channel>> =
+        snapshotFlow { session }
+            .flatMapLatest { s -> s?.channels?.channels() ?: flowOf(emptyList()) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private var connectJob: Job? = null
+    /** The catalog fetches of the open session, cancelled with it. */
+    private val sessionJobs = mutableListOf<Job>()
+    private var numberJob: Job? = null
+    private var toastJob: Job? = null
+    private val numberEntry = ChannelNumberEntry()
+    private var previousChannel: Channel? = null
+    private var resumeOnForeground: Playable? = null
+
+    /** Where each film or episode was left, by id, to start there next time. */
+    private val positions = HashMap<String, Long>()
+
+    init {
+        // Open where the user left off, as a set-top box does.
+        viewModelScope.launch {
+            val last = graph.profiles.lastOpenedId.first() ?: return@launch
+            graph.profiles.get(last)?.let { if (screen == Screen.Profiles) connect(it) }
+        }
+    }
+
+    // --- Profiles -------------------------------------------------------
+
+    fun addProfile() {
+        screen = Screen.Editor(null)
+    }
+
+    fun editProfile(profile: Profile) {
+        screen = Screen.Editor(profile.id)
+    }
+
+    suspend fun profile(id: String): Profile? = graph.profiles.get(id)
+
+    /** Saves a valid draft. A new portal is opened straight away. */
+    fun saveProfile(id: String?, draft: ProfileDraft) {
+        viewModelScope.launch {
+            val previous = id?.let { graph.profiles.get(it) }
+            val profile = draft.toProfile(id ?: UUID.randomUUID().toString(), previous)
+            graph.profiles.save(profile)
+            if (previous == null || previous != profile) graph.catalog.clear(profile.id)
+            if (previous == null) connect(profile) else screen = Screen.Profiles
+        }
+    }
+
+    fun deleteProfile(profile: Profile) {
+        viewModelScope.launch {
+            if (session?.profile?.id == profile.id) closeSession()
+            graph.profiles.delete(profile.id)
+            graph.catalog.clear(profile.id)
+            showToast("Removed ${profile.name}")
+        }
+    }
+
+    fun showProfiles() {
+        connectJob?.cancel()
+        closeSession()
+        screen = Screen.Profiles
+    }
+
+    // --- Login ------------------------------------------------------------
+
+    fun connect(profile: Profile) {
+        connectJob?.cancel()
+        closeSession()
+        screen = Screen.Connecting(profile)
+        connectJob = viewModelScope.launch {
+            val portal = StalkerPortal(profile.portalConfig(TimeZone.getDefault().id), graph.http, log = ::note)
+            note(
+                "Logging in to ${profile.portalUrl} as ${profile.mac}, model ${profile.model}" +
+                    (profile.resolvedEndpoint?.let { ", endpoint $it from the last login" } ?: ""),
+            )
+            val opened = portal.open()
+            val account = opened.getOrElse {
+                val error = opened.portalError() ?: PortalError.Malformed("login")
+                note("Login failed: $error")
+                screen = Screen.LoginFailed(profile, error)
+                return@launch
+            }
+            note("Logged in at ${account.endpoint}")
+            if (account.endpoint != profile.resolvedEndpoint) graph.profiles.setResolvedEndpoint(profile.id, account.endpoint)
+            graph.profiles.setLastOpened(profile.id)
+            val s = ActiveSession(
+                profile = profile.copy(resolvedEndpoint = account.endpoint),
+                portal = portal,
+                channels = ChannelRepository(profile.id, graph.catalog, portal),
+                epg = EpgRepository(portal),
+                endpoint = account.endpoint,
+            )
+            session = s
+            selectedGenreId = Genre.ALL
+            screen = Screen.Browse
+            val firstFetch = viewModelScope.launch { refreshCatalog(s, force = true) }
+            sessionJobs += firstFetch
+            sessionJobs += viewModelScope.launch {
+                firstFetch.join()
+                while (true) {
+                    delay(60 * 60 * 1000L)
+                    refreshCatalog(s, force = false)
+                }
+            }
+            resumeLastChannel(s, firstFetch)
+        }
+    }
+
+    private suspend fun refreshCatalog(s: ActiveSession, force: Boolean) {
+        catalogStatus = CatalogStatus.Updating
+        val result = s.channels.refresh(force)
+        catalogStatus = result.portalError()?.let { CatalogStatus.Failed(it) } ?: CatalogStatus.Idle
+        result.portalError()?.let { note("Fetching channels failed: $it") }
+    }
+
+    fun refreshChannels() {
+        val s = session ?: return
+        viewModelScope.launch { refreshCatalog(s, force = true) }
+    }
+
+    fun clearChannelCache() {
+        val s = session ?: return
+        viewModelScope.launch {
+            graph.catalog.clear(s.profile.id)
+            s.epg.clear()
+            refreshCatalog(s, force = true)
+        }
+    }
+
+    /**
+     * Tunes the preview to the channel watched last: from the cache at once,
+     * or once the first fetch is in.
+     */
+    private suspend fun resumeLastChannel(s: ActiveSession, firstFetch: Job) {
+        val id = s.profile.lastChannelId ?: return
+        val channel = s.channels.channels().first().firstOrNull { it.id == id }
+            ?: run {
+                firstFetch.join()
+                s.channels.channels().first().firstOrNull { it.id == id }
+            }
+            ?: return
+        if (session === s && player.item == null) player.play(channel)
+    }
+
+    private fun closeSession() {
+        sessionJobs.forEach { it.cancel() }
+        sessionJobs.clear()
+        player.stopPlayback()
+        previousChannel = null
+        numberEntry.clear()
+        numberTyped = ""
+        val s = session ?: return
+        session = null
+        library = null
+        account = null
+        positions.clear()
+        catalogStatus = CatalogStatus.Idle
+        viewModelScope.launch { s.portal.close() }
+    }
+
+    /**
+     * The portal's keepalive, for as long as the caller runs it: the
+     * activity, while it is in the foreground.
+     */
+    suspend fun keepAlive() {
+        snapshotFlow { session }.collectLatest { it?.portal?.keepAlive() }
+    }
+
+    // --- Browsing and playing ---------------------------------------------
+
+    fun selectGenre(id: String) {
+        selectedGenreId = id
+    }
+
+    /** OK on a channel: watch it full screen, tuning to it first if it isn't on. */
+    fun watch(channel: Channel) {
+        if (player.channel?.id != channel.id || player.state.value is PlaybackState.Failed) tune(channel)
+        screen = Screen.Player
+    }
+
+    fun tune(channel: Channel) {
+        val current = player.channel
+        if (current != null && current.id != channel.id) previousChannel = current
+        player.play(channel)
+        val s = session ?: return
+        viewModelScope.launch { graph.profiles.setLastChannel(s.profile.id, channel.id) }
+    }
+
+    fun retry() {
+        (player.item ?: player.state.value.item)?.let { player.play(it) }
+    }
+
+    /** Up (+1) or Down (-1): the next channel in the list on show, wrapping round. */
+    fun zap(step: Int) {
+        val list = channelsInGenre.value.ifEmpty { allChannels.value }
+        if (list.isEmpty()) return
+        val at = list.indexOfFirst { it.id == player.channel?.id }
+        val next = if (at < 0) list.first() else list[(at + step).mod(list.size)]
+        tune(next)
+    }
+
+    /** Back to the channel before this one. */
+    fun recall() {
+        val previous = previousChannel ?: return showToast("No previous channel")
+        tune(previous)
+    }
+
+    /** A number key: gathered, then tuned after a pause or at four digits. */
+    fun digit(d: Int) {
+        val complete = numberEntry.push(d)
+        numberTyped = numberEntry.digits
+        numberJob?.cancel()
+        if (complete) {
+            commitNumber()
+        } else {
+            numberJob = viewModelScope.launch {
+                delay(1_500)
+                commitNumber()
+            }
+        }
+    }
+
+    private fun commitNumber() {
+        val number = numberEntry.take()
+        numberTyped = ""
+        if (number == null) return
+        val channel = allChannels.value.firstOrNull { it.number == number } ?: return showToast("No channel $number")
+        if (screen == Screen.Player) tune(channel) else watch(channel)
+    }
+
+    fun backToBrowse() {
+        screen = Screen.Browse
+    }
+
+    // --- Video club, series, radio, karaoke, audio club ------------------
+
+    /** The open session's media sections; null with no session. */
+    var library: LibraryBrowser? by mutableStateOf(null)
+        private set
+
+    /** Shows [section], keeping the live channel playing underneath until something else plays. */
+    fun openLibrary(section: MediaSection) {
+        val s = session ?: return
+        val browser = library ?: LibraryBrowser(s.portal, viewModelScope).also { library = it }
+        if (browser.ui.value?.section != section) browser.open(section)
+        screen = Screen.Library(section)
+    }
+
+    /** Back on the library's top level: to live TV. */
+    fun closeLibrary() {
+        if (player.item !is Channel) {
+            player.stopPlayback()
+            session?.profile?.lastChannelId?.let { id -> allChannels.value.firstOrNull { it.id == id }?.let(player::play) }
+        }
+        screen = Screen.Browse
+    }
+
+    /** OK on something in a media list: plays it, or opens it. */
+    fun activateMedia(item: MediaItem) {
+        val toPlay = library?.activate(item) ?: return
+        playMedia(toPlay)
+    }
+
+    fun playMedia(item: MediaItem) {
+        val from = screen as? Screen.Library ?: return
+        if (player.item?.id != item.id || player.state.value is PlaybackState.Failed || player.state.value is PlaybackState.Ended) {
+            player.play(item)
+            positions[item.id]?.let { resumeAt(item, it) }
+        }
+        screen = Screen.MediaPlayer(from)
+    }
+
+    /** Back from the film player: remembers where it was left, and stops it. */
+    fun closeMediaPlayer(from: Screen.MediaPlayer) {
+        rememberPosition()
+        player.stopPlayback()
+        screen = from.returnTo
+    }
+
+    private fun rememberPosition() {
+        val item = player.item as? MediaItem ?: return
+        if (item.isLive) return
+        val (at, length) = player.position()
+        // Near the end counts as watched: next time starts from the top.
+        if (length > 0 && at > length - 60_000) positions.remove(item.id) else if (at > 10_000) positions[item.id] = at
+    }
+
+    /** Seeks to [at] once [item] is playing, unless something else is by then. */
+    private fun resumeAt(item: MediaItem, at: Long) {
+        viewModelScope.launch {
+            val state = player.state.first { it is PlaybackState.Playing || it is PlaybackState.Failed || it.item?.id != item.id }
+            if (state is PlaybackState.Playing && state.item.id == item.id) {
+                player.seekTo(at)
+                showToast("Resumed at ${formatPosition(at)}")
+            }
+        }
+    }
+
+    /** The account as the portal describes it, for Settings; null until asked or on failure. */
+    var account: List<Pair<String, String>>? by mutableStateOf(null)
+        private set
+
+    fun loadAccount() {
+        val s = session ?: return
+        viewModelScope.launch { account = s.portal.accountInfo().getOrNull() ?: emptyList() }
+    }
+
+    // --- Settings ---------------------------------------------------------
+
+    fun openSettings() {
+        screen = Screen.Settings(returnTo = screen)
+    }
+
+    fun closeSettings(from: Screen.Settings) {
+        screen = from.returnTo
+    }
+
+    fun useSoftwareDecoder(on: Boolean) {
+        if (on == forceSoftwareDecoder) return
+        graph.settings.forceSoftwareDecoder = on
+        forceSoftwareDecoder = on
+        val playing = player.item
+        player.release()
+        player = newPlayer()
+        playing?.let { player.play(it) }
+    }
+
+    // --- Diagnostics ------------------------------------------------------
+
+    val diagnostics: DiagnosticsLog get() = graph.diagnostics
+
+    fun openDiagnostics() {
+        val here = screen
+        screen = Screen.Diagnostics(returnTo = if (here is Screen.Diagnostics) here.returnTo else here)
+    }
+
+    fun closeDiagnostics(from: Screen.Diagnostics) {
+        screen = from.returnTo
+    }
+
+    fun clearDiagnostics() {
+        graph.diagnostics.clear()
+    }
+
+    /** A line for logcat (redacted) and for the Diagnostics screen (as is). */
+    private fun note(message: String) {
+        log(message)
+        graph.diagnostics.note(message)
+    }
+
+    // --- The app in the background ----------------------------------------
+
+    /** Lets go of the stream: many accounts may have only one. */
+    fun onBackground() {
+        rememberPosition()
+        resumeOnForeground = player.item
+        player.stopPlayback()
+    }
+
+    fun onForeground() {
+        val item = resumeOnForeground ?: return
+        resumeOnForeground = null
+        if (session == null) return
+        player.play(item)
+        if (item is MediaItem) positions[item.id]?.let { resumeAt(item, it) }
+    }
+
+    // ----------------------------------------------------------------------
+
+    fun showToast(text: String) {
+        toast = text
+        toastJob?.cancel()
+        toastJob = viewModelScope.launch {
+            delay(3_000)
+            toast = null
+        }
+    }
+
+    private fun newPlayer() = PlayerController(
+        context = getApplication(),
+        source = StreamSource { item ->
+            val portal = session?.portal ?: return@StreamSource Result.failure(PortalException(PortalError.Malformed("no session")))
+            when (item) {
+                is Channel -> portal.streamUrl(item)
+                is MediaItem -> portal.mediaStream(item)
+            }
+        },
+        scope = viewModelScope,
+        forceSoftwareDecoder = graph.settings.forceSoftwareDecoder,
+        log = ::note,
+    )
+
+    override fun onCleared() {
+        player.release()
+    }
+}
+
+/** 1:05:09, or 4:09 under an hour. */
+fun formatPosition(millis: Long): String {
+    val total = millis / 1000
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    val sec = total % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+}

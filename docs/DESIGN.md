@@ -1,4 +1,4 @@
-# ipstb — Design
+# Cobalt — Design
 
 A native Android TV / Fire TV IPTV client for Stalker Middleware portals.
 The user experience mirrors STB Emulator: enter a portal URL and a MAC address,
@@ -50,7 +50,7 @@ Status: v1 built to this design (milestones 1–5). Where the code differs from 
 ## 3. Module layout
 
 ```
-ipstb/
+cobalt/
 ├── stalker-client/   # pure Kotlin/JVM: portal protocol, no Android deps
 ├── catalog/          # Android library: repository, Room cache, sync policy
 ├── profiles/         # Android library: profile model + DataStore persistence
@@ -300,10 +300,10 @@ The modules, contracts and rules above are what the code does. Where it differs:
   expired account.
 - **Background.** Leaving the app stops the stream (to free the account's stream
   slot) and resumes the same channel on return.
-- **Look.** The screens take SAND TV's design: its palette (navy `#0A0E17`, amber
-  `#D97706` / `#F59E0B`), the amber focus ring and lift, `.btn` / `.tab` / pill
+- **Look.** Cobalt, after the name and the icon: navy `#030824`, cobalt blue `#0047AB`
+  for what is chosen and `#3B7CFF` for focus (the layout is SAND TV's), the focus ring and lift, `.btn` / `.tab` / pill
   controls, the code-box keypad (here for the MAC), overscan-safe padding, and the
-  gradient player bar with an amber progress line.
+  gradient player bar with a blue progress line.
 - **App tests.** Robolectric walkthroughs run the real app against a fake portal
   on MockWebServer: profile validation, the MAC keypad, login, browsing by genre,
   watching, channel up, and focus returning to the playing channel. They also draw

@@ -1,0 +1,113 @@
+package io.cobalt.tv
+
+import android.os.Bundle
+import android.view.KeyEvent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import io.cobalt.tv.ui.BrowseScreen
+import io.cobalt.tv.ui.ConnectingScreen
+import io.cobalt.tv.ui.DiagnosticsScreen
+import io.cobalt.tv.ui.EditorScreen
+import io.cobalt.tv.ui.LibraryScreen
+import io.cobalt.tv.ui.MediaPlayerScreen
+import io.cobalt.tv.ui.LoginFailedScreen
+import io.cobalt.tv.ui.PlayerScreen
+import io.cobalt.tv.ui.ProfilesScreen
+import io.cobalt.tv.ui.SettingsScreen
+import io.cobalt.tv.ui.components.NumberEntry
+import io.cobalt.tv.ui.components.Toast
+import io.cobalt.tv.ui.theme.CobaltTheme
+import io.cobalt.tv.ui.theme.Cobalt
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+
+    private val vm: AppViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { CobaltTheme { AppRoot(vm) } }
+
+        // The portal's keepalive runs only while the app is on screen.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { vm.keepAlive() }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        vm.onForeground()
+    }
+
+    override fun onStop() {
+        vm.onBackground()
+        super.onStop()
+    }
+
+    /**
+     * The remote's keys, when nothing on screen took them ([RemoteAction] says
+     * which key means what). Watching or browsing live TV: digits tune, the
+     * channel keys and ◀◀ ▶▶ step through channels, ▶❚❚ returns to the last
+     * channel. Anywhere outside the editor: ≡ Menu opens Settings, Guide and
+     * Live go to the channel list. The film player and the editor handle their
+     * own keys.
+     */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val action = RemoteAction.of(keyCode) ?: return super.onKeyDown(keyCode, event)
+        val screen = vm.screen
+        val watching = screen == Screen.Browse || screen == Screen.Player
+        val handled = when {
+            screen is Screen.Editor || screen is Screen.MediaPlayer -> false
+            watching -> when (action) {
+                RemoteAction.DIGIT -> RemoteAction.digitOf(keyCode)?.let { vm.digit(it); true } ?: false
+                RemoteAction.CHANNEL_UP, RemoteAction.FAST_FORWARD -> { vm.zap(+1); true }
+                RemoteAction.CHANNEL_DOWN, RemoteAction.REWIND -> { vm.zap(-1); true }
+                RemoteAction.LAST_CHANNEL, RemoteAction.PLAY_PAUSE -> { vm.recall(); true }
+                RemoteAction.MENU -> { vm.openSettings(); true }
+                RemoteAction.GUIDE, RemoteAction.LIVE -> { if (screen == Screen.Player) vm.backToBrowse(); true }
+                else -> false
+            }
+            else -> when (action) {
+                RemoteAction.MENU -> { if (screen !is Screen.Settings) vm.openSettings(); true }
+                RemoteAction.GUIDE, RemoteAction.LIVE -> {
+                    if (screen is Screen.Library) vm.closeLibrary()
+                    true
+                }
+                else -> false
+            }
+        }
+        return handled || super.onKeyDown(keyCode, event)
+    }
+}
+
+@Composable
+private fun AppRoot(vm: AppViewModel) {
+    val profiles by vm.profiles.collectAsState()
+    Box(Modifier.fillMaxSize().background(Cobalt.Bg)) {
+        when (val screen = vm.screen) {
+            Screen.Profiles -> profiles?.let { ProfilesScreen(vm, it) }
+            is Screen.Editor -> EditorScreen(vm, screen.profileId)
+            is Screen.Connecting -> ConnectingScreen(vm, screen.profile)
+            is Screen.LoginFailed -> LoginFailedScreen(vm, screen.profile, screen.error)
+            Screen.Browse -> vm.session?.let { BrowseScreen(vm, it) }
+            Screen.Player -> vm.session?.let { PlayerScreen(vm, it) }
+            is Screen.Settings -> SettingsScreen(vm, screen)
+            is Screen.Diagnostics -> DiagnosticsScreen(vm, screen)
+            is Screen.Library -> LibraryScreen(vm, screen)
+            is Screen.MediaPlayer -> MediaPlayerScreen(vm, screen)
+        }
+        NumberEntry(vm.numberTyped)
+        Toast(vm.toast)
+    }
+}

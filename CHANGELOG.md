@@ -5,7 +5,33 @@ publishes: when a push to `main` finds a section on top whose version has no
 release yet, `.github/workflows/release.yml` builds the APK and publishes that
 release with it attached. To cut a release, add a section above the others.
 
-## v0.1.11
+## v0.2.0
+
+### Cobalt
+
+ipstb is now **Cobalt**: a new name, your icon on the home screen and a Fire TV
+banner, and a cobalt theme (the icon's deep navy, cobalt blue `#0047AB`, and a
+bright cobalt focus ring). It installs as a new app (`io.cobalt.tv`): uninstall
+ipstb, then download
+`https://github.com/chinmay28/ipstb/releases/latest/download/cobalt.apk`.
+
+### Video club, series, radio, karaoke and audio club
+
+**Video club** at the top of the channel list opens the portal's other
+sections: categories down the left, titles with posters and details, more
+loading as you scroll. OK plays a film, or opens a series into its seasons and
+episodes (older portals' numbered episodes too). A film left part-way resumes
+where it was. Sections the portal does not offer say so.
+
+### The Fire TV remote
+
+Select or ▶❚❚ pauses a film; ◀ ▶ and ◀◀ ▶▶ skip back 10 s and on 30 s. In live TV,
+◀◀ ▶▶ and the channel keys step through channels and ▶❚❚ returns to the last
+one. ≡ Menu opens Settings anywhere; Guide and Live go to the channel list.
+
+### Account
+
+Settings shows what the portal says about the account: tariff, expiry and the like.
 
 ### "Registered to another box"
 

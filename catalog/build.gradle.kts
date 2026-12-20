@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "io.ipstb.catalog"
+    namespace = "io.cobalt.catalog"
     compileSdk = 35
     defaultConfig { minSdk = 25 }
     compileOptions {

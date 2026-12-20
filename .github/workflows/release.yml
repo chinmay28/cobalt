@@ -10,8 +10,8 @@ name: Release
 # merged. The APK's versionCode is still the commit count, so each release
 # installs over the last.
 #
-# The APK is attached as ipstb.apk, a name that never changes, so
-# .../releases/latest/download/ipstb.apk is short enough to type into the Fire
+# The APK is attached as cobalt.apk, a name that never changes, so
+# .../releases/latest/download/cobalt.apk is short enough to type into the Fire
 # TV's Downloader app.
 
 on:
@@ -86,19 +86,19 @@ jobs:
           echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
 
       # The runner image ships the Android SDK; ANDROID_HOME points at it.
-      - name: Build ipstb.apk
+      - name: Build cobalt.apk
         if: steps.version.outputs.release == 'true'
         run: |
           ./gradlew --no-daemon assembleRelease \
-            -PipstbVersionName="${{ steps.version.outputs.version }}" \
-            -PipstbVersionCode="${{ steps.version.outputs.patch }}"
+            -PcobaltVersionName="${{ steps.version.outputs.version }}" \
+            -PcobaltVersionCode="${{ steps.version.outputs.patch }}"
           apks=(app/build/outputs/apk/release/*.apk)
           if [ "${#apks[@]}" -ne 1 ] || [ ! -f "${apks[0]}" ]; then
             echo "expected exactly one release APK, found: ${apks[*]}" >&2
             exit 1
           fi
           mkdir -p dist
-          cp "${apks[0]}" dist/ipstb.apk
+          cp "${apks[0]}" dist/cobalt.apk
 
       # The FFmpeg audio decoder is native; an APK without it for both ARM ABIs
       # builds fine and plays AC-3 in silence on sticks without AC-3.
@@ -106,12 +106,12 @@ jobs:
         if: steps.version.outputs.release == 'true'
         run: |
           for abi in armeabi-v7a arm64-v8a; do
-            unzip -l dist/ipstb.apk | grep -q "lib/$abi/libffmpegJNI.so" || { echo "no libffmpegJNI.so for $abi" >&2; exit 1; }
+            unzip -l dist/cobalt.apk | grep -q "lib/$abi/libffmpegJNI.so" || { echo "no libffmpegJNI.so for $abi" >&2; exit 1; }
           done
 
       - name: Checksums
         if: steps.version.outputs.release == 'true'
-        run: (cd dist && sha256sum ipstb.apk > SHA256SUMS)
+        run: (cd dist && sha256sum cobalt.apk > SHA256SUMS)
 
       - name: Publish release
         if: steps.version.outputs.release == 'true'
@@ -124,7 +124,7 @@ jobs:
             exit 0
           fi
           gh release create "${VERSION}" \
-            dist/ipstb.apk \
+            dist/cobalt.apk \
             dist/SHA256SUMS \
             --target "${GITHUB_SHA}" \
             --title "${VERSION}" \

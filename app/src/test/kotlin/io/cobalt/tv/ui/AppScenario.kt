@@ -1,0 +1,100 @@
+package io.cobalt.tv.ui
+
+import android.graphics.Bitmap
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.input.key.Key
+import androidx.lifecycle.ViewModelProvider
+import io.cobalt.profiles.ProfileDraft
+import androidx.test.core.app.ApplicationProvider
+import io.cobalt.tv.AppViewModel
+import io.cobalt.tv.CobaltApp
+import io.cobalt.tv.MainActivity
+import io.cobalt.tv.Screen
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/**
+ * The real app under Robolectric on a 1080p TV, against [FakePortalServer].
+ * Screens are saved to docs/screenshots. Each scenario is its own class, and
+ * the test task forks a JVM per class: an app process starts once, and
+ * DataStore and the main dispatcher hold to that.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+abstract class AppScenario {
+
+    @get:Rule
+    val rule = createAndroidComposeRule<MainActivity>()
+
+    protected val portal = FakePortalServer()
+
+    @After
+    fun stop() {
+        portal.close()
+        ApplicationProvider.getApplicationContext<CobaltApp>().graph.close()
+    }
+
+    protected val vm: AppViewModel get() = ViewModelProvider(rule.activity)[AppViewModel::class.java]
+
+    protected fun waitForText(text: String, timeout: Long = 30_000) {
+        try {
+            rule.waitUntil(timeout) { rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        } catch (e: Throwable) {
+            shot("failed-${javaClass.simpleName}")
+            throw AssertionError("no \"$text\" on ${vm.screen}", e)
+        }
+    }
+
+    /** The window as drawn, to docs/screenshots/[name].png. */
+    protected fun shot(name: String) {
+        rule.waitForIdle()
+        val dir = System.getProperty("cobalt.screenshots") ?: return
+        val view = rule.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        rule.runOnUiThread { view.draw(android.graphics.Canvas(bitmap)) }
+        File(dir).mkdirs()
+        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** OK on the control showing [text], as the remote would press it. */
+    protected fun press(text: String) {
+        rule.onNode(hasText(text) and hasClickAction()).performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        key(Key.DirectionCenter)
+    }
+
+    protected fun key(key: Key) {
+        rule.onRoot().performKeyInput { pressKey(key) }
+        rule.waitForIdle()
+    }
+
+    /** The remote's Back. */
+    protected fun back() {
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+    }
+}
