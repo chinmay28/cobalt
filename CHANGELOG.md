@@ -13,7 +13,7 @@ ipstb is now **Cobalt**: a new name, your icon on the home screen and a Fire TV
 banner, and a cobalt theme (the icon's deep navy, cobalt blue `#0047AB`, and a
 bright cobalt focus ring). It installs as a new app (`io.cobalt.tv`): uninstall
 ipstb, then download
-`https://github.com/chinmay28/ipstb/releases/latest/download/cobalt.apk`.
+`https://github.com/chinmay28/cobalt/releases/latest/download/cobalt.apk`.
 
 ### Video club, series, radio, karaoke and audio club
 
