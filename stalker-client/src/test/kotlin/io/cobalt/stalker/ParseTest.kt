@@ -65,6 +65,9 @@ class ParseTest {
     @Test
     fun `create_link limit is too many connections`() {
         assertEquals(PortalError.TooManyConnections, errorOf { Parse.link(js("create_link_limit.json")) })
+        // The portal's own refusal for one channel is no stream, not an unreadable answer.
+        val none = Json.parseToJsonElement("""{"id":"","cmd":"","error":"nothing_to_play"}""")
+        assertEquals(PortalError.NoStream("nothing_to_play"), errorOf { Parse.link(none) })
     }
 
     @Test

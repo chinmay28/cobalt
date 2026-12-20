@@ -146,7 +146,7 @@ fun MediaPlayerScreen(vm: AppViewModel, here: Screen.MediaPlayer) {
             is PlaybackState.Retrying -> (playback as PlaybackState.Retrying).let { Centre("Reconnecting (${it.retry} of ${it.of})…") }
             is PlaybackState.Failed, is PlaybackState.Ended -> {
                 val (title, body) = if (playback is PlaybackState.Failed) {
-                    Messages.playback((playback as PlaybackState.Failed).reason).let { it.title to it.body }
+                    Messages.playback((playback as PlaybackState.Failed).reason, live = false).let { it.title to it.body }
                 } else {
                     "The end" to (item?.title ?: "")
                 }

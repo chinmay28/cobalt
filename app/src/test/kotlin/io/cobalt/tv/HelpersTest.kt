@@ -96,7 +96,7 @@ class MessagesTest {
     @Test
     fun `every portal error has words`() {
         val errors = listOf(
-            PortalError.PortalNotFound, PortalError.MacNotRegistered, PortalError.AccountExpired, PortalError.NotOffered,
+            PortalError.PortalNotFound, PortalError.MacNotRegistered, PortalError.AccountExpired, PortalError.NotOffered, PortalError.NoStream("nothing_to_play"),
             PortalError.TooManyConnections, PortalError.Http(503), PortalError.Network(java.io.IOException()),
             PortalError.Malformed("x"),
         )
@@ -112,6 +112,11 @@ class MessagesTest {
     fun `the stream limit keeps its own headline when playing`() {
         assertEquals("Too many screens", Messages.playback(FailReason.Portal(PortalError.TooManyConnections)).title)
         assertEquals("This channel won't play", Messages.playback(FailReason.Player("Stalled")).title)
+        assertEquals("This won't play", Messages.playback(FailReason.Player("Stalled"), live = false).title)
+        assertEquals(
+            "Nothing to play here right now",
+            Messages.playback(FailReason.Portal(PortalError.NoStream("nothing_to_play")), live = false).title,
+        )
     }
 }
 

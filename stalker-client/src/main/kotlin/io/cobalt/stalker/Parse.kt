@@ -218,7 +218,7 @@ internal object Parse {
             val e = error.lowercase()
             fail(
                 if ("limit" in e || "max" in e || "connections" in e) PortalError.TooManyConnections
-                else PortalError.Malformed("create_link: $error"),
+                else PortalError.NoStream(error),
             )
         }
         val cmd = o.text("cmd") ?: fail(PortalError.Malformed("create_link: no cmd"))
