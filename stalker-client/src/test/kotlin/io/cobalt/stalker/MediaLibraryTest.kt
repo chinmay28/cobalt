@@ -96,6 +96,47 @@ class MediaParseTest {
         assertEquals(listOf("Song"), page.items.map { it.title })
     }
 
+    private val season = MediaQuery(MediaSection.SERIES, movieId = "77", seasonId = "77:1")
+
+    private fun parse(json: String): JsonElement = (readReply(200, json) as Reply.Payload).js
+
+    @Test
+    fun `episodes listed with one cmd between them are told apart by number`() {
+        val js = parse(
+            """{"js":{"total_items":3,"max_page_items":14,"data":[
+            {"id":"a","name":"Pilot","is_episode":1,"cmd":"c2Vhc29u"},
+            {"id":"b","name":"Second","is_episode":1,"cmd":"c2Vhc29u","series_number":"7"},
+            {"id":"c","name":"Third","is_episode":1,"cmd":"c2Vhc29u"}]}}""",
+        )
+        val items = Parse.mediaPage(js, season, base).items
+        // The portal's own number where it gives one; otherwise the place in the list.
+        assertEquals(listOf(1, 7, 3), items.map { it.episode })
+        assertEquals(listOf("a", "b", "c"), items.map { it.id })
+        assertTrue(items.all { it.playable })
+    }
+
+    @Test
+    fun `a later page of such episodes counts on from the pages before it`() {
+        val js = parse(
+            """{"js":{"total_items":16,"max_page_items":14,"data":[
+            {"id":"o","name":"Fifteen","is_episode":1,"cmd":"c2Vhc29u"},
+            {"id":"p","name":"Sixteen","is_episode":1,"cmd":"c2Vhc29u"}]}}""",
+        )
+        assertEquals(listOf(15, 16), Parse.mediaPage(js, season, base, page = 2).items.map { it.episode })
+    }
+
+    @Test
+    fun `episodes with a cmd each, films and numbered episodes are left as they are`() {
+        // series_episodes.json: one episode with a cmd of its own, one that opens into files.
+        assertEquals(listOf(null, null), Parse.mediaPage(js("series_episodes.json"), season, base).items.map { it.episode })
+        // Two films that happen to share a cmd are not episodes.
+        val films = parse("""{"js":{"data":[{"id":"1","name":"A","cmd":"same"},{"id":"2","name":"B","cmd":"same"}]}}""")
+        assertEquals(listOf(null, null), Parse.mediaPage(films, vod, base).items.map { it.episode })
+        // An older portal's numbered episodes keep the numbers the portal listed.
+        val show = Parse.mediaPage(js("vod_page.json"), vod, base).items[2]
+        assertEquals(show.episodeItems(), Parse.numberSharedEpisodes(show.episodeItems().map { it to null }, firstPlace = 40))
+    }
+
     @Test
     fun `account info keeps the fields that say something`() {
         assertEquals(
@@ -266,6 +307,49 @@ class MediaLibraryTest {
         val q = fake.seen.last().query
         assertEquals("vod", q["type"])
         assertEquals("2", q["series"])
+    }
+
+    @Test
+    fun `an episode that shares its season's cmd asks create_link for its number`() = runTest {
+        val fake = portal {
+            when (it.action) {
+                "get_ordered_list" -> HttpResponse(
+                    200,
+                    """{"js":{"total_items":3,"max_page_items":14,"data":[
+                    {"id":"a","name":"Episode 1","is_episode":1,"cmd":"c2Vhc29u"},
+                    {"id":"b","name":"Episode 2","is_episode":1,"cmd":"c2Vhc29u"},
+                    {"id":"c","name":"Episode 3","is_episode":1,"cmd":"c2Vhc29u"}]}}""",
+                )
+                "create_link" -> FakePortal.ok("vod_link.json")
+                else -> null
+            }
+        }
+        val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
+        val episodes = s.items(MediaQuery(MediaSection.SERIES, movieId = "77", seasonId = "77:1"), page = 1).getOrThrow().items
+        s.mediaStream(episodes[2]).getOrThrow()
+        val q = fake.seen.last().query
+        assertEquals("c2Vhc29u", q["cmd"])
+        assertEquals("3", q["series"], "without the number the portal plays the first episode, whichever was chosen")
+    }
+
+    @Test
+    fun `an episode's file that will not play is not asked about as a film`() = runTest {
+        val fake = portal {
+            when (it.action) {
+                // Asked for film 7001 or its files, a portal would hand over some other title.
+                "get_ordered_list" -> FakePortal.ok("vod_page.json")
+                "create_link" -> if (it.query["cmd"] == "/media/file_7001.mpg") HttpResponse(200, """{"js":{"cmd":"","error":"nothing_to_play"}}""") else FakePortal.ok("create_link.json")
+                else -> null
+            }
+        }
+        val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
+        val file = MediaItem(
+            MediaSection.VOD, "7001", "HD", cmd = "/media/file_7001.mpg", kind = MediaKind.PLAYABLE,
+            parent = MediaQuery(MediaSection.VOD, movieId = "502", seasonId = "502:1", episodeId = "9002"),
+        )
+        assertEquals(PortalError.NoStream("nothing_to_play"), s.mediaStream(file).portalError())
+        assertEquals(listOf("/media/file_7001.mpg"), fake.seen.filter { it.action == "create_link" }.map { it.query["cmd"] })
+        assertTrue(fake.seen.none { it.action == "get_ordered_list" })
     }
 
     @Test
