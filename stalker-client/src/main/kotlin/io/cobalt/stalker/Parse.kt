@@ -112,6 +112,18 @@ internal object Parse {
         )
     }
 
+    /**
+     * A film's files (`{data: [...]}` or a bare list): the cmd of the first
+     * that is a file ([fileCmd]) and a video, as Infomir's video club picks
+     * one (a file with no type is taken as video). Null if none is.
+     */
+    fun firstVideoFile(js: JsonElement, fileCmd: Regex): String? {
+        val data = js.arr() ?: js.obj()?.get("data").arr() ?: return null
+        return data.mapNotNull { it.obj() }
+            .filter { o -> o.text("type").let { it == null || it.equals("video", ignoreCase = true) } }
+            .firstNotNullOfOrNull { o -> o.text("cmd")?.takeIf { fileCmd.containsMatchIn(it) } }
+    }
+
     fun mediaItem(o: JsonObject, query: MediaQuery, base: String): MediaItem? {
         val id = o.text("id") ?: return null
         val cmd = o.text("cmd")
