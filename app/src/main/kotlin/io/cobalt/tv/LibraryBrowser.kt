@@ -56,6 +56,17 @@ class LibraryBrowser(
         }
     }
 
+    /**
+     * Opens [section] at what the portal finds for [text], as its one list:
+     * where a series picked from search opens, so Back walks up it as usual.
+     */
+    fun search(section: MediaSection, text: String) {
+        cancelLoads()
+        val root = Level("“$text”", MediaQuery(section, search = text))
+        _ui.value = LibraryUi(section, categories = emptyList(), stack = listOf(root))
+        loadMore()
+    }
+
     /** Lists [categoryId] from its first page, leaving any series opened. */
     fun selectCategory(categoryId: String) {
         val ui = _ui.value ?: return

@@ -40,6 +40,7 @@ import io.cobalt.tv.ui.components.Brand
 import io.cobalt.tv.ui.components.ButtonStyle
 import io.cobalt.tv.ui.components.CobaltButton
 import io.cobalt.tv.ui.components.CobaltSurface
+import io.cobalt.tv.ui.components.DevMark
 import io.cobalt.tv.ui.theme.Cobalt
 
 /** The portals set up on this TV, as cards; and one to add another. */
@@ -52,7 +53,9 @@ fun ProfilesScreen(vm: AppViewModel, profiles: List<Profile>) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Brand()
             Spacer(Modifier.weight(1f))
-            Text("v${BuildConfig.VERSION_NAME}", style = Cobalt.Small.copy(fontFamily = FontFamily.Monospace, color = Cobalt.Faint))
+            Text(BuildConfig.VERSION_NAME, style = Cobalt.Small.copy(fontFamily = FontFamily.Monospace, color = Cobalt.Faint))
+            Spacer(Modifier.width(12.dp))
+            DevMark()
             Spacer(Modifier.width(16.dp))
             CobaltButton("Settings", onClick = vm::openSettings, style = ButtonStyle.Ghost)
         }
@@ -171,7 +174,7 @@ fun Tag(text: String, warn: Boolean = false) {
             .background(if (warn) Cobalt.Warn.copy(alpha = 0.14f) else Cobalt.Raised, RoundedCornerShape(10.dp))
             .padding(horizontal = 8.dp, vertical = 2.dp),
     ) {
-        Text(text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (warn) Cobalt.Warn else Cobalt.Muted)
+        Text(text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (warn) Cobalt.Warn else Cobalt.Muted, maxLines = 1, softWrap = false)
     }
 }
 

@@ -30,6 +30,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       # The runner image ships the Android SDK; ANDROID_HOME points at it.
+      - name: Version script tests
+        run: scripts/version_test.sh
+
       - name: Tests and lint
         run: ./gradlew --no-daemon check
 

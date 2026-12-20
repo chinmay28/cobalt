@@ -9,7 +9,9 @@ import io.cobalt.stalker.PortalError
  *     Profiles ──► Browse (genres + channels) ──► Player
  *        ▲  ▲          │
  *        │  └ Settings ┘
- *        │  │          └──► Library (a media section) ──► MediaPlayer
+ *        │  │          ├──► Library (a media section) ──► MediaPlayer
+ *        │  │          ├──► Guide (a channel's days) ──► MediaPlayer (catch-up)
+ *        │  │          └──► Search ──► MediaPlayer, Library, Player
  *        └── Editor, Connecting, LoginFailed
  *
  * Diagnostics opens over any of them and Back returns there.
@@ -26,7 +28,13 @@ sealed interface Screen {
     /** A media section: Video club, Series, Radio, Karaoke or Audio club. */
     data class Library(val section: io.cobalt.stalker.MediaSection) : Screen
 
-    /** A film, episode, station or track, full screen. Back returns to [returnTo]. */
-    data class MediaPlayer(val returnTo: Library) : Screen
+    /** A film, episode, station, track or catch-up programme, full screen. Back returns to [returnTo]. */
+    data class MediaPlayer(val returnTo: Screen) : Screen
+
+    /** The full guide, a channel at a time, with catch-up. */
+    data object Guide : Screen
+
+    /** Channels, films and series, by name. */
+    data object Search : Screen
     data class Diagnostics(val returnTo: Screen) : Screen
 }

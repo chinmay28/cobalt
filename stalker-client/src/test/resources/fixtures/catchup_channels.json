@@ -1,0 +1,5 @@
+{"js":{"total_items":3,"max_page_items":3,"data":[
+  {"id":"101","number":"1","name":"News One","cmd":"ffrt http://localhost/ch/101","tv_archive":"1","tv_archive_duration":"72"},
+  {"id":"102","number":"2","name":"Sport","cmd":"ffrt http://localhost/ch/102","tv_archive":1},
+  {"id":"103","number":"3","name":"Kids","cmd":"ffrt http://localhost/ch/103","tv_archive":"0","tv_archive_duration":"168"}
+]}}

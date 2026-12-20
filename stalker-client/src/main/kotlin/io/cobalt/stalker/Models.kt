@@ -16,6 +16,8 @@ public data class Channel(
     /** An absolute logo URL, if the portal gave one. */
     val logo: String? = null,
     val genreId: String? = null,
+    /** How many days back the portal keeps the channel for catch-up; 0 for none. */
+    val catchupDays: Int = 0,
 ) : Playable {
     override val title: String get() = name
     override val isLive: Boolean get() = true
@@ -27,7 +29,14 @@ public data class Programme(
     val startMillis: Long,
     val endMillis: Long,
     val description: String? = null,
+    /** The portal's id for it: what catch-up asks for. */
+    val id: String? = null,
+    /** Whether the portal has kept a recording of it to play back. */
+    val archived: Boolean = false,
 ) {
+    /** Whether it can be watched again: recorded, and over or under way, by [nowMillis]. */
+    public fun replayable(nowMillis: Long): Boolean = archived && id != null && startMillis < nowMillis
+
     /** How far through the programme [nowMillis] is, 0 to 1. */
     public fun progress(nowMillis: Long): Float {
         val length = endMillis - startMillis

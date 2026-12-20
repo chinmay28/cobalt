@@ -80,6 +80,16 @@ class TimeTextTest {
         assertEquals("1 min left", t.remaining(p, 1_700_003_599_000))
         assertEquals("Ends 00:13", t.remaining(p.copy(endMillis = p.endMillis + 3_600_000), p.startMillis))
     }
+
+    @Test
+    fun days() {
+        val today = java.time.LocalDate.of(2023, 11, 14)
+        assertEquals("Tue 14 Nov", t.day(1_700_000_000_000))
+        assertEquals("Today", t.dayLabel(today, today))
+        assertEquals("Yesterday", t.dayLabel(today.minusDays(1), today))
+        assertEquals("Tomorrow", t.dayLabel(today.plusDays(1), today))
+        assertEquals("Sun 12 Nov", t.dayLabel(today.minusDays(2), today))
+    }
 }
 
 class MessagesTest {

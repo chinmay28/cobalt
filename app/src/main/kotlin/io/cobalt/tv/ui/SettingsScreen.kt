@@ -23,7 +23,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import io.cobalt.tv.AppViewModel
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import io.cobalt.tv.BuildConfig
+import io.cobalt.tv.ui.components.AboutBadge
+import io.cobalt.tv.ui.components.Maker
 import io.cobalt.tv.Screen
 import io.cobalt.tv.ui.components.Brand
 import io.cobalt.tv.ui.components.ButtonStyle
@@ -38,7 +42,7 @@ fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
     val session = vm.session
     BackHandler { vm.closeSettings(here) }
 
-    // Two columns, sized to the screen: nothing to scroll past with a remote.
+    // Two columns, each scrolling on its own as focus moves down it.
     Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.ScreenPadding)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Brand()
@@ -47,7 +51,7 @@ fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
         }
         Text("Settings", style = Cobalt.H1, modifier = Modifier.padding(top = 14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(56.dp)) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Section("Video decoding")
                 Text(
                     "The TV's hardware decoders play almost everything. If a channel stutters or shows green " +
@@ -66,8 +70,11 @@ fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
                         CobaltButton("Forget and fetch again", onClick = vm::clearChannelCache, style = ButtonStyle.Ghost)
                     }
                 }
+                Section("Diagnostics")
+                Text("Every request to the portal and its answer, to see why something fails.", style = Cobalt.Lede)
+                CobaltButton("Show diagnostics", onClick = vm::openDiagnostics, modifier = Modifier.padding(top = 10.dp))
             }
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 if (session != null) {
                     Section("This box")
                     Facts(
@@ -87,11 +94,17 @@ fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
                         else -> Facts(account.take(6))
                     }
                 }
-                Section("Diagnostics")
-                Text("Every request to the portal and its answer, to see why something fails.", style = Cobalt.Lede)
-                CobaltButton("Show diagnostics", onClick = vm::openDiagnostics, modifier = Modifier.padding(top = 10.dp))
                 Section("About")
-                Facts(listOf("App" to "Cobalt ${BuildConfig.VERSION_NAME}", "Player" to "Media3, FFmpeg audio"))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                    AboutBadge(size = 88.dp)
+                    Facts(
+                        listOf(
+                            "App" to "Cobalt ${BuildConfig.VERSION_NAME}",
+                            "Player" to "Media3, FFmpeg audio",
+                            "Built by" to Maker.LINE,
+                        ),
+                    )
+                }
                 Text(
                     "Use only with an IPTV provider you subscribe to. Nothing leaves this TV except to the portals you set up.",
                     style = Cobalt.Small,

@@ -79,6 +79,8 @@ fun CobaltButton(
     modifier: Modifier = Modifier,
     style: ButtonStyle = ButtonStyle.Normal,
     enabled: Boolean = true,
+    /** Less padding, for a header with several. */
+    compact: Boolean = false,
 ) {
     val primary = style == ButtonStyle.Primary
     CobaltSurface(
@@ -97,8 +99,10 @@ fun CobaltButton(
     ) {
         Text(
             text,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = if (compact) 14.dp else 20.dp, vertical = 9.dp),
             fontSize = 16.sp,
+            maxLines = 1,
+            softWrap = false,
             fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Normal,
         )
     }
