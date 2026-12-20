@@ -292,7 +292,7 @@ private fun NoShareDialog(vm: AppViewModel) {
         Kicker("Save to SAND")
         Text("Nowhere to save to yet", style = Cobalt.H1, modifier = Modifier.padding(top = 4.dp))
         Text(
-            "Cobalt saves films and recordings straight to SAND Harbor's WebDAV share on your network. " +
+            "Cobalt TV saves films and recordings straight to SAND Harbor's WebDAV share on your network. " +
                 "Give it the share's address and password in Settings, then come back.",
             style = Cobalt.Lede,
             modifier = Modifier.padding(top = 8.dp),

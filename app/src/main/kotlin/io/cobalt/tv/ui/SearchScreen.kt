@@ -1,14 +1,13 @@
 package io.cobalt.tv.ui
 
+import androidx.compose.runtime.getValue
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,7 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,13 +33,10 @@ import io.cobalt.stalker.Channel
 import io.cobalt.tv.AppViewModel
 import io.cobalt.tv.Messages
 import io.cobalt.tv.SearchModel
-import io.cobalt.tv.ui.components.Brand
 import io.cobalt.tv.ui.components.CobaltSurface
 import io.cobalt.tv.ui.components.TvTextField
-import io.cobalt.tv.ui.components.RemoteHint
 import io.cobalt.tv.ui.theme.Cobalt
 import io.cobalt.tv.ui.theme.LocalLayout
-import io.cobalt.tv.ui.theme.screenPadding
 
 /**
  * One box for everything: channels by name or number as soon as two letters
@@ -50,6 +45,7 @@ import io.cobalt.tv.ui.theme.screenPadding
  */
 @Composable
 fun SearchScreen(vm: AppViewModel, model: SearchModel) {
+    val session = vm.session ?: return
     val ui by model.ui.collectAsState()
     val favourites by vm.favouriteIds.collectAsState()
     val box = remember { FocusRequester() }
@@ -57,12 +53,8 @@ fun SearchScreen(vm: AppViewModel, model: SearchModel) {
     val layout = LocalLayout.current
     LaunchedEffect(Unit) { if (!layout.touch) runCatching { box.requestFocus() } }
 
-    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.screenPadding)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Brand()
-            Text("Search", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Spacer(Modifier.height(14.dp))
+    AppShell(vm, session, Destination.SEARCH, hint = "OK  Type / open     Hold OK on a channel  Favourite     Back  Live TV") {
+        if (layout.compact) Spacer(Modifier.height(10.dp))
         TvTextField(
             "Channel, film or series",
             ui.text,
@@ -96,7 +88,7 @@ fun SearchScreen(vm: AppViewModel, model: SearchModel) {
                 heading("Series", ui.series.size)
                 items(ui.series, key = { "s" + it.id }) { MediaRow(it, Modifier, onLongClick = { vm.planDownload(it) }, onClick = { vm.openFound(it) }) }
             }
-            return@Column
+            return@AppShell
         }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             Results("Channels", ui.channels.size, Modifier.weight(1f)) {
@@ -116,7 +108,6 @@ fun SearchScreen(vm: AppViewModel, model: SearchModel) {
                 items(ui.series, key = { "s" + it.id }) { MediaRow(it, Modifier, onLongClick = { vm.planDownload(it) }, onClick = { vm.openFound(it) }) }
             }
         }
-        RemoteHint("OK  Type / open     Hold OK on a channel  Favourite     Back  Live TV")
     }
 }
 

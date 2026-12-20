@@ -17,6 +17,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import io.cobalt.stalker.StalkerPortal
 import io.cobalt.transfers.FileTransferStore
+import io.cobalt.tv.browse.CategoryBook
+import io.cobalt.tv.browse.KeyValue
+import io.cobalt.tv.browse.PrefsKeyValue
+import io.cobalt.tv.browse.RecentChannels
 import io.cobalt.transfers.SourceProbe
 import io.cobalt.transfers.TransferManager
 import io.cobalt.tv.save.KeystoreSecrets
@@ -57,6 +61,15 @@ class AppGraph(context: Context) {
     val diagnostics = DiagnosticsLog()
     val http: HttpClient = RecordingHttpClient(OkHttpTransport(), diagnostics)
     val settings = AppSettings(context)
+
+    /** How the user likes their lists set out: kept here, as the portal has nowhere to. */
+    private val places: KeyValue = PrefsKeyValue(context.getSharedPreferences("browse", Context.MODE_PRIVATE), prefix = "")
+
+    /** The categories pinned to the top of each list, and the ones hidden from it. */
+    val categories = CategoryBook(places)
+
+    /** The channels watched last on each portal, and the list it was left on. */
+    val recents = RecentChannels(places)
 
     // --- Saving to SAND: films, folders and recordings, sent as they are read.
 

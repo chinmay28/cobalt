@@ -1,5 +1,7 @@
 package io.cobalt.tv.ui.components
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,10 +24,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,7 +49,7 @@ import kotlinx.coroutines.delay
 fun Brand(modifier: Modifier = Modifier, size: Dp = 28.dp, fontSize: Int = 19) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Image(painterResource(R.drawable.logo), contentDescription = null, modifier = Modifier.size(size))
-        Text("Cobalt", fontSize = fontSize.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp)
+        Text("Cobalt TV", fontSize = fontSize.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp)
     }
 }
 
@@ -138,7 +138,9 @@ fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, height: Dp = 4.
 @Composable
 fun Toast(text: String?, modifier: Modifier = Modifier) {
     if (text == null) return
-    Box(modifier.fillMaxSize().padding(bottom = 40.dp), contentAlignment = Alignment.BottomCenter) {
+    // Above a phone's navigation bar and what is playing; above a TV's line of hints.
+    val lift = if (LocalLayout.current.compact) 136.dp else 58.dp
+    Box(modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = lift), contentAlignment = Alignment.BottomCenter) {
         Text(
             text,
             textAlign = TextAlign.Center,

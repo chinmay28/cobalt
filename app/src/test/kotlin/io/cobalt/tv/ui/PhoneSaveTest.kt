@@ -59,7 +59,7 @@ class PhoneSaveTest : AppScenario() {
         back()
 
         // A long press on a film: the preview, then Download.
-        tap("Video club")
+        tap("Library")
         rule.waitUntil(10_000) { vm.screen == Screen.Library(MediaSection.VOD) }
         waitForText("The Long Harbour")
         longPress("The Long Harbour")

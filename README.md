@@ -1,4 +1,4 @@
-# Cobalt
+# Cobalt TV
 
 A native Android TV / Fire TV IPTV client for Stalker Middleware portals, which works on an
 Android phone or tablet too.
@@ -11,14 +11,15 @@ Use only with an IPTV provider you are subscribed to.
 
 | | |
 |---|---|
-| ![Channels](docs/screenshots/4-browse.png) | ![Player](docs/screenshots/6-player.png) |
+| ![Channels](docs/screenshots/7-browse-playing.png) | ![Player](docs/screenshots/6-player.png) |
+| ![Categories, pinned and hidden](docs/screenshots/24-category-sheet.png) | ![The library, searched from inside a category](docs/screenshots/25-video-club-search.png) |
 | ![MAC keypad](docs/screenshots/3-mac-keypad.png) | ![MAC not registered](docs/screenshots/9-mac-not-registered.png) |
 
 On a phone, the same app lays itself out for a finger:
 
 | | | | |
 |---|---|---|---|
-| ![Channels on a phone](docs/screenshots/p2-browse.png) | ![Guide on a phone](docs/screenshots/p3-guide.png) | ![Video club on a phone](docs/screenshots/p4-video-club.png) | ![Search on a phone](docs/screenshots/p5-search.png) |
+| ![Channels on a phone](docs/screenshots/p2-browse.png) | ![Categories on a phone](docs/screenshots/p11-categories.png) | ![Guide on a phone](docs/screenshots/p3-guide.png) | ![The library on a phone](docs/screenshots/p4-video-club.png) |
 
 Films, whole series and live recordings can be **saved straight to
 [SAND Harbor](https://github.com/chinmay28/SandHarbor)** on your network, in the background:
@@ -51,39 +52,54 @@ later. It is the same APK as the Fire TV's.
 
 ## TV or phone: one app
 
-Cobalt works out what it is running on when it starts. A Fire TV, an Android TV or Google TV
+Cobalt TV works out what it is running on when it starts. A Fire TV, an Android TV or Google TV
 box, or anything without a touchscreen gets the TV layout, driven by the remote. A phone or tablet
 gets touch:
 
-- **On a phone** every screen is one column: the genres, a video club section's categories, the
-  guide's channels and days are chips to swipe through; the channel playing sits above the list
-  as a mini-player to tap for full screen. A tablet held sideways keeps the TV's side-by-side
-  layout, driven by touch.
-- **Tap** where the remote presses OK, and **long-press** where it holds OK (a favourite, a
-  programme from the start). Back is the phone's Back.
-- **Live TV full screen** turns sideways and hides the system bars. Tap for the banner, with
-  buttons for the next, previous and last channel, the guide and the channel list; swipe up or
-  down for the next or previous channel.
+- **On a phone** every screen is one column, with **Live TV, Guide, Library, Search and Settings
+  along the bottom**. The categories, the library's sections and the guide's channels and days are
+  chips to swipe through; the first chip, *Categories*, opens the whole list. The channel playing
+  sits above the bottom bar on every one of those screens, as a mini-player to tap for full screen
+  or to stop. A tablet held sideways keeps the TV's side-by-side layout, driven by touch.
+- **Tap** where the remote presses OK, and **long-press** where it holds OK (pin a category, a
+  programme from the start, save a film). The ★ at the end of a channel's row makes it a
+  favourite with a tap. Back is the phone's Back.
+- **Live TV full screen** turns sideways and hides the system bars. Tap for the controls:
+  previous channel, pause and next channel in the middle of the picture, the way back at the top
+  left, and Favourite, Record, Last, Guide and Stop under the banner. Swipe up or down for the
+  next or previous channel.
 - **A film or episode**: tap for the bar; tap or drag along it to seek, or use ⟲ 10 s and 30 s ⟳.
-- **Pause and stop live TV** from the banner; the mini-player has a stop button too.
 - **Cast** to a Chromecast or Google TV with the floating cast button (phones and tablets with Google
   Play services). What is playing moves to the TV, and channels and films you choose then play there;
   Stop casting brings it back to the phone. The TV fetches the stream itself, without the MAG headers
-  Cobalt sends, and plays HLS and MP4 best: a stream server that insists on the headers, or a plain
+  Cobalt TV sends, and plays HLS and MP4 best: a stream server that insists on the headers, or a plain
   MPEG-TS channel, may not cast.
 
 ## Using it
 
 Add a portal: a name, the portal address (`http://host:port/c/` and the other usual shapes
-all work) and the MAC address, keyed in on a hex keypad. Cobalt finds the portal's API, logs
+all work) and the MAC address, keyed in on a hex keypad. Cobalt TV finds the portal's API, logs
 in as a MAG box, and opens the channel list. It opens straight into the last portal next time,
 with the channel you watched last playing in the preview.
 
-**Video club** (top of the channel list) opens the portal's other sections: Video club, Series,
-Radio, Karaoke and Audio club, whichever the portal offers. Categories down the left, titles in
-the middle (more load as you scroll), the focused title's poster and details on the right. OK plays
-a film or opens a series into its seasons and episodes; Back goes up a level, then to live TV. A
-film left part-way starts where you left it next time.
+**Live TV, Guide, Library and Search** are along the top of every screen (along the bottom on a
+phone), with Settings and what is being saved beside them, so each is one step from any other.
+
+**Categories** can be many. Hold OK on one (long-press on a phone) to **pin** it to the top of the
+list; *Pin & hide…* under the list (the *Categories* chip on a phone) opens all of them, to find
+one by name, pin it, or **hide** it. A hidden live category's channels leave *All* too; search and
+channel numbers still find them. Each category says how many channels it has. **Recent** lists the
+channels you watched last, and the portal reopens on the list you left it on. Left from the
+channels goes back to the category you chose, Right to the channel you were on. Pins and hidden
+categories are kept per portal, for live TV and for each section of the library.
+
+**Library** opens the portal's other sections: Video club, Series, Radio, Karaoke and Audio club,
+whichever the portal offers. Categories down the left, titles in the middle (more load as you
+scroll), the focused title's poster and details on the right. OK plays a film or opens a series into
+its seasons and episodes; Back goes up a level, then to live TV. **Search Video club** (or whichever
+section is open) is beside the list at every level, inside a category or a series: it looks through
+the whole section, and Back returns to where you were. A film left part-way starts where you left
+it next time.
 
 **Guide** shows a channel's whole day, back as far as the portal keeps it for catch-up (⟲) and on
 to tomorrow. OK on a programme on now watches the channel; on one that has ended, plays it back from
@@ -92,11 +108,12 @@ the portal's archive; hold OK on the one on now to start it from the beginning.
 Hold OK on a channel to make it a **favourite** (★). Favourites are kept on the portal, so every box
 on the account shares them; **★ Favourites** under *All* lists them.
 
-**Search** finds channels by name or number, and the video club's films and series by title.
+**Search** finds channels by name or number, and the video club's films and series by title, from
+any screen.
 
 ### Saving to SAND
 
-Cobalt can save what the portal plays to [SAND Harbor](https://github.com/chinmay28/SandHarbor)'s
+Cobalt TV can save what the portal plays to [SAND Harbor](https://github.com/chinmay28/SandHarbor)'s
 WebDAV share (`sand serve --webdav`), without keeping anything on the TV stick or phone on the way.
 
 1. **Settings → Save to SAND**: the share's address (`http://192.168.1.20:8123/dav/`, or
@@ -108,8 +125,8 @@ WebDAV share (`sand serve --webdav`), without keeping anything on the TV stick o
    their sizes, as the portal reports them, before anything is sent; *Download* queues them.
 3. **Hold OK while watching a channel** (● Record on a phone) to record it: 30 minutes to 12 hours,
    or to the end of the programme on now. Recordings land in `Recordings/` as MPEG-TS.
-4. **Downloads** (video club and Settings; the channel list shows **↓** and a count while
-   something is being saved) shows what is under way, waiting and done, and how fast each active
+4. **Downloads** (on the top bar on a TV, in the library and Settings on a phone; a **↓** and a
+   count show beside it while something is being saved) shows what is under way, waiting and done, and how fast each active
    download is going, with Cancel, Try again and Remove; a recording can be stopped early and kept.
 
 Files are read from the portal's stream server and sent on as they arrive, **in parts**: each part
@@ -140,9 +157,9 @@ On the Fire TV remote:
 
 | Key | Channel list | Live, full screen | Film or episode |
 |---|---|---|---|
-| D-pad | Genres (left), channels | ▲▼ next / previous channel | ◀ back 10 s, ▶ on 30 s, ▲▼ show the bar |
+| D-pad | Categories (left), channels; ▲ from the top of a list for Live TV · Guide · Library · Search | ▲▼ next / previous channel | ◀ back 10 s, ▶ on 30 s, ▲▼ show the bar |
 | Select | Watch full screen | Show or hide the channel banner | Pause / play |
-| Hold Select | Favourite, or not | Record the channel | |
+| Hold Select | On a channel: favourite, or not. On a category: pin, or unpin | Record the channel | |
 | ▶❚❚ | Last channel | Last channel | Pause / play |
 | ◀◀ ▶▶ | Previous / next channel | Previous / next channel | Back 10 s / on 30 s |
 | Channel ▲▼ | Next / previous channel | Next / previous channel | |

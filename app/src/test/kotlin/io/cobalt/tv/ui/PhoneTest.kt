@@ -3,6 +3,7 @@ package io.cobalt.tv.ui
 import android.os.Looper
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
@@ -31,6 +32,11 @@ class PhoneTest : AppScenario() {
         rule.waitForIdle()
     }
 
+    private fun tapLabelled(description: String) {
+        rule.onNode(hasContentDescription(description) and hasClickAction()).performClick()
+        rule.waitForIdle()
+    }
+
     @Test
     fun `a phone gets the touch layout`() {
         assertEquals(FormFactor.TOUCH, rule.activity.formFactor)
@@ -53,24 +59,49 @@ class PhoneTest : AppScenario() {
             vm.saveProfile(null, ProfileDraft(name = "Living room", portalUrl = portal.url, mac = "00:1A:79:00:00:01"))
         }
         waitForText("Harbour News 24")
-        // A tap watches full screen; Back leaves it playing, small, above the list.
+
+        // The categories: a chip opens the whole list, to find one by name, pin it or hide it.
+        tap("Categories")
+        waitForText("Live TV categories")
+        tapLabelled("Pin Sports")
+        rule.waitUntil(10_000) { vm.liveShelf.value.pinned.map { it.title } == listOf("Sports") }
+        tapLabelled("Hide Music")
+        rule.waitUntil(10_000) { vm.liveShelf.value.hidden.map { it.title } == listOf("Music") }
+        quiet()
+        shot("p11-categories")
+        tap("Done")
+        rule.waitUntil(10_000) { vm.categorySheet == null }
+
+        // The star on a channel's row is a favourite, without a long press.
+        tapLabelled("Add World Report to favourites")
+        rule.waitUntil(10_000) { vm.favouriteIds.value.size == 2 }
+        quiet()
+
+        // A tap watches full screen, with the controls a thumb can reach.
         tap("Harbour News 24")
         rule.waitUntil(10_000) { vm.screen == Screen.Player }
+        rule.onNode(hasContentDescription("Next channel")).assertExists()
+        rule.onNode(hasContentDescription("Pause")).assertExists()
+        waitForText("● Record")
+        shot("p12-player")
+        // Back leaves it playing, small, above the navigation, on every screen that has it.
         back()
         rule.waitUntil(10_000) { vm.screen == Screen.Browse }
-        waitForText("Tap for full screen")
+        rule.waitUntil(10_000) { rule.onAllNodes(hasContentDescription("Now playing: full screen")).fetchSemanticsNodes().isNotEmpty() }
         shot("p2-browse")
 
         tap("Guide")
         rule.waitUntil(10_000) { vm.screen == Screen.Guide }
         waitForText("Morning Bulletin")
+        rule.onNode(hasContentDescription("Now playing: full screen")).assertExists()
         shot("p3-guide")
         back()
         rule.waitUntil(10_000) { vm.screen == Screen.Browse }
 
-        tap("Video club")
+        tap("Library")
         rule.waitUntil(10_000) { vm.screen == Screen.Library(MediaSection.VOD) }
         waitForText("The Long Harbour")
+        rule.onNode(hasContentDescription("Search Video club") and hasClickAction()).assertExists()
         shot("p4-video-club")
         back()
         rule.waitUntil(10_000) { vm.screen == Screen.Browse }

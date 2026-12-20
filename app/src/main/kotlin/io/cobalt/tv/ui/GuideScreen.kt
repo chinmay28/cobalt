@@ -1,15 +1,16 @@
 package io.cobalt.tv.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -24,10 +25,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,17 +47,13 @@ import io.cobalt.tv.GuideBrowser
 import io.cobalt.tv.GuideUi
 import io.cobalt.tv.Messages
 import io.cobalt.tv.TimeText
-import io.cobalt.tv.ui.components.Brand
-import io.cobalt.tv.ui.components.ButtonStyle
 import io.cobalt.tv.ui.components.CobaltButton
 import io.cobalt.tv.ui.components.CobaltSurface
 import io.cobalt.tv.ui.components.CobaltTab
 import io.cobalt.tv.ui.components.ProgressLine
 import io.cobalt.tv.ui.components.rememberNow
-import io.cobalt.tv.ui.components.RemoteHint
 import io.cobalt.tv.ui.theme.Cobalt
 import io.cobalt.tv.ui.theme.LocalLayout
-import io.cobalt.tv.ui.theme.screenPadding
 
 private val time = TimeText()
 
@@ -71,8 +66,10 @@ private val time = TimeText()
  */
 @Composable
 fun GuideScreen(vm: AppViewModel, browser: GuideBrowser) {
+    val session = vm.session ?: return
     val ui by browser.ui.collectAsState()
     val channels by vm.channelsInGenre.collectAsState()
+    val shelf by vm.liveShelf.collectAsState()
     val now = rememberNow()
     // Focus starts on the channel, and moves to what is on now once its day
     // is in: the first time only, so scrolling channels leaves it be.
@@ -81,32 +78,33 @@ fun GuideScreen(vm: AppViewModel, browser: GuideBrowser) {
     var landed by remember { mutableStateOf(layout.touch) }
     BackHandler { vm.closeGuide() }
 
-    if (layout.compact) {
-        CompactGuide(vm, browser, ui, channels, now, landed, onLanded = { landed = true })
-        return
-    }
+    val shown = channels.ifEmpty { listOfNotNull(ui?.channel) }
+    // Whose guide this is: the list chosen on Live TV.
+    val list = (shelf.find(vm.selectedGenreId)?.title ?: "All") + "  ·  " + channelCount(shown.size)
 
-    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.screenPadding)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Brand()
-            Text("Guide", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            CobaltButton("Search", onClick = vm::openSearch, style = ButtonStyle.Ghost)
-            Text(time.clock(now), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
+    AppShell(
+        vm, session, Destination.GUIDE,
+        hint = "OK  Watch / play back     Hold OK  From the start     ◀  Channels     Back  Live TV",
+    ) {
+        if (layout.compact) {
+            CompactGuide(vm, browser, ui, shown, list, now, landed, onLanded = { landed = true })
+            return@AppShell
         }
-        Spacer(Modifier.height(14.dp))
-        val shown = ui
+        val day = ui
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            GuideChannels(
-                channels = channels.ifEmpty { listOfNotNull(shown?.channel) },
-                selected = shown?.channel,
-                onFocus = browser::show,
-                modifier = Modifier.width(260.dp).fillMaxHeight(),
-            )
-            if (shown != null) {
-                Day(vm, browser, shown, now, land = !landed, onLanded = { landed = true }, Modifier.weight(1f).fillMaxHeight())
+            Column(Modifier.width(260.dp).fillMaxHeight()) {
+                Text(list, style = Cobalt.Small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp, bottom = 4.dp))
+                GuideChannels(
+                    channels = shown,
+                    selected = day?.channel,
+                    onFocus = browser::show,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+            }
+            if (day != null) {
+                Day(vm, browser, day, now, land = !landed, onLanded = { landed = true }, Modifier.weight(1f).fillMaxHeight())
             }
         }
-        RemoteHint("OK  Watch / play back     Hold OK  From the start     ◀  Channels     Back  Live TV")
     }
 }
 
@@ -116,45 +114,38 @@ fun GuideScreen(vm: AppViewModel, browser: GuideBrowser) {
  * it back; hold it to start it from the beginning.
  */
 @Composable
-private fun CompactGuide(
+private fun ColumnScope.CompactGuide(
     vm: AppViewModel,
     browser: GuideBrowser,
     ui: GuideUi?,
-    channels: List<Channel>,
+    shown: List<Channel>,
+    list: String,
     now: Long,
     landed: Boolean,
     onLanded: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.screenPadding)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Brand(size = 24.dp, fontSize = 17)
-            Text("Guide", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            CobaltButton("Search", onClick = vm::openSearch, style = ButtonStyle.Ghost, compact = true)
-            CobaltButton("Live TV", onClick = vm::closeGuide, style = ButtonStyle.Ghost, compact = true)
+    Text(list, style = Cobalt.Small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
+    val chips = rememberLazyListState()
+    LaunchedEffect(Unit) {
+        val at = shown.indexOfFirst { it.id == ui?.channel?.id }
+        if (at > 1) chips.scrollToItem(at - 1)
+    }
+    LazyRow(
+        Modifier.padding(top = 4.dp),
+        state = chips,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(vertical = 4.dp),
+    ) {
+        items(shown, key = { it.id }) { channel ->
+            CobaltTab(
+                "${channel.number}  ${channel.name}" + if (channel.catchupDays > 0) "  ⟲" else "",
+                selected = channel.id == ui?.channel?.id,
+                onClick = { browser.show(channel) },
+            )
         }
-        val shown = channels.ifEmpty { listOfNotNull(ui?.channel) }
-        val chips = rememberLazyListState()
-        LaunchedEffect(Unit) {
-            val at = shown.indexOfFirst { it.id == ui?.channel?.id }
-            if (at > 1) chips.scrollToItem(at - 1)
-        }
-        LazyRow(
-            Modifier.padding(top = 8.dp),
-            state = chips,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            contentPadding = PaddingValues(vertical = 4.dp),
-        ) {
-            items(shown, key = { it.id }) { channel ->
-                CobaltTab(
-                    "${channel.number}  ${channel.name}" + if (channel.catchupDays > 0) "  ⟲" else "",
-                    selected = channel.id == ui?.channel?.id,
-                    onClick = { browser.show(channel) },
-                )
-            }
-        }
-        if (ui != null) {
-            Day(vm, browser, ui, now, land = !landed, onLanded = onLanded, Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp))
-        }
+    }
+    if (ui != null) {
+        Day(vm, browser, ui, now, land = !landed, onLanded = onLanded, Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp))
     }
 }
 

@@ -1,8 +1,8 @@
 package io.cobalt.tv
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
@@ -35,13 +35,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import io.cobalt.tv.ui.BrowseScreen
+import io.cobalt.tv.ui.CategorySheets
+import io.cobalt.tv.ui.channelOrNull
 import io.cobalt.tv.ui.ConnectingScreen
 import io.cobalt.tv.ui.DiagnosticsScreen
 import io.cobalt.tv.ui.EditorScreen
@@ -100,10 +101,19 @@ class MainActivity : ComponentActivity() {
                         // full-screen player, out of the way of its controls.
                         val screen = vm.screen
                         if (screen.offersCast) {
+                            // On a phone, clear of the navigation bar and of
+                            // the strip above it that says what is playing.
+                            val playing = vm.player.state.collectAsState().value.channelOrNull() != null
+                            val lift = when {
+                                screen.isFullScreen || !layout.compact -> 0.dp
+                                playing -> 142.dp
+                                else -> 70.dp
+                            }
                             CastButton(
                                 Modifier
                                     .align(if (screen.isFullScreen) Alignment.TopEnd else Alignment.BottomEnd)
-                                    .padding(16.dp),
+                                    .padding(16.dp)
+                                    .padding(bottom = lift),
                             )
                         }
                     }
@@ -224,6 +234,7 @@ private fun AppRoot(vm: AppViewModel) {
             is Screen.Transfers -> TransfersScreen(vm, screen)
         }
         SaveDialogs(vm)
+        CategorySheets(vm)
         NumberEntry(vm.numberTyped)
         Toast(vm.toast)
         DevFlash(devFlash)

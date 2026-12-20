@@ -5,6 +5,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.semantics.SemanticsActions
@@ -83,6 +84,13 @@ abstract class AppScenario {
     /** OK on the control showing [text], as the remote would press it. */
     protected fun press(text: String) {
         rule.onNode(hasText(text) and hasClickAction()).performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        key(Key.DirectionCenter)
+    }
+
+    /** OK on the control a screen reader would call [description]: one drawn as a sign, or one of several with the same word. */
+    protected fun pressLabelled(description: String) {
+        rule.onNode(hasContentDescription(description) and hasClickAction()).performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
         key(Key.DirectionCenter)
     }

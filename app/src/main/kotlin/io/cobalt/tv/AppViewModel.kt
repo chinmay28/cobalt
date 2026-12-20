@@ -1,9 +1,9 @@
 package io.cobalt.tv
 
-import android.app.Application
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import android.app.Application
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -30,6 +30,11 @@ import io.cobalt.stalker.StalkerPortal
 import io.cobalt.stalker.portalError
 import io.cobalt.transfers.Origin
 import io.cobalt.transfers.TransferJob
+import io.cobalt.tv.browse.CategoryBook
+import io.cobalt.tv.browse.CategoryEntry
+import io.cobalt.tv.browse.CategoryPrefs
+import io.cobalt.tv.browse.CategoryShelf
+import io.cobalt.tv.browse.RecentChannels
 import io.cobalt.tv.save.DownloadPlan
 import io.cobalt.tv.save.DownloadPlanner
 import io.cobalt.tv.save.PlanTarget
@@ -88,6 +93,12 @@ sealed interface ShareTest {
     data class Failed(val message: String) : ShareTest
 }
 
+/** A list of categories that can be set out to taste: the live genres, or a media section's. */
+sealed interface CategoryList {
+    data object Live : CategoryList
+    data class Media(val section: MediaSection) : CategoryList
+}
+
 /** Whether the channel list is being fetched, and how the last fetch went. */
 sealed interface CatalogStatus {
     data object Idle : CatalogStatus
@@ -129,7 +140,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var player: PlayerController by mutableStateOf(newPlayer())
         private set
 
-    /** The channels of the genre on show: what Up and Down step through. */
+    /**
+     * The channels of the genre on show: what Up and Down step through.
+     * "All" leaves out the channels of hidden genres; the favourites are in
+     * channel order, the recent ones newest first.
+     */
     val channelsInGenre: StateFlow<List<Channel>> =
         snapshotFlow { session to selectedGenreId }
             .flatMapLatest { (s, genre) ->
@@ -137,6 +152,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     s == null -> flowOf(emptyList())
                     genre == FavouritesBook.GENRE_ID ->
                         combine(s.channels.channels(), s.favourites.ids) { all, ids -> all.filter { it.id in ids.toSet() } }
+                    genre == RecentChannels.GENRE_ID ->
+                        combine(s.channels.channels(), graph.recents.ids(s.profile.id)) { all, ids ->
+                            val byId = all.associateBy { it.id }
+                            ids.mapNotNull(byId::get)
+                        }
+                    genre == Genre.ALL ->
+                        combine(s.channels.channels(), graph.categories.prefs(CategoryBook.liveScope(s.profile.id))) { all, prefs ->
+                            if (prefs.hidden.isEmpty()) all else all.filter { it.genreId !in prefs.hidden }
+                        }
                     else -> s.channels.channels(genre)
                 }
             }
@@ -153,6 +177,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         snapshotFlow { session }
             .flatMapLatest { s -> s?.channels?.channels() ?: flowOf(emptyList()) }
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /**
+     * The live genres as the list of them shows them: All, the favourites
+     * and the channels watched last (once there are some), then the pinned
+     * genres, then the rest, each with how many channels it holds.
+     */
+    val liveShelf: StateFlow<CategoryShelf> =
+        snapshotFlow { session }
+            .flatMapLatest { s ->
+                if (s == null) return@flatMapLatest flowOf(CategoryShelf())
+                combine(
+                    s.channels.genres,
+                    s.channels.channels(),
+                    s.favourites.ids,
+                    graph.recents.ids(s.profile.id),
+                    graph.categories.prefs(CategoryBook.liveScope(s.profile.id)),
+                ) { genres, channels, favourites, recent, prefs -> liveShelf(genres, channels, favourites, recent, prefs) }
+            }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, CategoryShelf())
+
+    /** Whether the genres have come from the cache or the portal yet: until then nothing is known to be missing. */
+    private var genresKnown = false
+
+    init {
+        // A list that is no longer there (hidden, or gone from the portal) gives way to All.
+        viewModelScope.launch {
+            liveShelf.collect { shelf ->
+                if (shelf.shown.size > 1) genresKnown = true
+                if (genresKnown && session != null && shelf.find(selectedGenreId) == null) selectedGenreId = Genre.ALL
+            }
+        }
+    }
 
     private var connectJob: Job? = null
     /** The catalog fetches of the open session, cancelled with it. */
@@ -202,6 +258,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (session?.profile?.id == profile.id) closeSession()
             graph.profiles.delete(profile.id)
             graph.catalog.clear(profile.id)
+            graph.categories.forget(profile.id)
+            graph.recents.forget(profile.id)
             showToast("Removed ${profile.name}")
         }
     }
@@ -244,7 +302,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             session = s
             // What is being saved from this portal goes through this session from now on.
             graph.portals.lend(profile.id, portal)
-            selectedGenreId = Genre.ALL
+            // Back on the list of channels this portal was left on.
+            genresKnown = false
+            selectedGenreId = graph.recents.lastList(profile.id) ?: Genre.ALL
             screen = Screen.Browse
             val firstFetch = viewModelScope.launch { refreshCatalog(s, force = true) }
             sessionJobs += firstFetch
@@ -314,6 +374,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         positions.clear()
         catalogStatus = CatalogStatus.Idle
         dismissDialog()
+        categorySheet = null
         // Transfers from this portal carry on, on a session of their own.
         graph.portals.takeBack(s.portal)
         viewModelScope.launch { s.portal.close() }
@@ -330,7 +391,47 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // --- Browsing and playing ---------------------------------------------
 
     fun selectGenre(id: String) {
+        if (selectedGenreId == id) return
         selectedGenreId = id
+        session?.let { graph.recents.setLastList(it.profile.id, id) }
+    }
+
+    // --- Categories: pinned to the top, or hidden ------------------------------
+
+    /** The list of categories being set out over the screen; null for none. */
+    var categorySheet: CategoryList? by mutableStateOf(null)
+        private set
+
+    fun editCategories(list: CategoryList) {
+        categorySheet = list
+    }
+
+    fun closeCategories() {
+        categorySheet = null
+    }
+
+    /** What is pinned and hidden in [list] on the open portal. */
+    fun categoryPrefs(list: CategoryList): StateFlow<CategoryPrefs> =
+        graph.categories.prefs(scopeOf(list) ?: "")
+
+    /** Hold OK on a category: to the top of its list, or back to its place. */
+    fun togglePinned(list: CategoryList, id: String, title: String) {
+        val scope = scopeOf(list) ?: return
+        showToast(if (graph.categories.togglePin(scope, id)) "$title pinned to the top" else "$title unpinned")
+    }
+
+    /** Out of the list (and, for live TV, its channels out of All), or back in. */
+    fun toggleHidden(list: CategoryList, id: String, title: String) {
+        val scope = scopeOf(list) ?: return
+        showToast(if (graph.categories.toggleHidden(scope, id)) "$title hidden" else "$title shown again")
+    }
+
+    private fun scopeOf(list: CategoryList): String? {
+        val id = session?.profile?.id ?: return null
+        return when (list) {
+            CategoryList.Live -> CategoryBook.liveScope(id)
+            is CategoryList.Media -> CategoryBook.mediaScope(id, list.section.type)
+        }
     }
 
     /** OK on a channel: watch it full screen, tuning to it first if it isn't on. */
@@ -344,6 +445,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (current != null && current.id != channel.id) previousChannel = current
         player.play(channel)
         val s = session ?: return
+        // Stepping through the recent channels leaves their order be, or Up would only swap the top two.
+        val recent = graph.recents.ids(s.profile.id).value
+        if (selectedGenreId != RecentChannels.GENRE_ID || channel.id !in recent) graph.recents.watched(s.profile.id, channel.id)
         viewModelScope.launch { graph.profiles.setLastChannel(s.profile.id, channel.id) }
     }
 
@@ -391,6 +495,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun backToBrowse() {
         screen = Screen.Browse
+    }
+
+    /** Live TV, from wherever the navigation bar is: the channel list, the last channel playing. */
+    fun showLive() {
+        if (screen != Screen.Browse) backToLive()
+    }
+
+    /** The media sections, at the one last open. */
+    fun showLibrary() = openLibrary(library?.ui?.value?.section ?: MediaSection.VOD)
+
+    /** Where the open channel list is in its genre: "3 of 24", for the banner. */
+    fun placeInList(channel: Channel?): Pair<Int, Int>? {
+        val list = channelsInGenre.value
+        val at = list.indexOfFirst { it.id == channel?.id }
+        return if (at < 0) null else (at + 1) to list.size
     }
 
     /** Stop on a phone: no more live TV, and the portal's stream slot let go, until a channel is chosen. */
@@ -781,6 +900,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         player.release()
     }
+}
+
+/**
+ * The live genres set out for the list of them. [genres] is the portal's,
+ * "All" first; the favourites follow it, then the recent channels once there
+ * are any. Counts are of the channels a genre holds; All's leaves out the
+ * channels of hidden genres, as the list itself does.
+ */
+internal fun liveShelf(
+    genres: List<Genre>,
+    channels: List<Channel>,
+    favourites: List<String>,
+    recent: List<String>,
+    prefs: CategoryPrefs,
+): CategoryShelf {
+    if (genres.isEmpty()) return CategoryShelf()
+    val counts = channels.groupingBy { it.genreId }.eachCount()
+    val ids = channels.mapTo(HashSet()) { it.id }
+    val entries = buildList {
+        add(CategoryEntry(Genre.ALL, genres.first().title, channels.count { it.genreId !in prefs.hidden }))
+        add(CategoryEntry(FavouritesBook.GENRE_ID, "★ Favourites", favourites.count { it in ids }))
+        val watched = recent.count { it in ids }
+        if (watched > 0) add(CategoryEntry(RecentChannels.GENRE_ID, "Recent", watched))
+        genres.drop(1).forEach { add(CategoryEntry(it.id, it.title, counts[it.id] ?: 0)) }
+    }
+    return CategoryShelf.arrange(entries, prefs, fixedIds = setOf(Genre.ALL, FavouritesBook.GENRE_ID, RecentChannels.GENRE_ID))
 }
 
 /** 1:05:09, or 4:09 under an hour. */

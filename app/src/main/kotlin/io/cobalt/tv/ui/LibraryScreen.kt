@@ -1,5 +1,7 @@
 package io.cobalt.tv.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -7,12 +9,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,10 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,7 +37,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,42 +48,51 @@ import io.cobalt.stalker.MediaItem
 import io.cobalt.stalker.MediaKind
 import io.cobalt.stalker.MediaSection
 import io.cobalt.tv.AppViewModel
+import io.cobalt.tv.CategoryList
+import io.cobalt.tv.browse.CategoryEntry
 import io.cobalt.tv.Level
 import io.cobalt.tv.LibraryUi
 import io.cobalt.tv.Messages
 import io.cobalt.tv.Screen
-import io.cobalt.tv.TimeText
-import io.cobalt.tv.ui.components.Brand
 import io.cobalt.tv.ui.components.ButtonStyle
 import io.cobalt.tv.ui.components.CobaltButton
 import io.cobalt.tv.ui.components.CobaltSurface
 import io.cobalt.tv.ui.components.CobaltTab
-import io.cobalt.tv.ui.components.rememberNow
-import io.cobalt.tv.ui.components.RemoteHint
+import io.cobalt.tv.ui.components.Glyph
+import io.cobalt.tv.ui.components.Icon
+import io.cobalt.tv.ui.components.Overlay
+import io.cobalt.tv.ui.components.TvTextField
 import io.cobalt.tv.ui.theme.Cobalt
 import io.cobalt.stalker.PortalError
 import io.cobalt.tv.ui.theme.LocalLayout
 import androidx.compose.runtime.snapshotFlow
-import io.cobalt.tv.ui.theme.screenPadding
-
-private val time = TimeText()
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 /**
- * One media section. The sections across the top; categories down the left;
- * the list in the middle, loading more as focus nears its end; and on the
- * right, the focused title's poster and details. OK plays a film or opens a
- * series; Back goes up a level, then back to live TV.
+ * The library: one media section at a time. The sections across the top;
+ * categories down the left, the pinned ones first; the list in the middle,
+ * loading more as focus nears its end; and on the right, the focused title's
+ * poster and details. OK plays a film or opens a series; Back goes up a
+ * level, then back to live TV.
  */
 @Composable
 fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
+    val session = vm.session ?: return
     val browser = vm.library ?: return
     val ui by browser.ui.collectAsState()
     val state = ui ?: return
+    val categories = CategoryList.Media(state.section)
+    val prefs by vm.categoryPrefs(categories).collectAsState()
+    val shelf = remember(state.categories, prefs) { mediaShelf(state, prefs) }
+    val rail = remember { Landing() }
+    // OK on a category: on to its titles.
+    var intoList by remember { mutableIntStateOf(0) }
+    // Asking what to look for in this section, over the screen.
+    var finding by remember { mutableStateOf(false) }
     var focused by remember(state.stack.size, state.categoryId) { mutableStateOf<MediaItem?>(null) }
     val firstItem = remember { FocusRequester() }
-    val categoryFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
-    val now = rememberNow()
     val layout = LocalLayout.current
 
     BackHandler { if (!browser.back()) vm.closeLibrary() }
@@ -117,7 +124,12 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
         }
     }
     LaunchedEffect(state.section, state.categories.isNotEmpty()) {
-        if (!layout.touch && state.categories.isNotEmpty()) runCatching { categoryFocus.requestFocus() }
+        if (!layout.touch && state.categories.isNotEmpty()) runCatching { rail.requester.requestFocus() }
+    }
+    LaunchedEffect(intoList) {
+        if (intoList == 0 || layout.touch) return@LaunchedEffect
+        withFrameNanos { }
+        runCatching { firstItem.requestFocus() }
     }
     // Near the end of the list, the next page: as it scrolls into view, for a
     // finger, which moves no focus.
@@ -126,46 +138,93 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
             .collect { last -> if (last >= 0 && last >= (browser.ui.value?.top?.items?.size ?: 0) - 6) browser.loadMore() }
     }
 
-    if (layout.compact) {
-        CompactLibrary(vm, browser, state, listState, firstItem, now)
-        return
+    val onPin: (CategoryEntry) -> Unit = { vm.togglePinned(categories, it.id, it.title) }
+    val sections: @Composable (Modifier) -> Unit = { modifier ->
+        // The sections scroll sideways when they do not all fit.
+        LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(if (layout.compact) 6.dp else 8.dp), contentPadding = PaddingValues(4.dp)) {
+            items(MediaSection.entries) { section ->
+                CobaltTab(section.title, selected = section == state.section, onClick = { vm.openLibrary(section) })
+            }
+        }
+    }
+    val path: @Composable (Modifier) -> Unit = { modifier ->
+        Text(
+            state.path.joinToString("  ›  "),
+            fontSize = if (layout.compact) 15.sp else 17.sp,
+            color = Cobalt.Muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier,
+        )
     }
 
-    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.screenPadding)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Brand()
-            // The sections scroll sideways when they do not all fit.
-            LazyRow(
-                Modifier.weight(1f).padding(start = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(4.dp),
-            ) {
-                item { CobaltTab("Live TV", selected = false, onClick = vm::closeLibrary) }
-                items(MediaSection.entries) { section ->
-                    CobaltTab(section.title, selected = section == state.section, onClick = { vm.openLibrary(section) })
-                }
+    AppShell(
+        vm, session, Destination.LIBRARY,
+        hint = listOfNotNull(
+            if (state.section.live) "OK  Play" else "OK  Play or open",
+            "Hold OK  Save to SAND".takeUnless { state.section.live },
+            "◀  Categories: hold OK to pin".takeIf { state.section.hasCategories && state.stack.size == 1 },
+            if (state.stack.size > 1) "Back  Up a level" else "Back  Live TV",
+        ).joinToString("     "),
+    ) {
+        // A phone: one column. The sections, then the categories, as chips
+        // to swipe through; then the list.
+        if (layout.compact) {
+            sections(Modifier.padding(top = 6.dp))
+            if (state.section.hasCategories && state.stack.size == 1 && state.categories.isNotEmpty()) {
+                CategoryChips(
+                    shelf,
+                    state.categoryId,
+                    onChoose = browser::selectCategory,
+                    onPin = onPin,
+                    onEdit = { vm.editCategories(categories) },
+                )
             }
-            CobaltButton("Settings", onClick = vm::openSettings, style = ButtonStyle.Ghost)
-            Text(time.clock(now), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
+            Row(
+                Modifier.padding(top = 4.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                path(Modifier.weight(1f))
+                ListActions(vm, state, onFind = { finding = true })
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                MediaList(
+                    state = state,
+                    listState = listState,
+                    firstItem = firstItem,
+                    onFocus = { _, _ -> },
+                    onClick = vm::activateMedia,
+                    onLongClick = vm::planDownload,
+                    onRetry = browser::retry,
+                )
+            }
+            return@AppShell
         }
-        Row(
-            Modifier.padding(top = 10.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                state.path.joinToString("  ›  "),
-                fontSize = 17.sp,
-                color = Cobalt.Muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            SaveButtons(vm, state)
+        // The sections, and beside them what can be done with the list on show.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            sections(Modifier.weight(1f))
+            ListActions(vm, state, onFind = { finding = true })
         }
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        // Where this list is, once something has been opened: "Drama › Harbour Lights › Season 1".
+        if (state.stack.size > 1) path(Modifier.padding(start = 6.dp, top = 6.dp))
+        Row(Modifier.weight(1f).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             if (state.section.hasCategories && state.stack.size == 1) {
-                Categories(state, categoryFocus, onChoose = browser::selectCategory, Modifier.width(200.dp).fillMaxHeight())
+                val side = Modifier.width(200.dp).fillMaxHeight()
+                when {
+                    state.categoriesLoading -> Text("Fetching categories…", style = Cobalt.Small, modifier = side)
+                    state.categoriesError != null -> Text(Messages.portal(state.categoriesError!!).title, style = Cobalt.Small.copy(color = Cobalt.Warn), modifier = side)
+                    else -> CategoryRail(
+                        shelf,
+                        state.categoryId,
+                        rail,
+                        onChoose = browser::selectCategory,
+                        onPin = onPin,
+                        onEdit = { vm.editCategories(categories) },
+                        modifier = side,
+                        onOk = { browser.selectCategory(it); intoList++ },
+                    )
+                }
             }
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 MediaList(
@@ -185,98 +244,69 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
             }
             Details(focused ?: state.top.items.firstOrNull(), Modifier.width(300.dp).fillMaxHeight())
         }
-        RemoteHint(
-            if (state.section.live) "OK  Play     ◀  Categories     Back  Up a level"
-            else "OK  Play or open     Hold OK  Save to SAND     ◀  Categories     Back  Up a level",
+    }
+    if (finding) {
+        FindInSection(
+            state.section,
+            onFind = { text -> finding = false; browser.find(text) },
+            onDismiss = { finding = false },
         )
     }
 }
 
 /**
- * A section on a phone: one column. The sections, then the categories, as
- * chips to swipe through; then the list. Tap plays a film or opens a series;
- * Back goes up a level, then to live TV.
+ * What can be done with the list on show, wherever in the section it is:
+ * look for a title in the whole section, save the list, see what is saving.
  */
 @Composable
-private fun CompactLibrary(
-    vm: AppViewModel,
-    browser: io.cobalt.tv.LibraryBrowser,
-    state: LibraryUi,
-    listState: androidx.compose.foundation.lazy.LazyListState,
-    firstItem: FocusRequester,
-    now: Long,
-) {
-    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.screenPadding)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Brand(size = 24.dp, fontSize = 17)
-            Spacer(Modifier.weight(1f))
-            Text(time.clock(now), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1)
+private fun ListActions(vm: AppViewModel, state: LibraryUi, onFind: () -> Unit) {
+    val find = "Search ${state.section.title}"
+    if (LocalLayout.current.compact) {
+        CobaltSurface(
+            onClick = onFind,
+            modifier = Modifier.semantics { contentDescription = find },
+            container = Cobalt.Raised,
+        ) {
+            Icon(Glyph.SEARCH, Modifier.padding(horizontal = 10.dp, vertical = 7.dp), size = 18.dp)
         }
-        LazyRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
-            item { CobaltTab("Live TV", selected = false, onClick = vm::closeLibrary) }
-            items(MediaSection.entries) { section ->
-                CobaltTab(section.title, selected = section == state.section, onClick = { vm.openLibrary(section) })
-            }
-        }
-        if (state.section.hasCategories && state.stack.size == 1 && state.categories.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
-                items(state.categories, key = { it.id }) { category ->
-                    CobaltTab(category.title, selected = category.id == state.categoryId, onClick = { browser.selectCategory(category.id) })
-                }
-            }
-        }
-        Text(
-            state.path.joinToString("  ›  "),
-            fontSize = 15.sp,
-            color = Cobalt.Muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp),
-        )
-        Row(Modifier.padding(top = 4.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SaveButtons(vm, state)
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            MediaList(
-                state = state,
-                listState = listState,
-                firstItem = firstItem,
-                onFocus = { _, _ -> },
-                onClick = vm::activateMedia,
-                onLongClick = vm::planDownload,
-                onRetry = browser::retry,
-            )
-        }
+    } else {
+        CobaltButton(find, onClick = onFind, compact = true)
     }
-}
-
-/** Saving the whole list on show, and the way to what is being saved. */
-@Composable
-private fun SaveButtons(vm: AppViewModel, state: LibraryUi) {
     if (!state.section.live && state.top.items.isNotEmpty()) {
         CobaltButton("↓ Download all", onClick = vm::planDownloadAll, compact = true)
     }
-    CobaltButton("Downloads", onClick = vm::openTransfers, style = ButtonStyle.Ghost, compact = true)
+    // A TV has Downloads on its top bar; a phone's bar has no room for it.
+    if (LocalLayout.current.compact) CobaltButton("Downloads", onClick = vm::openTransfers, style = ButtonStyle.Ghost, compact = true)
 }
 
+/** Asks what to look for in [section]; the keyboard's Done, or Find, sends it. */
 @Composable
-private fun Categories(state: LibraryUi, focus: FocusRequester, onChoose: (String) -> Unit, modifier: Modifier) {
-    when {
-        state.categoriesLoading -> Text("Fetching categories…", style = Cobalt.Small, modifier = modifier)
-        state.categoriesError != null -> Text(Messages.portal(state.categoriesError).title, style = Cobalt.Small.copy(color = Cobalt.Warn), modifier = modifier)
-        else -> LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(4.dp)) {
-            items(state.categories, key = { it.id }) { category ->
-                val selected = category.id == state.categoryId
-                CobaltTab(
-                    category.title,
-                    selected = selected,
-                    onClick = { onChoose(category.id) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (selected) Modifier.focusRequester(focus) else Modifier)
-                        .onFocusChanged { if (it.isFocused && !selected) onChoose(category.id) },
-                )
-            }
+private fun FindInSection(section: MediaSection, onFind: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val box = remember { FocusRequester() }
+    val touch = LocalLayout.current.touch
+    val enough = text.trim().length >= 2
+    val send = { if (enough) onFind(text) }
+    LaunchedEffect(Unit) {
+        if (touch) return@LaunchedEffect
+        withFrameNanos { }
+        runCatching { box.requestFocus() }
+    }
+    Overlay(onDismiss = onDismiss, maxWidth = 520.dp) {
+        Text("Search ${section.title}", style = Cobalt.H2)
+        TvTextField(
+            "Title",
+            text,
+            { text = it },
+            modifier = Modifier.padding(top = 12.dp),
+            placeholder = if (touch) "Tap to type" else "OK to type",
+            note = "Looks through every category of ${section.title}. Back returns to this list.",
+            outerRequester = box,
+            onDone = send,
+        )
+        Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CobaltButton("Find", onClick = send, style = ButtonStyle.Primary, enabled = enough)
+            CobaltButton("Cancel", onClick = onDismiss, style = ButtonStyle.Ghost)
         }
     }
 }
@@ -352,7 +382,8 @@ private fun EmptyList(section: MediaSection, level: Level, onRetry: () -> Unit) 
                 Text("This portal may not offer ${section.title.lowercase()}. ${m.body}", style = Cobalt.Lede, modifier = Modifier.padding(top = 6.dp, bottom = 14.dp))
                 CobaltButton("Try again", onClick = onRetry, style = ButtonStyle.Primary)
             }
-            level.loading || !level.done -> Text("Fetching ${level.title}…", style = Cobalt.H2)
+            level.loading || !level.done -> Text(if (level.found) "Looking for ${level.title}…" else "Fetching ${level.title}…", style = Cobalt.H2)
+            level.found -> Text("Nothing found for ${level.title}", style = Cobalt.H2)
             else -> Text("Nothing here", style = Cobalt.H2)
         }
     }

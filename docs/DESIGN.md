@@ -236,6 +236,9 @@ Profiles ──► Genres + Channels (two-pane) ──► Fullscreen player
                                        Back: return to list (stream keeps playing in preview)
 ```
 
+As built, the two-pane list is one of four destinations on a shared bar (Live TV, Guide,
+Library, Search): see section 15.
+
 - The profile editor works with on-screen keyboard entry. URL and MAC fields have
   inline validation.
 - The channel list shows the number, name, logo (Coil) and now-playing title.
@@ -311,11 +314,43 @@ The modules, contracts and rules above are what the code does. Where it differs:
   for what is chosen and `#3B7CFF` for focus (the layout is SAND TV's), the focus ring and lift, `.btn` / `.tab` / pill
   controls, the code-box keypad (here for the MAC), overscan-safe padding, and the
   gradient player bar with a blue progress line.
+- **The name.** The app is *Cobalt TV* wherever a person reads it (the launcher, the banner,
+  the header, Settings). The project, its modules, its package (`io.cobalt.tv`) and its APK
+  stay `cobalt`.
+- **One way around.** Live TV, Guide, Library and Search are four destinations on one bar
+  (`ui/Shell.kt`, `AppShell`): along the top on a TV, with what is being saved, Settings and the
+  clock; along the bottom on a phone, with Settings. Every destination's screen is drawn inside
+  it, so each is one step from any other and Back always means Live TV. On a phone the channel
+  playing is a strip above that bar on all four, to open or stop. The library's sections are a
+  second row under the bar.
+- **Categories** (`browse/`). Three small pieces, each tested on its own:
+  `CategoryPrefs` / `CategoryShelf` are pure: what is pinned and hidden, and `arrange`, which
+  sets a portal's categories out as *fixed* (All, Favourites, Recent), *pinned* in the order
+  they were pinned, the *rest* in the portal's order, and *hidden*. `CategoryBook` keeps the
+  prefs per scope (`categories/<profile>/itv`, `…/vod`, …) in a `KeyValue` store (shared
+  preferences; a map in tests) and publishes each scope as a `StateFlow`. `RecentChannels`
+  keeps the last twenty channels watched, newest first, and the list the portal was left on.
+  A hidden live category's channels leave *All*; search and channel numbers still reach them.
+  Deleting a profile forgets its pins, hidden categories and recents.
+- **Moving between panes.** `Landing` and `Modifier.landsOn` (`ui/CategoryUi.kt`) send Left
+  from the channels to the category that is chosen, and Right from the categories to the
+  channel last focused or playing, rather than to whatever is level with the focus. A new
+  category starts its list at the top.
+- **Search in a section.** `LibraryBrowser.find(text)` lists what the portal finds anywhere in
+  the open section above wherever the user is (a category, a series), so Back returns there;
+  asked again from the results, the new answer takes their place.
+- **Which episode.** Some portals list a season's episodes one by one and give every one the
+  season's `cmd`. `Parse.numberSharedEpisodes` gives such episodes a number (the portal's own
+  where it sends one, otherwise their place in the list across pages), and `create_link` is
+  asked with `series=<number>`; without it those portals play the first episode whichever was
+  picked. The fallbacks that ask for a link by film id or by file are for films only: an
+  episode whose link is refused says so rather than being asked for as a film.
 - **Saving to SAND.** Recording and downloading were non-goals of v1; they are built, as
   section 16 sets out.
 - **App tests.** Robolectric walkthroughs run the real app against a fake portal
   on MockWebServer: profile validation, the MAC keypad, login, browsing by genre,
-  watching, channel up, and focus returning to the playing channel. They also draw
+  watching, channel up, focus returning to the playing channel, pinning and hiding
+  categories, and searching the library from inside a category. They also draw
   `docs/screenshots`.
 
 

@@ -1,5 +1,7 @@
 package io.cobalt.tv.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -15,16 +17,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,16 +41,21 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import io.cobalt.player.PlaybackState
 import io.cobalt.stalker.Channel
-import io.cobalt.stalker.Programme
 import io.cobalt.tv.ActiveSession
 import io.cobalt.tv.AppViewModel
 import io.cobalt.tv.Messages
 import io.cobalt.tv.TimeText
+import io.cobalt.tv.ui.components.CobaltSurface
+import io.cobalt.tv.ui.components.Glyph
+import io.cobalt.tv.ui.components.Icon
 import io.cobalt.tv.ui.components.Pill
 import io.cobalt.tv.ui.components.ProgressLine
 import io.cobalt.tv.ui.components.VideoSurface
@@ -73,6 +78,10 @@ private val time = TimeText()
  * Full screen. Up and Down change channel; OK shows the channel's banner
  * (and hides it); Back hides the banner, then returns to the list with the
  * channel still playing.
+ *
+ * Under a finger a tap shows the controls instead: previous, pause and next
+ * in the middle of the picture, the way back at its top, and the rest under
+ * the banner.
  */
 @Composable
 fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
@@ -179,11 +188,13 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
         val castingTo by vm.player.castingTo.collectAsState()
         castingTo?.let { CastingNotice(it, Modifier.fillMaxSize()) }
 
+        val lift = if (touch) 84.dp else 0.dp
         when (playback) {
-            is PlaybackState.Opening -> Centre { Chip("Tuning…") }
+            // Under a finger the middle of the picture is the controls': what is happening goes above them.
+            is PlaybackState.Opening -> Centre(lift) { Chip("Tuning…") }
             is PlaybackState.Retrying -> {
                 val r = playback as PlaybackState.Retrying
-                Centre { Chip("Reconnecting (${r.retry} of ${r.of})…") }
+                Centre(lift) { Chip("Reconnecting (${r.retry} of ${r.of})…") }
             }
             is PlaybackState.Failed -> {
                 val m = Messages.playback((playback as PlaybackState.Failed).reason)
@@ -201,9 +212,11 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
                     }
                 }
             }
-            else -> if (paused) Centre { Chip("❚❚  Paused") }
+            // A finger's pause button already says so, by turning into Play.
+            else -> if (paused && !touch) Centre { Chip("❚❚  Paused") }
         }
 
+        val controls = (banner || paused) && channel != null
         if (recording != null) {
             Text(
                 "● REC" + (recording.endsAt?.let { "  until ${time.clock(it)}" } ?: ""),
@@ -213,6 +226,8 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(Cobalt.screenPadding)
+                    // Beside the way back, when a finger has that showing.
+                    .padding(start = if (touch) 60.dp else 0.dp, top = if (touch) 8.dp else 0.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(Cobalt.Panel)
                     .padding(horizontal = 12.dp, vertical = 5.dp),
@@ -220,19 +235,41 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
         }
 
         AnimatedVisibility(
-            visible = (banner || paused) && channel != null,
+            visible = controls,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            if (channel != null) Banner(session, channel, touchControls = if (touch) ({ TouchControls(vm, paused, recording != null, onPause = { vm.player.togglePause(); paused = !paused }, onHide = { banner = false }) }) else null)
+            if (channel != null) {
+                val favourites by vm.favouriteIds.collectAsState()
+                Banner(
+                    session,
+                    channel,
+                    favourite = channel.id in favourites,
+                    place = vm.placeInList(channel),
+                    touchControls = if (touch) ({ TouchControls(vm, channel, channel.id in favourites, recording != null) }) else null,
+                )
+            }
+        }
+        if (touch) {
+            AnimatedVisibility(visible = controls && !failed, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.Center)) {
+                Transport(
+                    paused,
+                    onPrevious = { vm.zap(-1); showBanner() },
+                    onPause = { vm.player.togglePause(); paused = !paused; showBanner() },
+                    onNext = { vm.zap(+1); showBanner() },
+                )
+            }
+            AnimatedVisibility(visible = controls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopStart)) {
+                RoundButton(Glyph.BACK, "Back to channels", onClick = vm::backToBrowse, modifier = Modifier.padding(Cobalt.screenPadding), size = 44.dp)
+            }
         }
     }
 }
 
 @Composable
-private fun Centre(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
+private fun Centre(lift: Dp = 0.dp, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().padding(bottom = lift * 2), contentAlignment = Alignment.Center) { content() }
 }
 
 @Composable
@@ -250,11 +287,19 @@ private fun Chip(text: String) {
  * programme is.
  */
 @Composable
-private fun Banner(session: ActiveSession, channel: Channel, touchControls: (@Composable () -> Unit)?) {
+private fun Banner(
+    session: ActiveSession,
+    channel: Channel,
+    favourite: Boolean,
+    /** Where the channel is in the list it was picked from: 3 of 24. */
+    place: Pair<Int, Int>?,
+    touchControls: (@Composable () -> Unit)?,
+) {
     val now = rememberNow(10_000)
     val guide = rememberGuide(session, channel.id)
     val current = guide?.firstOrNull { it.startMillis <= now && now < it.endMillis }
     val next = guide?.firstOrNull { it.startMillis >= (current?.endMillis ?: now) }
+    val compact = LocalLayout.current.compact
 
     Column(
         Modifier
@@ -263,14 +308,20 @@ private fun Banner(session: ActiveSession, channel: Channel, touchControls: (@Co
             .padding(Cobalt.screenPadding)
             .padding(top = 24.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(channel.number.toString(), fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Cobalt.AccentBright, fontFamily = FontFamily.Monospace)
-            ChannelLogo(channel, Modifier.size(70.dp, 44.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 16.dp)) {
+            Text(channel.number.toString(), fontSize = if (compact) 26.sp else 34.sp, fontWeight = FontWeight.Bold, color = Cobalt.AccentBright, fontFamily = FontFamily.Monospace)
+            ChannelLogo(channel, if (compact) Modifier.size(54.dp, 34.dp) else Modifier.size(70.dp, 44.dp))
             Column(Modifier.weight(1f)) {
-                Text(channel.name, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(current?.title ?: if (guide == null) " " else "No guide for this channel", fontSize = 17.sp, color = Cobalt.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(channel.name, fontSize = if (compact) 19.sp else 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (favourite) Text("★", fontSize = if (compact) 16.sp else 20.sp, color = Cobalt.Warn)
+                }
+                Text(current?.title ?: if (guide == null) " " else "No guide for this channel", fontSize = if (compact) 15.sp else 17.sp, color = Cobalt.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(time.clock(now), fontSize = 24.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+            Column(horizontalAlignment = Alignment.End) {
+                Text(time.clock(now), fontSize = if (compact) 18.sp else 24.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+                if (place != null) Text("${place.first} of ${place.second}", style = Cobalt.Small, maxLines = 1, softWrap = false)
+            }
         }
         if (current != null) {
             Spacer(Modifier.padding(top = 12.dp))
@@ -295,22 +346,48 @@ private fun Banner(session: ActiveSession, channel: Channel, touchControls: (@Co
     }
 }
 
-/** The banner's buttons on a touch screen, for what the remote's keys do on a TV. */
+/**
+ * Under the banner on a touch screen, what the remote's other keys do on a
+ * TV. Changing channel and pausing are in the middle of the picture
+ * ([Transport]); a swipe up or down changes channel too.
+ */
 @Composable
-private fun TouchControls(vm: AppViewModel, paused: Boolean, recording: Boolean, onPause: () -> Unit, onHide: () -> Unit) {
+private fun TouchControls(vm: AppViewModel, channel: Channel, favourite: Boolean, recording: Boolean) {
     Row(
         Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Pill(if (paused) "▶ Play" else "❚❚ Pause", onClick = onPause)
-        Pill("■ Stop", onClick = vm::stopWatching)
+        Pill(if (favourite) "★ Favourite" else "☆ Favourite", onClick = { vm.toggleFavourite(channel) })
         Pill(if (recording) "● Recording" else "● Record", onClick = { vm.askRecord() })
-        Pill("▲ Next", onClick = { vm.zap(+1) })
-        Pill("▼ Previous", onClick = { vm.zap(-1) })
         Pill("⟲ Last", onClick = vm::recall)
         Pill("Guide", onClick = { vm.openGuide() })
-        Pill("Channels", onClick = vm::backToBrowse)
-        Pill("Hide", onClick = onHide)
+        Pill("■ Stop", onClick = vm::stopWatching)
+    }
+}
+
+/** Previous channel, pause, next channel: in the middle of the picture, a thumb's reach from either edge. */
+@Composable
+private fun Transport(paused: Boolean, onPrevious: () -> Unit, onPause: () -> Unit, onNext: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+        RoundButton(Glyph.PREVIOUS, "Previous channel", onPrevious)
+        RoundButton(if (paused) Glyph.PLAY else Glyph.PAUSE, if (paused) "Play" else "Pause", onPause, size = 76.dp)
+        RoundButton(Glyph.NEXT, "Next channel", onNext)
+    }
+}
+
+/** A round button over the picture, with a drawn sign rather than a word. */
+@Composable
+internal fun RoundButton(glyph: Glyph, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 58.dp) {
+    CobaltSurface(
+        onClick = onClick,
+        modifier = modifier.semantics { contentDescription = label },
+        shape = CircleShape,
+        container = Color(0x99000000),
+        focusedContainer = Cobalt.AccentBright,
+        border = Color(0x55FFFFFF),
+        focusedScale = 1.05f,
+    ) {
+        Box(Modifier.size(size), contentAlignment = Alignment.Center) { Icon(glyph, size = size * 0.42f, tint = Cobalt.Text) }
     }
 }
 
