@@ -284,7 +284,8 @@ private fun NowPlaying(vm: AppViewModel, session: ActiveSession, playback: Playb
                     Text(current.title, fontSize = 14.sp, color = Cobalt.AccentBright, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     ProgressLine(current.progress(now), Modifier.fillMaxWidth().padding(top = 6.dp), height = 3.dp)
                 }
-                Text("Tap for full screen", style = Cobalt.Small, modifier = Modifier.padding(top = 4.dp))
+                val castingTo by vm.player.castingTo.collectAsState()
+                Text(castingTo?.let { "Playing on $it" } ?: "Tap for full screen", style = Cobalt.Small, modifier = Modifier.padding(top = 4.dp))
             }
             CobaltButton("■", onClick = vm::stopWatching, style = ButtonStyle.Ghost, compact = true)
         }

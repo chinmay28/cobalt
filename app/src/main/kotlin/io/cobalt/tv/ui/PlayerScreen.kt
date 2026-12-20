@@ -56,6 +56,7 @@ import io.cobalt.tv.ui.components.ProgressLine
 import io.cobalt.tv.ui.components.VideoSurface
 import io.cobalt.tv.ui.components.rememberNow
 import io.cobalt.tv.ui.theme.Cobalt
+import io.cobalt.tv.ui.components.CastingNotice
 import io.cobalt.tv.ui.theme.LocalLayout
 import io.cobalt.tv.ui.theme.screenPadding
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -87,7 +88,7 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
     var paused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
-            paused = !vm.player.player.playWhenReady
+            paused = vm.player.isPaused
             delay(300)
         }
     }
@@ -146,6 +147,8 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
             },
     ) {
         VideoSurface(vm.player.player, Modifier.fillMaxSize())
+        val castingTo by vm.player.castingTo.collectAsState()
+        castingTo?.let { CastingNotice(it, Modifier.fillMaxSize()) }
 
         when (playback) {
             is PlaybackState.Opening -> Centre { Chip("Tuning…") }

@@ -56,6 +56,7 @@ import io.cobalt.tv.ui.components.Pill
 import io.cobalt.tv.ui.components.ProgressLine
 import io.cobalt.tv.ui.components.VideoSurface
 import io.cobalt.tv.ui.theme.Cobalt
+import io.cobalt.tv.ui.components.CastingNotice
 import io.cobalt.tv.ui.theme.LocalLayout
 import io.cobalt.tv.ui.theme.screenPadding
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -99,7 +100,7 @@ fun MediaPlayerScreen(vm: AppViewModel, here: Screen.MediaPlayer) {
             val (at, total) = vm.player.position()
             position = at
             length = total
-            paused = !vm.player.player.playWhenReady
+            paused = vm.player.isPaused
             delay(500)
         }
     }
@@ -121,8 +122,8 @@ fun MediaPlayerScreen(vm: AppViewModel, here: Screen.MediaPlayer) {
                 if (e.type != KeyEventType.KeyDown || failed || ended) return@onPreviewKeyEvent false
                 when (RemoteAction.of(e.nativeKeyEvent.keyCode)) {
                     RemoteAction.PLAY_PAUSE, RemoteAction.SELECT -> { vm.player.togglePause(); showBar(); true }
-                    RemoteAction.PLAY -> { if (!vm.player.player.playWhenReady) vm.player.togglePause(); showBar(); true }
-                    RemoteAction.PAUSE -> { if (vm.player.player.playWhenReady) vm.player.togglePause(); showBar(); true }
+                    RemoteAction.PLAY -> { if (vm.player.isPaused) vm.player.togglePause(); showBar(); true }
+                    RemoteAction.PAUSE -> { if (!vm.player.isPaused) vm.player.togglePause(); showBar(); true }
                     RemoteAction.LEFT, RemoteAction.REWIND -> { vm.player.seekBy(-10_000); showBar(); true }
                     RemoteAction.RIGHT, RemoteAction.FAST_FORWARD -> { vm.player.seekBy(30_000); showBar(); true }
                     RemoteAction.UP, RemoteAction.DOWN, RemoteAction.MENU -> { showBar(); true }
@@ -137,6 +138,8 @@ fun MediaPlayerScreen(vm: AppViewModel, here: Screen.MediaPlayer) {
             },
     ) {
         VideoSurface(vm.player.player, Modifier.fillMaxSize())
+        val castingTo by vm.player.castingTo.collectAsState()
+        castingTo?.let { CastingNotice(it, Modifier.fillMaxSize()) }
 
         when (playback) {
             is PlaybackState.Opening -> Centre("Opening…")
