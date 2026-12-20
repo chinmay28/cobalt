@@ -15,7 +15,9 @@ import io.cobalt.player.StreamSource
 import io.cobalt.profiles.Profile
 import io.cobalt.profiles.ProfileDraft
 import io.cobalt.player.item
+import io.cobalt.stalker.Catchup
 import io.cobalt.stalker.Channel
+import io.cobalt.stalker.Programme
 import io.cobalt.stalker.MediaItem
 import io.cobalt.stalker.MediaSection
 import io.cobalt.stalker.Playable
@@ -32,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -47,6 +50,7 @@ class ActiveSession(
     val channels: ChannelRepository,
     val epg: EpgRepository,
     val endpoint: String,
+    val favourites: FavouritesBook = FavouritesBook(portal),
 ) {
     val host: String = PortalUrl.normalize(profile.portalUrl)?.substringAfter("://") ?: profile.portalUrl
     val cleartext: Boolean = endpoint.startsWith("http://")
@@ -96,7 +100,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The channels of the genre on show: what Up and Down step through. */
     val channelsInGenre: StateFlow<List<Channel>> =
         snapshotFlow { session to selectedGenreId }
-            .flatMapLatest { (s, genre) -> s?.channels?.channels(genre) ?: flowOf(emptyList()) }
+            .flatMapLatest { (s, genre) ->
+                when {
+                    s == null -> flowOf(emptyList())
+                    genre == FavouritesBook.GENRE_ID ->
+                        combine(s.channels.channels(), s.favourites.ids) { all, ids -> all.filter { it.id in ids.toSet() } }
+                    else -> s.channels.channels(genre)
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** The favourite channels' ids, as the portal keeps them. */
+    val favouriteIds: StateFlow<List<String>> =
+        snapshotFlow { session }
+            .flatMapLatest { s -> s?.favourites?.ids ?: flowOf(emptyList()) }
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Every channel: what the number keys look up. */
@@ -198,6 +215,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val firstFetch = viewModelScope.launch { refreshCatalog(s, force = true) }
             sessionJobs += firstFetch
             sessionJobs += viewModelScope.launch {
+                s.favourites.load().portalError()?.let { note("Fetching favourites failed: $it") }
+            }
+            sessionJobs += viewModelScope.launch {
                 firstFetch.join()
                 while (true) {
                     delay(60 * 60 * 1000L)
@@ -254,6 +274,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = session ?: return
         session = null
         library = null
+        guide = null
+        search = null
         account = null
         positions.clear()
         catalogStatus = CatalogStatus.Idle
@@ -349,7 +371,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Back on the library's top level: to live TV. */
-    fun closeLibrary() {
+    fun closeLibrary() = backToLive()
+
+    /** To the channel list, the last channel playing again if something else took over. */
+    private fun backToLive() {
         if (player.item !is Channel) {
             player.stopPlayback()
             session?.profile?.lastChannelId?.let { id -> allChannels.value.firstOrNull { it.id == id }?.let(player::play) }
@@ -363,8 +388,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         playMedia(toPlay)
     }
 
-    fun playMedia(item: MediaItem) {
-        val from = screen as? Screen.Library ?: return
+    fun playMedia(item: MediaItem) = playFullScreen(item)
+
+    /** Plays a film, episode or catch-up programme full screen, from where it was left. */
+    private fun playFullScreen(item: Playable) {
+        val from = screen.takeUnless { it is Screen.MediaPlayer } ?: return
         if (player.item?.id != item.id || player.state.value is PlaybackState.Failed || player.state.value is PlaybackState.Ended) {
             player.play(item)
             positions[item.id]?.let { resumeAt(item, it) }
@@ -380,7 +408,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun rememberPosition() {
-        val item = player.item as? MediaItem ?: return
+        val item = player.item ?: return
         if (item.isLive) return
         val (at, length) = player.position()
         // Near the end counts as watched: next time starts from the top.
@@ -388,7 +416,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Seeks to [at] once [item] is playing, unless something else is by then. */
-    private fun resumeAt(item: MediaItem, at: Long) {
+    private fun resumeAt(item: Playable, at: Long) {
         viewModelScope.launch {
             val state = player.state.first { it is PlaybackState.Playing || it is PlaybackState.Failed || it.item?.id != item.id }
             if (state is PlaybackState.Playing && state.item.id == item.id) {
@@ -396,6 +424,86 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 showToast("Resumed at ${formatPosition(at)}")
             }
         }
+    }
+
+    // --- Favourites ---------------------------------------------------------
+
+    /** Hold OK on a channel: adds it to the favourites, or takes it out. */
+    fun toggleFavourite(channel: Channel) {
+        val s = session ?: return
+        viewModelScope.launch {
+            val result = s.favourites.toggle(channel.id)
+            showToast(
+                when (result.getOrNull()) {
+                    true -> "★ ${channel.name} added to favourites"
+                    false -> "${channel.name} taken out of favourites"
+                    null -> "The portal did not save the favourite"
+                },
+            )
+            result.portalError()?.let { note("Saving favourites failed: $it") }
+        }
+    }
+
+    // --- The full guide and catch-up ---------------------------------------
+
+    var guide: GuideBrowser? by mutableStateOf(null)
+        private set
+
+    /** The guide, at [channel], or at the channel playing, or the first in the list. */
+    fun openGuide(channel: Channel? = null) {
+        val s = session ?: return
+        val browser = guide ?: GuideBrowser(s.portal, viewModelScope).also { guide = it }
+        val at = channel ?: player.channel ?: guide?.ui?.value?.channel ?: channelsInGenre.value.firstOrNull() ?: allChannels.value.firstOrNull() ?: return
+        browser.show(at)
+        screen = Screen.Guide
+    }
+
+    fun closeGuide() = backToLive()
+
+    /** OK on a programme: live if it is on, played back if it is over and kept. */
+    fun activateProgramme(channel: Channel, programme: Programme) {
+        when (val action = GuideAction.of(programme, System.currentTimeMillis(), channel.catchupDays > 0)) {
+            GuideAction.WatchLive -> watch(channel)
+            GuideAction.PlayBack -> playCatchup(channel, programme)
+            is GuideAction.NotYet -> showToast("Starts at ${TimeText().clock(action.startsAt)}")
+            GuideAction.Gone -> showToast(if (channel.catchupDays > 0) "This programme was not kept" else "${channel.name} has no catch-up")
+        }
+    }
+
+    /** Hold OK on a programme under way: from its start, if the channel keeps it. */
+    fun playFromStart(channel: Channel, programme: Programme) {
+        if (channel.catchupDays > 0 && programme.replayable(System.currentTimeMillis())) {
+            playCatchup(channel, programme)
+        } else {
+            activateProgramme(channel, programme)
+        }
+    }
+
+    private fun playCatchup(channel: Channel, programme: Programme) {
+        playFullScreen(Catchup(channel, programme))
+    }
+
+    // --- Search -------------------------------------------------------------
+
+    var search: SearchModel? by mutableStateOf(null)
+        private set
+
+    fun openSearch() {
+        val s = session ?: return
+        if (search == null) search = SearchModel({ allChannels.value }, s.portal, viewModelScope)
+        screen = Screen.Search
+    }
+
+    fun closeSearch() = backToLive()
+
+    /** OK on a film found: plays it. On a series: opens it in the series section. */
+    fun openFound(item: MediaItem) {
+        val s = session ?: return
+        if (item.playable) return playFullScreen(item)
+        val browser = library ?: LibraryBrowser(s.portal, viewModelScope).also { library = it }
+        browser.search(item.section, search?.ui?.value?.query ?: item.title)
+        browser.activate(item)
+        screen = Screen.Library(item.section)
     }
 
     /** The account as the portal describes it, for Settings; null until asked or on failure. */
@@ -464,7 +572,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         resumeOnForeground = null
         if (session == null) return
         player.play(item)
-        if (item is MediaItem) positions[item.id]?.let { resumeAt(item, it) }
+        if (!item.isLive) positions[item.id]?.let { resumeAt(item, it) }
     }
 
     // ----------------------------------------------------------------------
@@ -485,6 +593,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             when (item) {
                 is Channel -> portal.streamUrl(item)
                 is MediaItem -> portal.mediaStream(item)
+                is Catchup -> portal.catchupStream(item)
             }
         },
         scope = viewModelScope,

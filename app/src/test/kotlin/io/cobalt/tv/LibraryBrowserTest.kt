@@ -172,4 +172,22 @@ class LibraryBrowserTest {
         assertNull(b.ui.value!!.top.error)
         assertEquals(3, b.ui.value!!.top.items.size)
     }
+
+    @Test
+    fun `a search opens the section at what the portal finds, and a series walks back up to it`() = runTest {
+        val (b, lib) = browser()
+        b.search(MediaSection.SERIES, "harbour")
+        runCurrent()
+        val ui = b.ui.value!!
+        assertEquals(MediaSection.SERIES, ui.section)
+        assertEquals(listOf("“harbour”"), ui.path)
+        assertEquals("harbour", lib.asked.single().first.search)
+
+        val series = MediaItem(MediaSection.SERIES, "9", "Harbour Lights", null, MediaKind.SERIES, ui.top.query)
+        assertNull(b.activate(series))
+        runCurrent()
+        assertEquals(listOf("“harbour”", "Harbour Lights"), b.ui.value!!.path)
+        assertTrue(b.back())
+        assertEquals(listOf("“harbour”"), b.ui.value!!.path)
+    }
 }

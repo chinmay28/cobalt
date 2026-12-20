@@ -7,11 +7,17 @@ import okhttp3.mockwebserver.RecordedRequest
 
 /**
  * A Stalker portal on MockWebServer, at `/stalker_portal/server/load.php`:
- * a handful of channels in three genres, with a guide around the time now.
+ * a handful of channels in three genres, with a guide around the time now,
+ * a full day's guide for any day, catch-up on the news channels, and
+ * favourites kept as a real portal keeps them.
  * The MAC [BLOCKED_MAC] is turned away, as an unregistered box would be.
  */
 class FakePortalServer : AutoCloseable {
     val server = MockWebServer()
+
+    /** The favourite channel ids, as the portal holds them. */
+    @Volatile
+    var favourites: List<String> = listOf("201")
 
     val url: String get() = server.url("/stalker_portal/c/").toString()
 
@@ -23,6 +29,8 @@ class FakePortalServer : AutoCloseable {
                 val blocked = request.getHeader("Cookie")?.contains(BLOCKED_MAC.replace(":", "%3A")) == true
                 val type = u.queryParameter("type")
                 if (type == "vod" || type == "series") return MockResponse().setBody(vod(u))
+                if (type == "tv_archive") return MockResponse().setBody("""{"js":{"cmd":"ffmpeg ${server.url("/archive/programme.ts")}"}}""")
+                if (type == "epg") return MockResponse().setBody(day(u))
                 val body = when (u.queryParameter("action")) {
                     "handshake" -> """{"js":{"token":"T1"}}"""
                     "get_profile" -> if (blocked) """{"js":{"id":null,"status":1,"block_msg":"blocked"}}""" else """{"js":{"id":"1","status":0,"watchdog_timeout":120}}"""
@@ -31,6 +39,11 @@ class FakePortalServer : AutoCloseable {
                     "get_short_epg" -> epg(u.queryParameter("ch_id") ?: "")
                     "create_link" -> """{"js":{"cmd":"ffmpeg ${server.url("/live/stream.ts")}"}}"""
                     "get_events" -> """{"js":{"data":{}}}"""
+                    "get_fav_ids" -> """{"js":[${favourites.joinToString(",")}]}"""
+                    "set_fav" -> {
+                        favourites = u.queryParameter("fav_ch").orEmpty().split(",").filter { it.isNotBlank() }
+                        """{"js":true}"""
+                    }
                     "get_main_info" -> """{"js":{"phone":"Gold, 2 screens","end_date":"2027-06-30 23:59:59"}}"""
                     else -> return MockResponse().setResponseCode(400)
                 }
@@ -49,6 +62,17 @@ class FakePortalServer : AutoCloseable {
         if (action == "create_link") return """{"js":{"cmd":"ffmpeg ${server.url("/vod/film.mp4")}"}}"""
         val page = u.queryParameter("p")?.toIntOrNull() ?: 1
         val movie = u.queryParameter("movie_id")?.takeIf { it != "0" }
+        val search = u.queryParameter("search")?.lowercase()
+        if (search != null && movie == null) {
+            val series = """{"id":"90","name":"Harbour Lights","is_series":1,"year":"2021","genres_str":"Drama series"}"""
+            val found = if (u.queryParameter("type") == "series") {
+                listOf(series).filter { "harbour lights".contains(search) }
+            } else {
+                FILMS.filter { it.second.lowercase().contains(search) }
+                    .map { (id, name, year) -> """{"id":"$id","name":"$name","year":"$year","cmd":"film$id"}""" }
+            }
+            return """{"js":{"total_items":${found.size},"max_page_items":14,"data":[${found.joinToString(",")}]}}"""
+        }
         val season = u.queryParameter("season_id")?.takeIf { it != "0" }
         val data = when {
             page > 1 -> ""
@@ -66,9 +90,32 @@ class FakePortalServer : AutoCloseable {
 
     private fun channels(): String {
         val data = CHANNELS.joinToString(",") { (n, name, genre) ->
-            """{"id":"$n","number":"$n","name":"$name","cmd":"ffmpeg http://localhost/ch/$n","tv_genre_id":"$genre"}"""
+            val archive = if (genre == "1") ""","tv_archive":"1","tv_archive_duration":"72"""" else ""
+            """{"id":"$n","number":"$n","name":"$name","cmd":"ffmpeg http://localhost/ch/$n","tv_genre_id":"$genre"$archive}"""
         }
         return """{"js":{"total_items":${CHANNELS.size},"data":[$data]}}"""
+    }
+
+    /**
+     * A day of the guide, a page at a time: hour-long programmes from
+     * midnight, the past ones kept for catch-up on the news channels.
+     */
+    private fun day(u: okhttp3.HttpUrl): String {
+        val channel = u.queryParameter("ch_id").orEmpty()
+        val date = java.time.LocalDate.parse(u.queryParameter("date"))
+        val page = u.queryParameter("p")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        val midnight = date.atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond()
+        val now = System.currentTimeMillis() / 1000
+        val kept = CHANNELS.firstOrNull { it.first.toString() == channel }?.third == "1"
+        val all = (0 until 24).map { h ->
+            val start = midnight + h * 3600
+            val (title, descr) = DAY[(h + channel.length) % DAY.size]
+            val archived = if (kept && start + 3600 <= now) 1 else 0
+            """{"id":"$channel-${date}-$h","name":"$title","descr":"$descr","start_timestamp":$start,"stop_timestamp":${start + 3600},"mark_archive":$archived}"""
+        }
+        val size = 10
+        val data = all.drop((page - 1) * size).take(size)
+        return """{"js":{"total_items":${all.size},"max_page_items":$size,"cur_page":$page,"data":[${data.joinToString(",")}]}}"""
     }
 
     private fun epg(channelId: String): String {
@@ -82,6 +129,15 @@ class FakePortalServer : AutoCloseable {
 
     companion object {
         const val BLOCKED_MAC = "00:1A:79:00:00:99"
+
+        val DAY = listOf(
+            "Morning Bulletin" to "The night's news, and the weather on the coast.",
+            "The Harbour Report" to "Ships in, ships out, and the people who work the quays.",
+            "Market Watch" to "Prices at the fish market and beyond.",
+            "World at One" to "The day's news from around the world.",
+            "Coast Weather" to "Wind, tide and swell for the week ahead.",
+            "Evening Edition" to "The day's stories, told at length.",
+        )
 
         val FILMS = listOf(
             Triple("11", "The Long Harbour", "2019"),

@@ -70,8 +70,22 @@ internal object Parse {
             cmd = cmd,
             logo = o.text("logo")?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
             genreId = o.text("tv_genre_id"),
+            catchupDays = catchupDays(o),
         )
     }
+
+    /**
+     * `tv_archive` says a channel is kept, `tv_archive_duration` for how many
+     * hours. A kept channel with no duration is taken as kept for
+     * [DEFAULT_CATCHUP_DAYS], the portal's own default.
+     */
+    private fun catchupDays(o: JsonObject): Int {
+        if (!o.flag("tv_archive")) return 0
+        val hours = o.int("tv_archive_duration")?.takeIf { it > 0 } ?: return DEFAULT_CATCHUP_DAYS
+        return (hours + 23) / 24
+    }
+
+    const val DEFAULT_CATCHUP_DAYS: Int = 7
 
     /** `get_categories` (VOD, series, audio club) and `get_genres`: `[{id, title}]`. */
     fun mediaCategories(js: JsonElement): List<MediaCategory> {
@@ -149,17 +163,52 @@ internal object Parse {
 
     fun shortEpg(js: JsonElement): List<Programme> {
         val items = js.arr() ?: return emptyList()
-        return items.mapNotNull { item ->
-            val o = item.obj() ?: return@mapNotNull null
-            val start = o.long("start_timestamp") ?: return@mapNotNull null
-            val stop = o.long("stop_timestamp") ?: return@mapNotNull null
-            Programme(
-                title = o.text("name") ?: return@mapNotNull null,
-                startMillis = start * 1000,
-                endMillis = stop * 1000,
-                description = o.text("descr"),
-            )
-        }.sortedBy { it.startMillis }
+        return programmes(items)
+    }
+
+    /** One guide entry; null when it lacks a title or times. */
+    fun programme(o: JsonObject): Programme? {
+        val start = o.long("start_timestamp") ?: return null
+        val stop = o.long("stop_timestamp") ?: return null
+        if (stop <= start) return null
+        return Programme(
+            title = o.text("name") ?: return null,
+            startMillis = start * 1000,
+            endMillis = stop * 1000,
+            description = o.text("descr")?.takeIf { it.isNotBlank() },
+            id = o.text("id"),
+            archived = o.flag("mark_archive"),
+        )
+    }
+
+    private fun programmes(items: List<JsonElement>): List<Programme> =
+        items.mapNotNull { it.obj()?.let(::programme) }.sortedBy { it.startMillis }
+
+    /** `itv/get_epg_info`: `{data: {channelId: [programme]}}`. */
+    fun epgInfo(js: JsonElement): Map<String, List<Programme>> {
+        val o = js.obj() ?: fail(PortalError.Malformed("epg info: no object"))
+        // A portal with no guide at all answers an empty list, not an object.
+        val data = o["data"].obj() ?: if (o["data"].arr()?.isEmpty() == true) return emptyMap() else fail(PortalError.Malformed("epg info: no data"))
+        return data.mapNotNull { (channelId, list) ->
+            val items = list.arr() ?: return@mapNotNull null
+            channelId to programmes(items)
+        }.filter { it.second.isNotEmpty() }.toMap()
+    }
+
+    /** A page of `epg/get_simple_data_table`. */
+    data class ProgrammePage(val programmes: List<Programme>, val total: Int?, val pageSize: Int?)
+
+    fun programmePage(js: JsonElement): ProgrammePage {
+        val o = js.obj() ?: fail(PortalError.Malformed("programmes: no object"))
+        val data = o["data"].arr() ?: fail(PortalError.Malformed("programmes: no data"))
+        return ProgrammePage(programmes(data), o.int("total_items"), o.int("max_page_items"))
+    }
+
+    /** `itv/get_fav_ids`: a list of ids, numbers or strings; or `{data: [...]}`. */
+    fun favouriteIds(js: JsonElement): List<String> {
+        val list = js.arr() ?: js.obj()?.get("data").arr() ?: return emptyList()
+        return list.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim()?.takeIf { id -> id.isNotEmpty() && id != "null" } }
+            .distinct()
     }
 
     /** `create_link`: the playable URL, or why there is none. */

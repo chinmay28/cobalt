@@ -43,7 +43,10 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import io.cobalt.player.PlaybackState
 import io.cobalt.player.item
-import io.cobalt.stalker.MediaItem
+import io.cobalt.stalker.Catchup
+import io.cobalt.stalker.Channel
+import io.cobalt.stalker.Playable
+import io.cobalt.tv.TimeText
 import io.cobalt.tv.AppViewModel
 import io.cobalt.tv.Messages
 import io.cobalt.tv.RemoteAction
@@ -61,10 +64,12 @@ import kotlinx.coroutines.delay
  * skip back 10 s and on 30 s; ▲ ▼ show the bar; Back leaves, remembering
  * where it was. The bar hides itself after a few seconds of playing.
  */
+private val time = TimeText()
+
 @Composable
 fun MediaPlayerScreen(vm: AppViewModel, here: Screen.MediaPlayer) {
     val playback by vm.player.state.collectAsState()
-    val item = playback.item as? MediaItem
+    val item = playback.item?.takeUnless { it is Channel }
     var bar by remember { mutableStateOf(true) }
     var poke by remember { mutableIntStateOf(0) }
     var position by remember { mutableLongStateOf(0L) }
@@ -166,7 +171,7 @@ private fun Centre(text: String) {
 
 /** The title, where playback is, and the keys: the player bar, from the bottom. */
 @Composable
-private fun Bar(item: MediaItem, position: Long, length: Long, paused: Boolean) {
+private fun Bar(item: Playable, position: Long, length: Long, paused: Boolean) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -176,6 +181,13 @@ private fun Bar(item: MediaItem, position: Long, length: Long, paused: Boolean) 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (paused) "❚❚" else "▶", fontSize = 26.sp, color = Cobalt.AccentBright, modifier = Modifier.padding(end = 16.dp))
             Text(item.title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        }
+        if (item is Catchup) {
+            Text(
+                "Catch-up · ${item.channel.name} · ${time.day(item.programme.startMillis)} ${time.range(item.programme)}",
+                style = Cobalt.Small,
+                modifier = Modifier.padding(top = 4.dp),
+            )
         }
         if (!item.isLive && length > 0) {
             ProgressLine((position.toFloat() / length).coerceIn(0f, 1f), Modifier.fillMaxWidth().padding(top = 12.dp), height = 5.dp)

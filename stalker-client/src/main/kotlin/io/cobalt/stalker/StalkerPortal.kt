@@ -1,5 +1,7 @@
 package io.cobalt.stalker
 
+import java.time.LocalDate
+
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,7 +26,7 @@ public class StalkerPortal(
     private val http: HttpClient,
     private val resolver: PortalResolver = DefaultPortalResolver(http),
     private val log: (String) -> Unit = {},
-) : StalkerSession, LiveTv, MediaLibrary {
+) : StalkerSession, LiveTv, MediaLibrary, Guide, Archive, Favourites {
 
     private class Login(
         val base: String,
@@ -106,6 +108,61 @@ public class StalkerPortal(
         Parse.shortEpg(
             call(listOf("type" to "itv", "action" to "get_short_epg", "ch_id" to channelId, "size" to "2")),
         )
+    }
+
+    override suspend fun guide(hours: Int): Result<Map<String, List<Programme>>> = portalResult {
+        require(hours in 1..24) { "the portal gives 1 to 24 hours of guide at once" }
+        Parse.epgInfo(call(listOf("type" to "itv", "action" to "get_epg_info", "period" to hours.toString())))
+    }
+
+    override suspend fun day(channelId: String, date: LocalDate): Result<List<Programme>> = portalResult {
+        val out = LinkedHashMap<Long, Programme>()
+        for (page in 1..MAX_PAGES) {
+            val result = Parse.programmePage(
+                call(
+                    listOf(
+                        "type" to "epg",
+                        "action" to "get_simple_data_table",
+                        "ch_id" to channelId,
+                        "date" to date.toString(),
+                        "p" to page.toString(),
+                    ),
+                ),
+            )
+            val before = out.size
+            result.programmes.forEach { out.putIfAbsent(it.startMillis, it) }
+            if (result.programmes.isEmpty() || out.size == before) break
+            val total = result.total
+            if (total != null && out.size >= total) break
+            val size = result.pageSize
+            if (size != null && result.programmes.size < size) break
+        }
+        out.values.sortedBy { it.startMillis }
+    }
+
+    override suspend fun catchupStream(catchup: Catchup): Result<Stream> = portalResult {
+        val js = call(
+            listOf(
+                "type" to "tv_archive",
+                "action" to "create_link",
+                "cmd" to "auto /media/${catchup.programme.id}.mpg",
+                "series" to "",
+                "forced_storage" to "",
+                "disable_ad" to "0",
+                "download" to "0",
+                "force_ch_link_check" to "0",
+            ),
+        )
+        Stream(Parse.link(js), MagRequest.streamHeaders(config.identity))
+    }
+
+    override suspend fun favouriteIds(): Result<List<String>> = portalResult {
+        Parse.favouriteIds(call(listOf("type" to "itv", "action" to "get_fav_ids")))
+    }
+
+    override suspend fun setFavourites(ids: List<String>): Result<Unit> = portalResult {
+        call(listOf("type" to "itv", "action" to "set_fav", "fav_ch" to ids.joinToString(",")))
+        Unit
     }
 
     override suspend fun categories(section: MediaSection): Result<List<MediaCategory>> = portalResult {

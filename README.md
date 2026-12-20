@@ -41,17 +41,31 @@ the middle (more load as you scroll), the focused title's poster and details on 
 a film or opens a series into its seasons and episodes; Back goes up a level, then to live TV. A
 film left part-way starts where you left it next time.
 
+**Guide** shows a channel's whole day, back as far as the portal keeps it for catch-up (⟲) and on
+to tomorrow. OK on a programme on now watches the channel; on one that has ended, plays it back from
+the portal's archive; hold OK on the one on now to start it from the beginning.
+
+Hold OK on a channel to make it a **favourite** (★). Favourites are kept on the portal, so every box
+on the account shares them; **★ Favourites** under *All* lists them.
+
+**Search** finds channels by name or number, and the video club's films and series by title.
+
+The version (`v2026.12.17`: the commit's year and month, then the commit count) is on the portal list
+beside the developer badge; OK on the badge shows it large.
+
 On the Fire TV remote:
 
 | Key | Channel list | Live, full screen | Film or episode |
 |---|---|---|---|
 | D-pad | Genres (left), channels | ▲▼ next / previous channel | ◀ back 10 s, ▶ on 30 s, ▲▼ show the bar |
 | Select | Watch full screen | Show or hide the channel banner | Pause / play |
+| Hold Select | Favourite, or not | | |
 | ▶❚❚ | Last channel | Last channel | Pause / play |
 | ◀◀ ▶▶ | Previous / next channel | Previous / next channel | Back 10 s / on 30 s |
 | Channel ▲▼ | Next / previous channel | Next / previous channel | |
 | ≡ Menu | Settings | Settings | Show the bar |
-| Guide, Live | | Back to the channel list | |
+| Guide | The guide | The guide | |
+| Live | | Back to the channel list | |
 | 0–9 (Fire TV Edition) | Jump to that channel number | Jump to that channel number | |
 | Back | Portals | Banner off, then the list (still playing) | Back to the list, remembering where |
 
@@ -68,10 +82,15 @@ JDK 17+ and the Android SDK (`ANDROID_HOME` or `local.properties`).
 `stalker-cli` logs in to a real portal from a terminal and prints genres, channels and a
 stream link: the protocol end to end with no TV in the way.
 
-Releases are cut by `.github/workflows/release.yml`: when a push to `main` finds a new
-section on top of [`CHANGELOG.md`](CHANGELOG.md) (`## v0.1.9`, say) that has no release yet,
-it builds the APK and publishes that release with it attached as `cobalt.apk`. Any other
-push is skipped.
+Versions are `vYEAR.MONTH.PATCH`, as in SAND Harbor's apps: the commit's year and month, and the
+commit count, which is also the APK's `versionCode`. [`scripts/version.sh`](scripts/version.sh)
+works it out for every build (`scripts/version_test.sh` tests it); a shallow clone builds as patch
+0, which is never released.
+
+Releases are cut by `.github/workflows/release.yml`: when a push to `main` builds a version that
+[`CHANGELOG.md`](CHANGELOG.md) has a section for (`## v2026.12.17`, say), it builds the APK and
+publishes that release with it attached as `cobalt.apk`. Any other push is skipped. A tag `v…` or a
+manual run publishes too, and fails if the changelog does not name the version.
 A release is signed with the key in `ANDROID_KEYSTORE` / `ANDROID_KEYSTORE_PASSWORD`
 (alias `cobalt`, or `ANDROID_KEY_ALIAS`) when set, and with the debug key otherwise.
 

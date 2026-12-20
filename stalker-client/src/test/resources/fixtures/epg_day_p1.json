@@ -1,0 +1,4 @@
+{"js":{"total_items":3,"max_page_items":2,"selected_item":1,"cur_page":1,"data":[
+  {"id":"7002","ch_id":"101","time":"2023-11-14 23:00:00","name":"Late Film","descr":"A film.","start_timestamp":1699999200,"stop_timestamp":1700006400,"t_time":"23:00","t_time_to":"01:00","mark_archive":1},
+  {"id":"7001","ch_id":"101","name":"Evening News","start_timestamp":1699995600,"stop_timestamp":1699999200,"mark_archive":1}
+]}}

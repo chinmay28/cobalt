@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -19,12 +21,17 @@ import io.cobalt.tv.ui.BrowseScreen
 import io.cobalt.tv.ui.ConnectingScreen
 import io.cobalt.tv.ui.DiagnosticsScreen
 import io.cobalt.tv.ui.EditorScreen
+import io.cobalt.tv.ui.GuideScreen
+import io.cobalt.tv.ui.SearchScreen
 import io.cobalt.tv.ui.LibraryScreen
 import io.cobalt.tv.ui.MediaPlayerScreen
 import io.cobalt.tv.ui.LoginFailedScreen
 import io.cobalt.tv.ui.PlayerScreen
 import io.cobalt.tv.ui.ProfilesScreen
 import io.cobalt.tv.ui.SettingsScreen
+import io.cobalt.tv.ui.components.DevFlash
+import io.cobalt.tv.ui.components.DevFlashState
+import io.cobalt.tv.ui.components.LocalDevFlash
 import io.cobalt.tv.ui.components.NumberEntry
 import io.cobalt.tv.ui.components.Toast
 import io.cobalt.tv.ui.theme.CobaltTheme
@@ -59,8 +66,8 @@ class MainActivity : ComponentActivity() {
      * The remote's keys, when nothing on screen took them ([RemoteAction] says
      * which key means what). Watching or browsing live TV: digits tune, the
      * channel keys and ◀◀ ▶▶ step through channels, ▶❚❚ returns to the last
-     * channel. Anywhere outside the editor: ≡ Menu opens Settings, Guide and
-     * Live go to the channel list. The film player and the editor handle their
+     * channel. Anywhere outside the editor: ≡ Menu opens Settings, Guide opens
+     * the full guide, Live goes to the channel list. The film player and the editor handle their
      * own keys.
      */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -75,13 +82,20 @@ class MainActivity : ComponentActivity() {
                 RemoteAction.CHANNEL_DOWN, RemoteAction.REWIND -> { vm.zap(-1); true }
                 RemoteAction.LAST_CHANNEL, RemoteAction.PLAY_PAUSE -> { vm.recall(); true }
                 RemoteAction.MENU -> { vm.openSettings(); true }
-                RemoteAction.GUIDE, RemoteAction.LIVE -> { if (screen == Screen.Player) vm.backToBrowse(); true }
+                RemoteAction.GUIDE -> { vm.openGuide(); true }
+                RemoteAction.LIVE -> { if (screen == Screen.Player) vm.backToBrowse(); true }
                 else -> false
             }
             else -> when (action) {
                 RemoteAction.MENU -> { if (screen !is Screen.Settings) vm.openSettings(); true }
-                RemoteAction.GUIDE, RemoteAction.LIVE -> {
-                    if (screen is Screen.Library) vm.closeLibrary()
+                RemoteAction.GUIDE -> { if (vm.session != null && screen != Screen.Guide) vm.openGuide(); true }
+                RemoteAction.LIVE -> {
+                    when (screen) {
+                        is Screen.Library -> vm.closeLibrary()
+                        Screen.Guide -> vm.closeGuide()
+                        Screen.Search -> vm.closeSearch()
+                        else -> Unit
+                    }
                     true
                 }
                 else -> false
@@ -94,6 +108,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppRoot(vm: AppViewModel) {
     val profiles by vm.profiles.collectAsState()
+    val devFlash = remember { DevFlashState() }
+    CompositionLocalProvider(LocalDevFlash provides devFlash) {
     Box(Modifier.fillMaxSize().background(Cobalt.Bg)) {
         when (val screen = vm.screen) {
             Screen.Profiles -> profiles?.let { ProfilesScreen(vm, it) }
@@ -106,8 +122,12 @@ private fun AppRoot(vm: AppViewModel) {
             is Screen.Diagnostics -> DiagnosticsScreen(vm, screen)
             is Screen.Library -> LibraryScreen(vm, screen)
             is Screen.MediaPlayer -> MediaPlayerScreen(vm, screen)
+            Screen.Guide -> vm.guide?.let { GuideScreen(vm, it) }
+            Screen.Search -> vm.search?.let { SearchScreen(vm, it) }
         }
         NumberEntry(vm.numberTyped)
         Toast(vm.toast)
+        DevFlash(devFlash)
+    }
     }
 }

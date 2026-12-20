@@ -4,14 +4,29 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// The version: 0.1.<commit count>, so each build installs over the last.
-// -PcobaltVersionCode / -PcobaltVersionName win, for a release to stamp.
-val commitCount: Int = (findProperty("cobaltVersionCode") as String?)?.toIntOrNull() ?: runCatching {
-    providers.exec {
-        commandLine("git", "rev-list", "--count", "HEAD")
-        isIgnoreExitValue = true
-    }.standardOutput.asText.get().trim().toInt()
-}.getOrDefault(1)
+// vYEAR.MONTH.PATCH, the scheme SAND Harbor's apps use, worked out by
+// scripts/version.sh on every build: the commit's month, and the commit count,
+// which is also the versionCode, so each build installs over the last.
+// -PcobaltVersionName / -PcobaltVersionCode win, for a release to stamp. With
+// no sh or git (an IDE without them on its PATH) the build still works, as
+// "dev"; a shallow clone answers patch 0, and versionCode, which Android needs
+// to be at least 1, is then 1.
+fun stamped(name: String): String? = (findProperty(name) as String?)?.trim()?.takeIf { it.isNotEmpty() }
+
+val asked: List<String>? by lazy {
+    runCatching {
+        val out = providers.exec {
+            workingDir = rootDir
+            commandLine("sh", "scripts/version.sh", "--all")
+            isIgnoreExitValue = true
+        }
+        if (out.result.get().exitValue != 0) null
+        else out.standardOutput.asText.get().lines().map { it.trim() }.filter { it.isNotEmpty() }.takeIf { it.size == 3 }
+    }.getOrNull()
+}
+
+val cobaltVersionName: String = stamped("cobaltVersionName") ?: asked?.get(0) ?: "dev"
+val cobaltVersionCode: Int = ((stamped("cobaltVersionCode") ?: asked?.get(1))?.toIntOrNull() ?: 0).coerceAtLeast(1)
 
 android {
     namespace = "io.cobalt.tv"
@@ -22,8 +37,8 @@ android {
         // Fire OS 6: the 2nd-gen Fire TV Stick 4K / 4K Max and later.
         minSdk = 25
         targetSdk = 34
-        versionCode = commitCount.coerceAtLeast(1)
-        versionName = (findProperty("cobaltVersionName") as String?) ?: "0.1.$commitCount"
+        versionCode = cobaltVersionCode
+        versionName = cobaltVersionName
 
         // Fire TVs are ARM: 32-bit userspace on most sticks, 64-bit on the newest.
         ndk {

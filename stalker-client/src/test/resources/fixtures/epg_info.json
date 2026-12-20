@@ -1,0 +1,11 @@
+{"js":{"data":{
+  "101":[
+    {"id":"9001","ch_id":"101","name":"Morning News","descr":"Headlines","start_timestamp":"1700000000","stop_timestamp":"1700003600","mark_archive":"1"},
+    {"id":"9002","ch_id":"101","name":"Weather","descr":"","start_timestamp":1700003600,"stop_timestamp":1700005400,"mark_archive":0}
+  ],
+  "102":[],
+  "103":[
+    {"id":"9101","ch_id":"103","name":"Cartoons","start_timestamp":"1700001000","stop_timestamp":"1700004600"},
+    {"id":"9102","ch_id":"103","start_timestamp":"1700004600","stop_timestamp":"1700008200"}
+  ]
+}}}

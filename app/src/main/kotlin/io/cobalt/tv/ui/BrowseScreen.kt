@@ -53,6 +53,7 @@ import io.cobalt.stalker.Programme
 import io.cobalt.tv.ActiveSession
 import io.cobalt.tv.AppViewModel
 import io.cobalt.tv.CatalogStatus
+import io.cobalt.tv.FavouritesBook
 import io.cobalt.tv.Messages
 import io.cobalt.tv.TimeText
 import io.cobalt.tv.ui.components.Brand
@@ -62,6 +63,7 @@ import io.cobalt.tv.ui.components.ProgressLine
 import io.cobalt.tv.ui.components.CobaltButton
 import io.cobalt.tv.ui.components.CobaltSurface
 import io.cobalt.tv.ui.components.CobaltTab
+import io.cobalt.tv.ui.components.DevMark
 import io.cobalt.tv.ui.components.VideoSurface
 import io.cobalt.tv.ui.components.rememberNow
 import io.cobalt.tv.ui.theme.Cobalt
@@ -76,7 +78,13 @@ private val time = TimeText()
  */
 @Composable
 fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
-    val genres by session.channels.genres.collectAsState(initial = emptyList())
+    val portalGenres by session.channels.genres.collectAsState(initial = emptyList())
+    // "All", then the favourites the portal keeps, then the portal's own genres.
+    val genres = remember(portalGenres) {
+        if (portalGenres.isEmpty()) portalGenres
+        else portalGenres.take(1) + Genre(FavouritesBook.GENRE_ID, "★ Favourites") + portalGenres.drop(1)
+    }
+    val favourites by vm.favouriteIds.collectAsState()
     val channels by vm.channelsInGenre.collectAsState()
     val playback by vm.player.state.collectAsState()
     val playing = playback.channelOrNull()
@@ -127,7 +135,9 @@ fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
             }
             // Channels.
             Box(Modifier.weight(1f).fillMaxHeight()) {
-                if (channels.isEmpty()) {
+                if (channels.isEmpty() && vm.selectedGenreId == FavouritesBook.GENRE_ID) {
+                    NoFavourites()
+                } else if (channels.isEmpty()) {
                     EmptyChannels(vm.catalogStatus)
                 } else {
                     LazyColumn(
@@ -140,10 +150,12 @@ fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
                                 channel = channel,
                                 session = session,
                                 playing = channel.id == playing?.id,
+                                favourite = channel.id in favourites,
                                 now = now,
                                 modifier = (if (channel.id == landOn) Modifier.focusRequester(target) else Modifier)
                                     .onFocusChanged { if (it.isFocused) focused = channel },
                                 onClick = { vm.watch(channel) },
+                                onLongClick = { vm.toggleFavourite(channel) },
                             )
                         }
                     }
@@ -153,7 +165,7 @@ fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
             Preview(vm, session, playback, focused ?: playing, now, Modifier.width(300.dp).fillMaxHeight())
         }
         Text(
-            "OK  Watch     0–9  Jump to a number     ◀  Genres     Back  Portals",
+            "OK  Watch     Hold OK  Favourite     0–9  Jump to a number     ◀  Genres     Back  Portals",
             style = Cobalt.Small.copy(color = Cobalt.Faint),
             modifier = Modifier.padding(top = 10.dp),
         )
@@ -162,24 +174,52 @@ fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
 
 @Composable
 private fun TopBar(vm: AppViewModel, session: ActiveSession, genre: String, now: Long) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Brand()
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Text(session.profile.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Text("  ›  $genre", fontSize = 17.sp, color = Cobalt.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (session.cleartext) {
-                Spacer(Modifier.width(12.dp))
-                Tag("Unencrypted", warn = true)
+        // The portal over the genre, so both fit beside the buttons.
+        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    session.profile.name,
+                    fontSize = 13.sp,
+                    color = Cobalt.Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (session.cleartext) {
+                    Spacer(Modifier.width(8.dp))
+                    Tag("Unencrypted", warn = true)
+                }
             }
+            Text(genre, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         when (val status = vm.catalogStatus) {
-            CatalogStatus.Updating -> Text("Updating channels…", style = Cobalt.Small)
-            is CatalogStatus.Failed -> Text("Channel list not updated", style = Cobalt.Small.copy(color = Cobalt.Warn))
+            CatalogStatus.Updating -> Text("Updating…", style = Cobalt.Small, maxLines = 1)
+            is CatalogStatus.Failed -> Text("Not updated", style = Cobalt.Small.copy(color = Cobalt.Warn), maxLines = 1)
             CatalogStatus.Idle -> Unit
         }
-        CobaltButton("Video club", onClick = { vm.openLibrary(io.cobalt.stalker.MediaSection.VOD) })
-        CobaltButton("Settings", onClick = vm::openSettings, style = ButtonStyle.Ghost)
-        Text(time.clock(now), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+        CobaltButton("Guide", onClick = { vm.openGuide() }, compact = true)
+        CobaltButton("Search", onClick = vm::openSearch, compact = true)
+        CobaltButton("Video club", onClick = { vm.openLibrary(io.cobalt.stalker.MediaSection.VOD) }, compact = true)
+        CobaltButton("Settings", onClick = vm::openSettings, style = ButtonStyle.Ghost, compact = true)
+        Text(time.clock(now), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
+        // `.devmark-rule`: hung off the header on a hairline, as in SAND TV.
+        Box(Modifier.width(1.dp).height(30.dp).background(Cobalt.Border))
+        DevMark(size = 32.dp)
+    }
+}
+
+@Composable
+private fun NoFavourites() {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text("No favourites yet", style = Cobalt.H2)
+        Text(
+            "Hold OK on a channel to add it. Favourites are kept on the portal, so every box on the account has them.",
+            style = Cobalt.Lede,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.width(460.dp).padding(top = 6.dp),
+        )
     }
 }
 
@@ -206,14 +246,17 @@ private fun ChannelRow(
     channel: Channel,
     session: ActiveSession,
     playing: Boolean,
+    favourite: Boolean,
     now: Long,
     modifier: Modifier,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val guide = rememberGuide(session, channel.id)
     val current = guide?.firstOrNull { it.startMillis <= now && now < it.endMillis }
     CobaltSurface(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier.fillMaxWidth(),
         container = if (playing) Cobalt.Raised else Cobalt.Surface,
         border = if (playing) Cobalt.Accent else Cobalt.Border,
@@ -247,6 +290,8 @@ private fun ChannelRow(
                     }
                 }
             }
+            if (channel.catchupDays > 0) Text("⟲", fontSize = 15.sp, color = Cobalt.Muted)
+            if (favourite) Text("★", fontSize = 16.sp, color = Cobalt.Warn)
             if (playing) Dot()
         }
     }

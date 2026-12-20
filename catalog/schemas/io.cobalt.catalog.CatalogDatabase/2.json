@@ -1,8 +1,8 @@
 {
   "formatVersion": 1,
   "database": {
-    "version": 1,
-    "identityHash": "7f3f547cb9fd71db45da11cbf959e57c",
+    "version": 2,
+    "identityHash": "aa5e9a4333c1d1a8373d2188a888d858",
     "entities": [
       {
         "tableName": "genres",
@@ -51,7 +51,7 @@
       },
       {
         "tableName": "channels",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`profileId` TEXT NOT NULL, `id` TEXT NOT NULL, `number` INTEGER NOT NULL, `name` TEXT NOT NULL, `cmd` TEXT NOT NULL, `logo` TEXT, `genreId` TEXT, PRIMARY KEY(`profileId`, `id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`profileId` TEXT NOT NULL, `id` TEXT NOT NULL, `number` INTEGER NOT NULL, `name` TEXT NOT NULL, `cmd` TEXT NOT NULL, `logo` TEXT, `genreId` TEXT, `catchupDays` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`profileId`, `id`))",
         "fields": [
           {
             "fieldPath": "profileId",
@@ -94,6 +94,13 @@
             "columnName": "genreId",
             "affinity": "TEXT",
             "notNull": false
+          },
+          {
+            "fieldPath": "catchupDays",
+            "columnName": "catchupDays",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -136,7 +143,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '7f3f547cb9fd71db45da11cbf959e57c')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'aa5e9a4333c1d1a8373d2188a888d858')"
     ]
   }
 }

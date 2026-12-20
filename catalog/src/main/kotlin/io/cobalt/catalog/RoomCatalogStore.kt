@@ -3,6 +3,7 @@ package io.cobalt.catalog
 import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.Query
@@ -33,6 +34,7 @@ internal data class ChannelRow(
     val cmd: String,
     val logo: String?,
     val genreId: String?,
+    @ColumnInfo(defaultValue = "0") val catchupDays: Int,
 )
 
 @Entity(tableName = "syncs", primaryKeys = ["profileId"])
@@ -86,7 +88,7 @@ internal abstract class CatalogDao {
     }
 }
 
-@Database(entities = [GenreRow::class, ChannelRow::class, SyncRow::class], version = 1, exportSchema = true)
+@Database(entities = [GenreRow::class, ChannelRow::class, SyncRow::class], version = 2, exportSchema = true)
 internal abstract class CatalogDatabase : RoomDatabase() {
     abstract fun dao(): CatalogDao
 }
@@ -101,7 +103,7 @@ public class RoomCatalogStore private constructor(private val db: CatalogDatabas
 
     override fun channels(profileId: String, genreId: String?): Flow<List<Channel>> =
         (if (genreId == null) dao.channels(profileId) else dao.channelsIn(profileId, genreId))
-            .map { rows -> rows.map { Channel(it.id, it.number, it.name, it.cmd, it.logo, it.genreId) } }
+            .map { rows -> rows.map { Channel(it.id, it.number, it.name, it.cmd, it.logo, it.genreId, it.catchupDays) } }
 
     override suspend fun lastSync(profileId: String): Long? = dao.lastSync(profileId)
 
@@ -109,7 +111,7 @@ public class RoomCatalogStore private constructor(private val db: CatalogDatabas
         // A portal can list one id twice; the first wins, as in the portal's own UI.
         val genreRows = genres.distinctBy { it.id }.mapIndexed { i, g -> GenreRow(profileId, g.id, g.title, g.number, i) }
         val channelRows = channels.distinctBy { it.id }.map {
-            ChannelRow(profileId, it.id, it.number, it.name, it.cmd, it.logo, it.genreId)
+            ChannelRow(profileId, it.id, it.number, it.name, it.cmd, it.logo, it.genreId, it.catchupDays)
         }
         dao.replace(profileId, genreRows, channelRows, at)
     }

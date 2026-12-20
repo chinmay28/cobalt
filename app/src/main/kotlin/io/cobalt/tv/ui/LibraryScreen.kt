@@ -231,7 +231,7 @@ private fun EmptyList(section: MediaSection, level: Level, onRetry: () -> Unit) 
 
 /** A poster, the title, and a line of what it is. */
 @Composable
-private fun MediaRow(item: MediaItem, modifier: Modifier, onClick: () -> Unit) {
+internal fun MediaRow(item: MediaItem, modifier: Modifier, onClick: () -> Unit) {
     CobaltSurface(onClick = onClick, modifier = modifier.fillMaxWidth(), container = Cobalt.Surface, focusedScale = 1.02f) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
