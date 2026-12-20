@@ -20,8 +20,8 @@ which run the real app under Robolectric against a fake portal.
 
 1. On the Fire TV: *Settings → My Fire TV → Developer options*, and allow apps from
    unknown sources (for the Downloader app, or ADB debugging for `adb`).
-2. Download the APK from the [latest release](https://github.com/chinmay28/ipstb/releases/latest)
-   (`https://github.com/chinmay28/ipstb/releases/latest/download/cobalt.apk`), or build it (below).
+2. Download the APK from the [latest release](https://github.com/chinmay28/cobalt/releases/latest)
+   (`https://github.com/chinmay28/cobalt/releases/latest/download/cobalt.apk`), or build it (below).
 3. `adb connect <fire-tv-ip> && adb install -r app/build/outputs/apk/release/app-release.apk`,
    or serve the APK on your network and open it in Downloader.
 
