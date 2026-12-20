@@ -14,6 +14,30 @@ the version that commit builds; any other push is an ordinary commit. So a
 release commit adds its own section, with the number that commit will have on
 `main` (merge it as it is, without squashing, or the count changes).
 
+## v2026.12.30
+
+### Save to SAND
+
+Save what the portal plays straight to a SAND Harbor WebDAV share on your
+network, with nothing kept on the TV stick or phone on the way.
+
+- **Settings → Save to SAND**: the share's address and password, with *Save
+  and test*. Needs a SAND Harbor that takes files in parts; against an older
+  one, *Save and test* says so.
+- **Films, episodes and whole folders**: hold OK (long-press on a phone) on a
+  film, series, season or album, or **↓ Download all** for the list on show.
+  A preview counts the files and adds up their sizes before anything is sent.
+- **Record live TV**: hold OK while watching a channel (● Record on a phone),
+  for 30 minutes to 12 hours or to the end of the programme. A recording can
+  be stopped early and kept. It is a second stream on the account.
+- **In the background**: saving carries on with the app closed, with progress
+  in a notification.
+- **Picks up where it stopped**: after a dropped link, a closed app or a
+  restart, a transfer asks SAND how far the file got and carries on from
+  there.
+- **Downloads** lists what is under way, waiting and done, with each one's
+  speed.
+
 ## v2026.12.27
 
 ### Films: the video file, as a MAG picks it
