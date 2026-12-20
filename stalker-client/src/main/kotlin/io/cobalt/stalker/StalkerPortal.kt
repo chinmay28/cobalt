@@ -245,9 +245,26 @@ public class StalkerPortal(
             // already a link.
             val byId = byIdCmd(item)?.takeIf { it != cmd }
             val again = byId?.let { runCatching { link(it) }.getOrNull() }
-            again ?: direct ?: throw e
+            // A film kept as files (has_files): the film itself has none
+            // on storage; its first file does.
+            val file = if (again == null) fileCmd(item)?.let { runCatching { link(it) }.getOrNull() } else null
+            again ?: file ?: direct ?: throw e
         }
         Stream(url, MagRequest.streamHeaders(config.identity))
+    }
+
+    /**
+     * The first file of a film kept as files, as a MAG finds it: the film's
+     * list (movie_id), taking only entries that are files
+     * (`/media/file_<n>.mpg`), so a portal that ignores movie_id cannot hand
+     * over some other title. Null for anything but a film, or with no files.
+     */
+    private val fileCmdPattern = Regex("/media/file_\\d+\\.mpg")
+
+    private suspend fun fileCmd(item: MediaItem): String? {
+        if (item.section != MediaSection.VOD || item.kind != MediaKind.PLAYABLE) return null
+        val files = items(MediaQuery(MediaSection.VOD, movieId = item.id), page = 1).getOrNull() ?: return null
+        return files.items.firstNotNullOfOrNull { f -> f.cmd?.takeIf { fileCmdPattern.containsMatchIn(it) } }
     }
 
     /** The cmd a MAG asks for a film by: `/media/<id>.mpg`. Null for anything but a film in the video club. */
@@ -396,4 +413,5 @@ public class StalkerPortal(
             "init" to "0",
         )
     }
+
 }
