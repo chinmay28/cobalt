@@ -15,6 +15,7 @@ import io.ipstb.player.StreamSource
 import io.ipstb.profiles.Profile
 import io.ipstb.profiles.ProfileDraft
 import io.ipstb.stalker.Channel
+import io.ipstb.stalker.DiagnosticsLog
 import io.ipstb.stalker.Genre
 import io.ipstb.stalker.PortalError
 import io.ipstb.stalker.PortalException
@@ -162,12 +163,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         closeSession()
         screen = Screen.Connecting(profile)
         connectJob = viewModelScope.launch {
-            val portal = StalkerPortal(profile.portalConfig(TimeZone.getDefault().id), graph.http, log = ::log)
+            val portal = StalkerPortal(profile.portalConfig(TimeZone.getDefault().id), graph.http, log = ::note)
+            note(
+                "Logging in to ${profile.portalUrl} as ${profile.mac}, model ${profile.model}" +
+                    (profile.resolvedEndpoint?.let { ", endpoint $it from the last login" } ?: ""),
+            )
             val opened = portal.open()
             val account = opened.getOrElse {
-                screen = Screen.LoginFailed(profile, opened.portalError() ?: PortalError.Malformed("login"))
+                val error = opened.portalError() ?: PortalError.Malformed("login")
+                note("Login failed: $error")
+                screen = Screen.LoginFailed(profile, error)
                 return@launch
             }
+            note("Logged in at ${account.endpoint}")
             if (account.endpoint != profile.resolvedEndpoint) graph.profiles.setResolvedEndpoint(profile.id, account.endpoint)
             graph.profiles.setLastOpened(profile.id)
             val s = ActiveSession(
@@ -197,6 +205,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         catalogStatus = CatalogStatus.Updating
         val result = s.channels.refresh(force)
         catalogStatus = result.portalError()?.let { CatalogStatus.Failed(it) } ?: CatalogStatus.Idle
+        result.portalError()?.let { note("Fetching channels failed: $it") }
     }
 
     fun refreshChannels() {
@@ -335,6 +344,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         playing?.let { player.play(it) }
     }
 
+    // --- Diagnostics ------------------------------------------------------
+
+    val diagnostics: DiagnosticsLog get() = graph.diagnostics
+
+    fun openDiagnostics() {
+        val here = screen
+        screen = Screen.Diagnostics(returnTo = if (here is Screen.Diagnostics) here.returnTo else here)
+    }
+
+    fun closeDiagnostics(from: Screen.Diagnostics) {
+        screen = from.returnTo
+    }
+
+    fun clearDiagnostics() {
+        graph.diagnostics.clear()
+    }
+
+    /** A line for logcat (redacted) and for the Diagnostics screen (as is). */
+    private fun note(message: String) {
+        log(message)
+        graph.diagnostics.note(message)
+    }
+
     // --- The app in the background ----------------------------------------
 
     /** Lets go of the stream: many accounts may have only one. */
@@ -367,7 +399,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         },
         scope = viewModelScope,
         forceSoftwareDecoder = graph.settings.forceSoftwareDecoder,
-        log = ::log,
+        log = ::note,
     )
 
     override fun onCleared() {

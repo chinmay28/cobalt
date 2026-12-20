@@ -104,3 +104,51 @@ class MessagesTest {
         assertEquals("This channel won't play", Messages.playback(FailReason.Player("Stalled")).title)
     }
 }
+
+class DiagnosticsTextTest {
+    private val text = DiagnosticsText(ZoneId.of("UTC"))
+
+    @Test
+    fun `an exchange shows its call, status, query, headers and answer`() {
+        val log = io.ipstb.stalker.DiagnosticsLog(clock = { 3_723_000L })
+        log.exchange(
+            "http://h/portal.php?type=stb&action=get_profile&sn=SN1",
+            mapOf("Cookie" to "mac=00%3A1A"),
+            startedAtMillis = 3_723_000L,
+            response = io.ipstb.stalker.HttpResponse(200, """{"js":{"status":1}}"""),
+            failure = null,
+        )
+        val card = text.card(log.entries().single())
+        assertEquals("01:02:03", card.time)
+        assertEquals("stb · get_profile", card.title)
+        assertEquals("HTTP 200 · 0 ms", card.status)
+        assertFalse(card.failed)
+        val sections = card.sections.toMap()
+        assertEquals(listOf("GET http://h/portal.php"), sections["Request"])
+        assertEquals(listOf("type=stb   action=get_profile   sn=SN1"), sections["Query"])
+        assertEquals(listOf("Answer", "Request", "Query", "Headers sent"), card.sections.map { it.first })
+        assertEquals(listOf("Cookie: mac=00%3A1A"), sections["Headers sent"])
+        assertEquals(listOf("""{"js":{"status":1}}"""), sections["Answer"])
+    }
+
+    @Test
+    fun `a request with no answer is marked failed`() {
+        val log = io.ipstb.stalker.DiagnosticsLog(clock = { 0L })
+        log.exchange("http://h/x", emptyMap(), 0L, response = null, failure = java.io.IOException("refused"))
+        val card = text.card(log.entries().single())
+        assertTrue(card.failed)
+        assertEquals("no answer · 0 ms", card.status)
+        assertEquals(listOf("IOException: refused"), card.sections.toMap()["Failure"])
+        assertNull(card.sections.toMap()["Answer"])
+    }
+
+    @Test
+    fun `a note is its text`() {
+        val log = io.ipstb.stalker.DiagnosticsLog(clock = { 0L })
+        log.note("Login failed: MacNotRegistered")
+        val card = text.card(log.entries().single())
+        assertEquals("Login failed: MacNotRegistered", card.title)
+        assertNull(card.status)
+        assertTrue(card.sections.isEmpty())
+    }
+}

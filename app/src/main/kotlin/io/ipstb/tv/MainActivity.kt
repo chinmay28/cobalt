@@ -17,6 +17,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import io.ipstb.tv.ui.BrowseScreen
 import io.ipstb.tv.ui.ConnectingScreen
+import io.ipstb.tv.ui.DiagnosticsScreen
 import io.ipstb.tv.ui.EditorScreen
 import io.ipstb.tv.ui.LoginFailedScreen
 import io.ipstb.tv.ui.PlayerScreen
@@ -99,6 +100,7 @@ private fun AppRoot(vm: AppViewModel) {
             Screen.Browse -> vm.session?.let { BrowseScreen(vm, it) }
             Screen.Player -> vm.session?.let { PlayerScreen(vm, it) }
             is Screen.Settings -> SettingsScreen(vm, screen)
+            is Screen.Diagnostics -> DiagnosticsScreen(vm, screen)
         }
         NumberEntry(vm.numberTyped)
         Toast(vm.toast)
