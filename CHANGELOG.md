@@ -14,6 +14,13 @@ the version that commit builds; any other push is an ordinary commit. So a
 release commit adds its own section, with the number that commit will have on
 `main` (merge it as it is, without squashing, or the count changes).
 
+## v2026.12.27
+
+### Films: the video file, as a MAG picks it
+
+A film kept as files now plays its first *video* file, skipping subtitle and
+other files, the way Infomir's own video club chooses one.
+
 ## v2026.12.25
 
 ### Films kept as files play
