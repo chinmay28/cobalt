@@ -80,6 +80,9 @@ fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
                         ),
                     )
                 }
+                Section("Diagnostics")
+                Text("Every request to the portal and its answer, to see why something fails.", style = Sand.Lede)
+                SandButton("Show diagnostics", onClick = vm::openDiagnostics, modifier = Modifier.padding(top = 10.dp))
                 Section("About")
                 Facts(listOf("App" to "ipstb ${BuildConfig.VERSION_NAME}", "Player" to "Media3, FFmpeg audio"))
                 Text(

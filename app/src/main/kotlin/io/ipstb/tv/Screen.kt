@@ -10,6 +10,8 @@ import io.ipstb.stalker.PortalError
  *        ▲  ▲          │
  *        │  └ Settings ┘
  *        └── Editor, Connecting, LoginFailed
+ *
+ * Diagnostics opens over any of them and Back returns there.
  */
 sealed interface Screen {
     data object Profiles : Screen
@@ -19,4 +21,5 @@ sealed interface Screen {
     data object Browse : Screen
     data object Player : Screen
     data class Settings(val returnTo: Screen) : Screen
+    data class Diagnostics(val returnTo: Screen) : Screen
 }

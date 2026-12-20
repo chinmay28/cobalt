@@ -67,6 +67,7 @@ fun LoginFailedScreen(vm: AppViewModel, profile: Profile, error: PortalError) {
             SandButton("Try again", onClick = { vm.connect(profile) }, style = ButtonStyle.Primary, modifier = Modifier.focusRequester(retry))
             SandButton("Edit this portal", onClick = { vm.editProfile(profile) })
             SandButton("Other portals", onClick = vm::showProfiles, style = ButtonStyle.Ghost)
+            SandButton("Details", onClick = vm::openDiagnostics, style = ButtonStyle.Ghost)
         }
     }
     LaunchedEffect(Unit) { runCatching { retry.requestFocus() } }

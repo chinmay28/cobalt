@@ -7,8 +7,10 @@ import io.ipstb.catalog.CatalogStore
 import io.ipstb.catalog.RoomCatalogStore
 import io.ipstb.profiles.DataStoreProfileRepository
 import io.ipstb.profiles.ProfileRepository
+import io.ipstb.stalker.DiagnosticsLog
 import io.ipstb.stalker.HttpClient
 import io.ipstb.stalker.OkHttpTransport
+import io.ipstb.stalker.RecordingHttpClient
 import io.ipstb.stalker.Redact
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +28,9 @@ class AppGraph(context: Context) {
 
     val profiles: ProfileRepository = DataStoreProfileRepository.create(context, scope)
     val catalog: CatalogStore = RoomCatalogStore.create(context)
-    val http: HttpClient = OkHttpTransport()
+    /** What the app said to portals and heard back, for the Diagnostics screen. */
+    val diagnostics = DiagnosticsLog()
+    val http: HttpClient = RecordingHttpClient(OkHttpTransport(), diagnostics)
     val settings = AppSettings(context)
 
     /** Lets go of the stores. The process never needs this; a test that starts the app again does. */

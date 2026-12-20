@@ -44,5 +44,14 @@ class MacNotRegisteredTest : AppScenario() {
         waitForText("This MAC address isn't registered")
         rule.onNodeWithText("99").assertExists()
         shot("9-mac-not-registered")
+
+        press("Details")
+        waitForText("Diagnostics")
+        waitForText("stb · get_profile")
+        rule.onNodeWithText("block_msg", substring = true).assertExists()
+        shot("10-diagnostics")
+
+        back()
+        waitForText("This MAC address isn't registered")
     }
 }
