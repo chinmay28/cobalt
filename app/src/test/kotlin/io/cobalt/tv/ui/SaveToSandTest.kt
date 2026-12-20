@@ -41,7 +41,7 @@ class SaveToSandTest : AppScenario() {
         waitForText("Harbour News 24")
 
         // With nowhere to save to, asking to save says so and offers Settings.
-        press("Video club")
+        press("Library")
         waitForText("Harbour Lights")
         hold("Harbour Lights")
         waitForText("Nowhere to save to yet")

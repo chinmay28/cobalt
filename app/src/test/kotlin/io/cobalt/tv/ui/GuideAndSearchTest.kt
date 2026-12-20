@@ -44,6 +44,7 @@ class GuideAndSearchTest : AppScenario() {
         rule.waitUntil(10_000) { vm.screen == Screen.Guide }
         waitForText("Catch-up: 3 days")
         waitForText("Morning Bulletin")
+        quiet()
         shot("14-guide")
 
         // Yesterday's first programme plays back from the archive.
@@ -69,6 +70,7 @@ class GuideAndSearchTest : AppScenario() {
         waitForText("The Long Harbour")
         waitForText("Harbour Lights")
         waitForText("Harbour News 24")
+        quiet()
         shot("16-search")
 
         // A series found opens in the series section, at its seasons.

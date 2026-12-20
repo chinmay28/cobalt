@@ -62,9 +62,30 @@ class LibraryBrowser(
      */
     fun search(section: MediaSection, text: String) {
         cancelLoads()
-        val root = Level("“$text”", MediaQuery(section, search = text))
+        val root = Level("“$text”", MediaQuery(section, search = text), found = true)
         _ui.value = LibraryUi(section, categories = emptyList(), stack = listOf(root))
         loadMore()
+    }
+
+    /**
+     * Lists what the portal finds for [text] anywhere in the section on show,
+     * above wherever the user is: in a category, in a series. Back returns
+     * there. Asked again from what was found, the new answer takes the old
+     * one's place rather than piling up on it.
+     *
+     * False, and nothing changes, for blank text or before a section is open.
+     */
+    fun find(text: String): Boolean {
+        val ui = _ui.value ?: return false
+        val wanted = text.trim()
+        if (wanted.isEmpty()) return false
+        pageJob?.cancel()
+        val under = (if (ui.top.found) ui.stack.dropLast(1) else ui.stack)
+            // A level left mid-load is loaded again when shown.
+            .let { below -> if (below.isEmpty()) below else below.dropLast(1) + below.last().copy(loading = false) }
+        _ui.value = ui.copy(stack = under + Level("“$wanted”", MediaQuery(ui.section, search = wanted), found = true))
+        loadMore()
+        return true
     }
 
     /** Lists [categoryId] from its first page, leaving any series opened. */
@@ -182,4 +203,6 @@ data class Level(
     val error: PortalError? = null,
     /** Made here rather than fetched: an older portal's numbered episodes. */
     val local: Boolean = false,
+    /** What a search found, rather than a category or what a title holds. */
+    val found: Boolean = false,
 )

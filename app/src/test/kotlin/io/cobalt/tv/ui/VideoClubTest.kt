@@ -2,6 +2,9 @@ package io.cobalt.tv.ui
 
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextInput
 import io.cobalt.player.PlaybackState
 import io.cobalt.player.item
 import io.cobalt.profiles.ProfileDraft
@@ -23,11 +26,27 @@ class VideoClubTest : AppScenario() {
         }
         waitForText("Harbour News 24")
 
-        press("Video club")
+        press("Library")
         waitForText("The Long Harbour")
         waitForText("Harbour Lights")
         assertEquals(Screen.Library(MediaSection.VOD), vm.screen)
         shot("11-video-club")
+
+        // Inside a category, Search looks through the whole section; Back returns to the category.
+        press("Drama")
+        rule.waitUntil(10_000) { vm.library!!.ui.value!!.path == listOf("Drama") }
+        press("Search Video club")
+        waitForText("Looks through every category")
+        press("OK to type")
+        rule.onNode(hasSetTextAction()).performTextInput("long")
+        rule.onNode(hasSetTextAction()).performImeAction()
+        rule.waitUntil(10_000) { vm.library!!.ui.value!!.path == listOf("Drama", "“long”") }
+        waitForText("The Long Harbour")
+        rule.waitUntil(10_000) { vm.library!!.ui.value!!.top.items.map { it.title } == listOf("The Long Harbour") }
+        shot("25-video-club-search")
+        back()
+        rule.waitUntil(10_000) { vm.library!!.ui.value!!.path == listOf("Drama") }
+        waitForText("Harbour Lights")
 
         // A film plays full screen; Back returns to the list.
         press("The Long Harbour")

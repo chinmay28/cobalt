@@ -190,4 +190,73 @@ class LibraryBrowserTest {
         assertTrue(b.back())
         assertEquals(listOf("“harbour”"), b.ui.value!!.path)
     }
+
+    @Test
+    fun `finding from inside a category lists the whole section's matches, and Back returns to the category`() = runTest {
+        val (b, lib) = browser()
+        b.open(MediaSection.VOD)
+        runCurrent()
+        b.selectCategory("5")
+        runCurrent()
+        val category = b.ui.value!!
+
+        assertTrue(b.find("  night "))
+        runCurrent()
+        val ui = b.ui.value!!
+        assertEquals(listOf("Drama", "“night”"), ui.path)
+        assertTrue(ui.top.found)
+        val (query, page) = lib.asked.last()
+        assertEquals("night", query.search)
+        assertEquals(MediaCategory.ALL, query.categoryId)
+        assertEquals(1, page)
+        assertEquals(3, ui.top.items.size)
+
+        assertTrue(b.back())
+        assertEquals(category, b.ui.value)
+    }
+
+    @Test
+    fun `finding again from the results replaces them`() = runTest {
+        val (b, _) = browser()
+        b.open(MediaSection.VOD)
+        runCurrent()
+        b.find("night")
+        runCurrent()
+        b.find("harbour")
+        runCurrent()
+        assertEquals(listOf("All", "“harbour”"), b.ui.value!!.path)
+
+        // From something opened out of the results, it goes on top: Back walks down through both.
+        val series = MediaItem(MediaSection.VOD, "9", "Harbour Lights", null, MediaKind.SERIES, b.ui.value!!.top.query)
+        b.activate(series)
+        runCurrent()
+        b.find("shift")
+        runCurrent()
+        assertEquals(listOf("All", "“harbour”", "Harbour Lights", "“shift”"), b.ui.value!!.path)
+    }
+
+    @Test
+    fun `finding nothing to look for changes nothing`() = runTest {
+        val (b, lib) = browser()
+        assertFalse(b.find("night"))
+        b.open(MediaSection.VOD)
+        runCurrent()
+        val before = b.ui.value
+        val asked = lib.asked.size
+        assertFalse(b.find("   "))
+        runCurrent()
+        assertEquals(before, b.ui.value)
+        assertEquals(asked, lib.asked.size)
+    }
+
+    @Test
+    fun `finding from a search opened elsewhere replaces its one list`() = runTest {
+        val (b, _) = browser()
+        b.search(MediaSection.SERIES, "harbour")
+        runCurrent()
+        assertTrue(b.find("lights"))
+        runCurrent()
+        assertEquals(listOf("“lights”"), b.ui.value!!.path)
+        assertFalse(b.back())
+    }
 }

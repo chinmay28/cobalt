@@ -110,7 +110,7 @@ fun EditorScreen(vm: AppViewModel, profileId: String?) {
         Text(if (existing == null) "Add a portal" else "Edit portal", style = Cobalt.H1)
         Text(
             "Your provider gives you a portal address and registers a MAC address for your box. " +
-                "Cobalt logs in as that box.",
+                "Cobalt TV logs in as that box.",
             style = Cobalt.Lede,
             modifier = Modifier.padding(top = 8.dp),
         )

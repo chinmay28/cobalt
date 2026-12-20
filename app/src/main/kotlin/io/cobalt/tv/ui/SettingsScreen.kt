@@ -1,5 +1,7 @@
 package io.cobalt.tv.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -7,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -23,16 +24,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import io.cobalt.tv.AppViewModel
+import io.cobalt.tv.CategoryList
 import io.cobalt.tv.ShareTest
 import io.cobalt.tv.save.Sizes
 import io.cobalt.tv.ui.components.TvTextField
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import io.cobalt.tv.BuildConfig
 import io.cobalt.tv.ui.components.AboutBadge
 import io.cobalt.tv.ui.components.AdaptiveColumns
@@ -46,11 +44,12 @@ import io.cobalt.tv.ui.components.CobaltTab
 import io.cobalt.tv.ui.theme.Cobalt
 import io.cobalt.tv.ui.theme.screenPadding
 
-/** The TV's own settings, and what this box is telling the portal. */
+/** The app's own settings, and what this box is telling the portal. */
 @Composable
 fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
     val back = remember { FocusRequester() }
     val session = vm.session
+    val touch = LocalLayout.current.touch
     BackHandler { vm.closeSettings(here) }
 
     // Two columns, each scrolling on its own as focus moves down it.
@@ -66,8 +65,8 @@ fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
                 SaveToSection(vm)
                 Section("Video decoding")
                 Text(
-                    "The TV's hardware decoders play almost everything. If a channel stutters or shows green " +
-                        "blocks, software decoding may play it, at more work for the TV.",
+                    "This device's hardware decoders play almost everything. If a channel stutters or shows green " +
+                        "blocks, software decoding may play it, at more work for the device.",
                     style = Cobalt.Lede,
                 )
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -75,8 +74,16 @@ fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
                     CobaltTab("Software", selected = vm.forceSoftwareDecoder, onClick = { vm.useSoftwareDecoder(true) })
                 }
                 if (session != null) {
+                    Section("Categories")
+                    Text(
+                        "Pin the categories you use to the top of their list, and hide the ones you never open. " +
+                            (if (touch) "Holding a category pins it too." else "Holding OK on a category pins it too."),
+                        style = Cobalt.Lede,
+                    )
+                    Text("The library's categories are set out from each of its sections.", style = Cobalt.Small, modifier = Modifier.padding(top = 4.dp))
+                    CobaltButton("Live TV categories", onClick = { vm.editCategories(CategoryList.Live) }, modifier = Modifier.padding(top = 10.dp))
                     Section("Channel list")
-                    Text("Kept on the TV and fetched again every 12 hours, or now:", style = Cobalt.Lede)
+                    Text("Kept on this device and fetched again every 12 hours, or now:", style = Cobalt.Lede)
                     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CobaltButton("Fetch now", onClick = vm::refreshChannels)
                         CobaltButton("Forget and fetch again", onClick = vm::clearChannelCache, style = ButtonStyle.Ghost)
@@ -88,6 +95,9 @@ fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
             },
             second = {
                 if (session != null) {
+                    Section("Portal")
+                    Text("Watching ${session.profile.name}. Back on Live TV leaves it too.", style = Cobalt.Lede)
+                    CobaltButton("Switch portal", onClick = vm::showProfiles, modifier = Modifier.padding(top = 10.dp), style = ButtonStyle.Ghost)
                     Section("This box")
                     Facts(
                         listOf(
@@ -111,7 +121,7 @@ fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
                     AboutBadge(size = 88.dp)
                     Facts(
                         listOf(
-                            "App" to "Cobalt ${BuildConfig.VERSION_NAME}",
+                            "App" to "Cobalt TV ${BuildConfig.VERSION_NAME}",
                             "Player" to "Media3, FFmpeg audio",
                             "Built by" to Maker.LINE,
                         ),
@@ -125,7 +135,6 @@ fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
             },
         )
     }
-    val touch = LocalLayout.current.touch
     LaunchedEffect(Unit) { if (!touch) runCatching { back.requestFocus() } }
     LaunchedEffect(session) { if (session != null && vm.account == null) vm.loadAccount() }
 }

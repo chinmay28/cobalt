@@ -1,5 +1,7 @@
 package io.cobalt.tv.ui.components
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,10 +11,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -55,6 +55,8 @@ fun TvTextField(
     /** A password: shown as dots. */
     secret: Boolean = false,
     outerRequester: FocusRequester = remember { FocusRequester() },
+    /** The keyboard's Done, after the keyboard has gone: a form of one field sends itself. */
+    onDone: (() -> Unit)? = null,
 ) {
     var editing by remember { mutableStateOf(false) }
     var wasEditing by remember { mutableStateOf(false) }
@@ -104,7 +106,10 @@ fun TvTextField(
                     cursorBrush = SolidColor(Cobalt.AccentBright),
                     visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
                     keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else keyboardType, imeAction = ImeAction.Done, autoCorrectEnabled = false),
-                    keyboardActions = KeyboardActions(onDone = { if (touch) focus.clearFocus() else editing = false }),
+                    keyboardActions = KeyboardActions(onDone = {
+                        if (touch) focus.clearFocus() else editing = false
+                        onDone?.invoke()
+                    }),
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(field)

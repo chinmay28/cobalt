@@ -70,7 +70,7 @@ fun DiagnosticsScreen(vm: AppViewModel, here: Screen.Diagnostics) {
         }
         Text("Diagnostics", style = Cobalt.H1, modifier = Modifier.padding(top = 14.dp))
         Text(
-            "Cobalt ${BuildConfig.VERSION_NAME} · ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} · " +
+            "Cobalt TV ${BuildConfig.VERSION_NAME} · ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} · " +
                 TimeZone.getDefault().id,
             style = Cobalt.Small,
             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
