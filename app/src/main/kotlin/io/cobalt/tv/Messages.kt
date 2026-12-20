@@ -31,6 +31,10 @@ object Messages {
                 "Enter the serial number, device IDs and signature it was registered with, from the box or " +
                 "app that works. In STBEmu: Settings \u2192 Profiles \u2192 STB Configuration.",
         )
+        PortalError.NotOffered -> Message(
+            "Nothing here on this portal",
+            "The portal took this box but sent nothing back for this.",
+        )
         PortalError.TooManyConnections -> Message(
             "Too many screens",
             "This account is already streaming on as many devices as it allows. Stop playback on " +

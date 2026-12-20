@@ -155,6 +155,15 @@ class StalkerPortalTest {
     }
 
     @Test
+    fun `nothing twice, after a good login, is nothing offered rather than a bad MAC`() = runTest {
+        val portal = FakePortal()
+        portal.route = { if (it.action == "get_genres") HttpResponse(200, """{"js":null}""") else FakePortal.defaultRoute(it) }
+        val s = session(portal).apply { open() }
+        assertEquals(PortalError.NotOffered, s.genres().portalError())
+        assertEquals(2, portal.actions().count { it == "get_genres" })
+    }
+
+    @Test
     fun `a token refused twice is a failure, not a loop`() = runTest {
         val portal = FakePortal()
         portal.route = { if (it.action == "get_genres") HttpResponse(403, "") else FakePortal.defaultRoute(it) }

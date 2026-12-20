@@ -131,9 +131,27 @@ class MediaLibraryTest {
         val list = fake.seen.last { it.action == "get_ordered_list" }.query
         assertEquals("vod", list["type"])
         assertEquals("12", list["category"])
+        assertEquals("*", list["genre"])
+        assertEquals("*", list["abc"])
         assertEquals("2", list["p"])
         assertEquals("0", list["movie_id"])
         assertEquals("Bearer TOKEN-ONE", fake.seen.last().headers["Authorization"])
+    }
+
+    @Test
+    fun `a section the portal does not run fails as not offered`() = runTest {
+        val fake = portal { if (it.action == "get_categories") HttpResponse(200, """{"js":""}""") else null }
+        val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
+        assertEquals(PortalError.NotOffered, s.categories(MediaSection.SERIES).portalError())
+    }
+
+    @Test
+    fun `a category the portal sends nothing for is empty`() = runTest {
+        val fake = portal { if (it.action == "get_ordered_list") HttpResponse(200, """{"js":null}""") else null }
+        val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
+        val page = s.items(MediaQuery(MediaSection.VOD, categoryId = "12"), 1).getOrThrow()
+        assertEquals(0, page.items.size)
+        assertEquals(0, page.total)
     }
 
     @Test

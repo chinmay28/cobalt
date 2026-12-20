@@ -14,6 +14,13 @@ public sealed interface PortalError {
     public data object AccountExpired : PortalError
 
     /**
+     * The portal took this box, logged in afresh, and still sent nothing
+     * back: it has nothing for the request (a section it does not run, say),
+     * which is not the MAC's fault.
+     */
+    public data object NotOffered : PortalError
+
+    /**
      * The portal knows the MAC but has it tied to another box: the serial
      * number, device IDs or signature sent are not the ones it registered.
      * [message] is the portal's own reason, e.g. "Device conflict - device_id mismatch".

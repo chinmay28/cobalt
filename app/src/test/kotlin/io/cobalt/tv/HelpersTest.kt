@@ -96,7 +96,7 @@ class MessagesTest {
     @Test
     fun `every portal error has words`() {
         val errors = listOf(
-            PortalError.PortalNotFound, PortalError.MacNotRegistered, PortalError.AccountExpired,
+            PortalError.PortalNotFound, PortalError.MacNotRegistered, PortalError.AccountExpired, PortalError.NotOffered,
             PortalError.TooManyConnections, PortalError.Http(503), PortalError.Network(java.io.IOException()),
             PortalError.Malformed("x"),
         )
