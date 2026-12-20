@@ -14,6 +14,29 @@ the version that commit builds; any other push is an ordinary commit. So a
 release commit adds its own section, with the number that commit will have on
 `main` (merge it as it is, without squashing, or the count changes).
 
+## v2026.12.17
+
+### Cobalt on a phone
+
+The same APK now runs on an Android phone or tablet, and works out at start
+which it is on: a Fire TV, an Android TV box or anything without a touchscreen
+gets the TV layout and the remote; a phone or tablet gets touch.
+
+- On a phone every screen is one column. The genres, the video club's
+  categories and the guide's channels and days are chips to swipe; the
+  channel playing sits above the list as a mini-player to tap for full screen.
+  A tablet held sideways keeps the TV's layout, driven by touch.
+- Tap where the remote presses OK; long-press where it holds OK. The remote
+  key hints are hidden.
+- Full screen turns sideways and hides the system bars. Live: tap for the
+  banner, with buttons for next, previous and last channel, the guide and the
+  list; swipe up or down to change channel. A film: tap for the bar, tap or
+  drag along it to seek.
+- The video club loads more titles as you scroll, without a remote's focus.
+
+Install it on the phone from
+`https://github.com/chinmay28/cobalt/releases/latest/download/cobalt.apk`.
+
 ## v2026.12.15
 
 ### Cobalt
