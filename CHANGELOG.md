@@ -1,11 +1,20 @@
 # Changelog
 
-Each section below is the body of a GitHub release, and the newest one is what
-publishes: when a push to `main` finds a section on top whose version has no
-release yet, `.github/workflows/release.yml` builds the APK and publishes that
-release with it attached. To cut a release, add a section above the others.
+Releases are `vYEAR.MONTH.PATCH`, the calendar version SAND Harbor's apps use:
+the year and month of the commit, and a patch number that is the repository's
+commit count, so `v2026.12.17` is the 17th commit, made in December 2026.
+Nobody picks the number: [`scripts/version.sh`](scripts/version.sh) works it
+out, the same way for the APK and for the release. Releases before
+`v2026.12` used `vMAJOR.MINOR.PATCH` and are listed under their original
+numbers.
 
-## v0.2.0
+Each section below is the body of the GitHub release its heading names. A push
+to `main` publishes a release only when this file has a section named exactly
+the version that commit builds; any other push is an ordinary commit. So a
+release commit adds its own section, with the number that commit will have on
+`main` (merge it as it is, without squashing, or the count changes).
+
+## v2026.12.15
 
 ### Cobalt
 
@@ -27,7 +36,36 @@ where it was. Sections the portal does not offer say so.
 
 Select or ▶❚❚ pauses a film; ◀ ▶ and ◀◀ ▶▶ skip back 10 s and on 30 s. In live TV,
 ◀◀ ▶▶ and the channel keys step through channels and ▶❚❚ returns to the last
-one. ≡ Menu opens Settings anywhere; Guide and Live go to the channel list.
+one. ≡ Menu opens Settings anywhere; Guide opens the guide and Live goes to the
+channel list.
+
+### The full guide, and catch-up
+
+**Guide** (on the channel list, or the remote's Guide key) shows a channel's
+whole day, programme by programme, with what is on now marked and its
+progress. The days run back as far as the portal keeps the channel — three
+days, a week — and on to tomorrow. On a channel with catch-up (⟲), OK on a
+programme that has ended plays it back from the archive, with pause and
+skipping; hold OK on the one on now to start it from the beginning.
+
+### Favourites, kept on the portal
+
+Hold OK on a channel to make it a favourite (★), or to take it out. Favourites
+are the portal's own list, so every box on the account has the same ones, and
+**★ Favourites** under *All* lists them.
+
+### Search
+
+**Search** finds channels by name or number at once, and films and series in
+the portal's video club as you type. OK watches a channel, plays a film, or
+opens a series at its seasons.
+
+### Version numbers, and who made it
+
+Versions are now calendar versions, `v2026.12.N`, as in SAND Harbor's apps (see
+the top of this file). The version shows on the portal list, beside the
+developer badge; OK on the badge shows it full screen, and *Settings → About*
+says who built the app.
 
 ### Account
 
