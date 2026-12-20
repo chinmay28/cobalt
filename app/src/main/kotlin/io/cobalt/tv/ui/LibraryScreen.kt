@@ -17,6 +17,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -50,10 +56,14 @@ import io.cobalt.stalker.MediaSection
 import io.cobalt.tv.AppViewModel
 import io.cobalt.tv.CategoryList
 import io.cobalt.tv.browse.CategoryEntry
+import io.cobalt.tv.browse.Resume
+import io.cobalt.tv.browse.ResumeBook
+import io.cobalt.tv.ui.components.ProgressLine
 import io.cobalt.tv.Level
 import io.cobalt.tv.LibraryUi
 import io.cobalt.tv.Messages
 import io.cobalt.tv.Screen
+import io.cobalt.tv.formatPosition
 import io.cobalt.tv.ui.components.ButtonStyle
 import io.cobalt.tv.ui.components.CobaltButton
 import io.cobalt.tv.ui.components.CobaltSurface
@@ -71,10 +81,11 @@ import androidx.compose.ui.semantics.semantics
 
 /**
  * The library: one media section at a time. The sections across the top;
- * categories down the left, the pinned ones first; the list in the middle,
- * loading more as focus nears its end; and on the right, the focused title's
- * poster and details. OK plays a film or opens a series; Back goes up a
- * level, then back to live TV.
+ * categories down the left, what was left part-way first, then the pinned
+ * ones; the titles in the middle, loading more as focus nears their end; and
+ * on the right, the focused title's details. On a TV the titles are a wall
+ * of posters where the portal sends posters, or a list, as chosen. OK plays a
+ * film or opens a series; Back goes up a level, then back to live TV.
  */
 @Composable
 fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
@@ -84,7 +95,12 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
     val state = ui ?: return
     val categories = CategoryList.Media(state.section)
     val prefs by vm.categoryPrefs(categories).collectAsState()
-    val shelf = remember(state.categories, prefs) { mediaShelf(state, prefs) }
+    // What was left part-way: a category of its own, and a mark on a title wherever it is listed.
+    val resume by vm.resume.collectAsState()
+    val leftAt = remember(resume) { resume.associateBy { it.item.id } }
+    val partWay = remember(resume, state.section) { resume.count { it.item.section == state.section } }
+    val shelf = remember(state.categories, prefs, partWay) { mediaShelf(state, prefs, partWay) }
+    val continuing = state.categoryId == ResumeBook.CATEGORY_ID && state.stack.size == 1
     val rail = remember { Landing() }
     // OK on a category: on to its titles.
     var intoList by remember { mutableIntStateOf(0) }
@@ -93,19 +109,25 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
     var focused by remember(state.stack.size, state.categoryId) { mutableStateOf<MediaItem?>(null) }
     val firstItem = remember { FocusRequester() }
     val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
     val layout = LocalLayout.current
+    // A wall of posters, on a TV, where at least half of what is listed has one; unless a list was asked for.
+    val posters = state.top.items.count { it.poster != null }
+    val canWall = !layout.compact && !continuing && posters > 0 && posters * 2 >= state.top.items.size
+    val wall = canWall && vm.posterWall != false
 
     BackHandler { if (!browser.back()) vm.closeLibrary() }
 
     // A question over the screen (a download's preview) takes the remote's
     // focus; answered, it goes back to the title it was asked about.
     val asked = remember { FocusRequester() }
-    val asking = vm.dialog != null
+    val asking = vm.dialog != null || vm.categorySheet != null
     var wasAsking by remember { mutableStateOf(false) }
     LaunchedEffect(asking) {
         if (!asking && wasAsking && !layout.touch) {
             withFrameNanos { }
-            runCatching { asked.requestFocus() }
+            // Asked from the categories rather than from a title: back to the one chosen.
+            if (runCatching { asked.requestFocus() }.isFailure) runCatching { rail.requester.requestFocus() }
         }
         wasAsking = asking
     }
@@ -116,6 +138,7 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
     LaunchedEffect(listKey, state.top.items.isNotEmpty()) {
         if (focusedList == listKey || state.top.items.isEmpty()) return@LaunchedEffect
         listState.scrollToItem(0)
+        gridState.scrollToItem(0)
         withFrameNanos { }
         if (state.stack.size > 1 || !state.section.hasCategories) {
             if (layout.touch || runCatching { firstItem.requestFocus() }.isSuccess) focusedList = listKey
@@ -133,10 +156,13 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
     }
     // Near the end of the list, the next page: as it scrolls into view, for a
     // finger, which moves no focus.
-    LaunchedEffect(listState, listKey) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
-            .collect { last -> if (last >= 0 && last >= (browser.ui.value?.top?.items?.size ?: 0) - 6) browser.loadMore() }
+    LaunchedEffect(listState, gridState, listKey, wall) {
+        snapshotFlow {
+            (if (wall) gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index else listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index) ?: -1
+        }.collect { last -> if (last >= 0 && last >= (browser.ui.value?.top?.items?.size ?: 0) - 6) browser.loadMore() }
     }
+    // Among what was left part-way, a row says what its title belongs to as well: the series and season.
+    val overOf: (MediaItem) -> String? = { item -> if (continuing) leftAt[item.id]?.under?.takeIf { it.isNotEmpty() } else null }
 
     val onPin: (CategoryEntry) -> Unit = { vm.togglePinned(categories, it.id, it.title) }
     val sections: @Composable (Modifier) -> Unit = { modifier ->
@@ -163,7 +189,7 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
         hint = listOfNotNull(
             if (state.section.live) "OK  Play" else "OK  Play or open",
             "Hold OK  Save to SAND".takeUnless { state.section.live },
-            "◀  Categories: hold OK to pin".takeIf { state.section.hasCategories && state.stack.size == 1 },
+            "≡  Categories".takeIf { state.section.hasCategories },
             if (state.stack.size > 1) "Back  Up a level" else "Back  Live TV",
         ).joinToString("     "),
     ) {
@@ -175,7 +201,7 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
                 CategoryChips(
                     shelf,
                     state.categoryId,
-                    onChoose = browser::selectCategory,
+                    onChoose = vm::selectMediaCategory,
                     onPin = onPin,
                     onEdit = { vm.editCategories(categories) },
                 )
@@ -186,13 +212,15 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 path(Modifier.weight(1f))
-                ListActions(vm, state, onFind = { finding = true })
+                ListActions(vm, state, wall = null, onFind = { finding = true })
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 MediaList(
                     state = state,
                     listState = listState,
                     firstItem = firstItem,
+                    leftAt = leftAt,
+                    overOf = overOf,
                     onFocus = { _, _ -> },
                     onClick = vm::activateMedia,
                     onLongClick = vm::planDownload,
@@ -204,7 +232,7 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
         // The sections, and beside them what can be done with the list on show.
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             sections(Modifier.weight(1f))
-            ListActions(vm, state, onFind = { finding = true })
+            ListActions(vm, state, wall = wall.takeIf { canWall }, onFind = { finding = true })
         }
         // Where this list is, once something has been opened: "Drama › Harbour Lights › Season 1".
         if (state.stack.size > 1) path(Modifier.padding(start = 6.dp, top = 6.dp))
@@ -218,31 +246,51 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
                         shelf,
                         state.categoryId,
                         rail,
-                        onChoose = browser::selectCategory,
+                        onChoose = vm::selectMediaCategory,
                         onPin = onPin,
                         onEdit = { vm.editCategories(categories) },
                         modifier = side,
-                        onOk = { browser.selectCategory(it); intoList++ },
+                        onOk = { vm.selectMediaCategory(it); intoList++ },
                     )
                 }
             }
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                MediaList(
-                    state = state,
-                    listState = listState,
-                    firstItem = firstItem,
-                    onFocus = { index, item ->
-                        focused = item
-                        if (index >= state.top.items.size - 6) browser.loadMore()
-                    },
-                    returnTo = focused?.id,
-                    returnFocus = asked,
-                    onClick = vm::activateMedia,
-                    onLongClick = vm::planDownload,
-                    onRetry = browser::retry,
-                )
+            val onFocus: (Int, MediaItem) -> Unit = { index, item ->
+                focused = item
+                if (index >= state.top.items.size - 6) browser.loadMore()
             }
-            Details(focused ?: state.top.items.firstOrNull(), Modifier.width(300.dp).fillMaxHeight())
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                if (wall) {
+                    MediaWall(
+                        state = state,
+                        gridState = gridState,
+                        firstItem = firstItem,
+                        leftAt = leftAt,
+                        onFocus = onFocus,
+                        returnTo = focused?.id,
+                        returnFocus = asked,
+                        onClick = vm::activateMedia,
+                        onLongClick = vm::planDownload,
+                        onRetry = browser::retry,
+                    )
+                } else {
+                    MediaList(
+                        state = state,
+                        listState = listState,
+                        firstItem = firstItem,
+                        leftAt = leftAt,
+                        overOf = overOf,
+                        onFocus = onFocus,
+                        returnTo = focused?.id,
+                        returnFocus = asked,
+                        onClick = vm::activateMedia,
+                        onLongClick = vm::planDownload,
+                        onRetry = browser::retry,
+                    )
+                }
+            }
+            val about = focused ?: state.top.items.firstOrNull()
+            // The wall has the poster already: beside it, the words, and more of the wall.
+            Details(about, about?.let { leftAt[it.id] }, poster = !wall, modifier = Modifier.width(if (wall) 216.dp else 300.dp).fillMaxHeight())
         }
     }
     if (finding) {
@@ -259,7 +307,7 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
  * look for a title in the whole section, save the list, see what is saving.
  */
 @Composable
-private fun ListActions(vm: AppViewModel, state: LibraryUi, onFind: () -> Unit) {
+private fun ListActions(vm: AppViewModel, state: LibraryUi, wall: Boolean?, onFind: () -> Unit) {
     val find = "Search ${state.section.title}"
     if (LocalLayout.current.compact) {
         CobaltSurface(
@@ -275,6 +323,8 @@ private fun ListActions(vm: AppViewModel, state: LibraryUi, onFind: () -> Unit) 
     if (!state.section.live && state.top.items.isNotEmpty()) {
         CobaltButton("↓ Download all", onClick = vm::planDownloadAll, compact = true)
     }
+    // Posters or a list, where there are posters to show: the button names the other one.
+    if (wall != null) CobaltButton(if (wall) "List" else "Posters", onClick = { vm.showPosterWall(!wall) }, style = ButtonStyle.Ghost, compact = true)
     // A TV has Downloads on its top bar; a phone's bar has no room for it.
     if (LocalLayout.current.compact) CobaltButton("Downloads", onClick = vm::openTransfers, style = ButtonStyle.Ghost, compact = true)
 }
@@ -316,6 +366,10 @@ private fun MediaList(
     state: LibraryUi,
     listState: androidx.compose.foundation.lazy.LazyListState,
     firstItem: FocusRequester,
+    /** Where each title that was left part-way was left, by id. */
+    leftAt: Map<String, Resume>,
+    /** What a title belongs to, where the list does not already say. */
+    overOf: (MediaItem) -> String?,
     onFocus: (Int, MediaItem) -> Unit,
     onClick: (MediaItem) -> Unit,
     onLongClick: (MediaItem) -> Unit,
@@ -343,16 +397,97 @@ private fun MediaList(
                 onClick = { onClick(item) },
                 // Radio is live: there is no file of it to save.
                 onLongClick = if (item.section.live) null else ({ onLongClick(item) }),
+                over = overOf(item),
+                left = leftAt[item.id],
             )
         }
         if (level.loading) item { Text("Loading more…", style = Cobalt.Small, modifier = Modifier.padding(12.dp)) }
-        level.error?.let { error ->
-            item {
-                Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(Messages.portal(error).title, style = Cobalt.Small.copy(color = Cobalt.Warn), modifier = Modifier.padding(end = 12.dp))
-                    CobaltButton("Try again", onClick = onRetry)
+        level.error?.let { error -> item { LoadFailed(error, onRetry) } }
+    }
+}
+
+@Composable
+private fun LoadFailed(error: PortalError, onRetry: () -> Unit) {
+    Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(Messages.portal(error).title, style = Cobalt.Small.copy(color = Cobalt.Warn), modifier = Modifier.padding(end = 12.dp))
+        CobaltButton("Try again", onClick = onRetry)
+    }
+}
+
+/**
+ * The titles as a wall of posters, as many across as fit: what a TV has the
+ * room for. It loads, lands and hands focus back as the list does.
+ */
+@Composable
+private fun MediaWall(
+    state: LibraryUi,
+    gridState: LazyGridState,
+    firstItem: FocusRequester,
+    leftAt: Map<String, Resume>,
+    onFocus: (Int, MediaItem) -> Unit,
+    onClick: (MediaItem) -> Unit,
+    onLongClick: (MediaItem) -> Unit,
+    onRetry: () -> Unit,
+    returnTo: String? = null,
+    returnFocus: FocusRequester? = null,
+) {
+    val level = state.top
+    if (level.items.isEmpty()) {
+        EmptyList(state.section, level, onRetry)
+        return
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(84.dp),
+        state = gridState,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(8.dp),
+    ) {
+        itemsIndexed(level.items, key = { _, it -> it.id }) { index, item ->
+            PosterCard(
+                item,
+                left = leftAt[item.id],
+                modifier = (if (index == 0) Modifier.focusRequester(firstItem) else Modifier)
+                    .then(if (returnFocus != null && item.id == returnTo) Modifier.focusRequester(returnFocus) else Modifier)
+                    .onFocusChanged { if (it.isFocused) onFocus(index, item) },
+                onClick = { onClick(item) },
+                onLongClick = if (item.section.live) null else ({ onLongClick(item) }),
+            )
+        }
+        if (level.loading) item(span = { GridItemSpan(maxLineSpan) }) { Text("Loading more…", style = Cobalt.Small, modifier = Modifier.padding(12.dp)) }
+        level.error?.let { error -> item(span = { GridItemSpan(maxLineSpan) }) { LoadFailed(error, onRetry) } }
+    }
+}
+
+/** A poster with its title under it; along the poster's foot, how far through it was left. */
+@Composable
+private fun PosterCard(item: MediaItem, left: Resume?, modifier: Modifier, onLongClick: (() -> Unit)?, onClick: () -> Unit) {
+    CobaltSurface(onClick = onClick, onLongClick = onLongClick, modifier = modifier.fillMaxWidth(), container = Cobalt.Surface, focusedScale = 1.05f) {
+        Column {
+            Box {
+                Poster(item, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
+                if (!item.playable) {
+                    // Something to open rather than play: a series, a season, an album.
+                    Text(
+                        "›",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Cobalt.Text,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).clip(RoundedCornerShape(6.dp)).background(Cobalt.Panel).padding(horizontal = 7.dp, vertical = 1.dp),
+                    )
                 }
+                if (left != null) ProgressLine(left.fraction, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 5.dp, vertical = 5.dp), height = 4.dp)
             }
+            Text(
+                item.title,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                minLines = 2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
+            )
         }
     }
 }
@@ -389,9 +524,21 @@ private fun EmptyList(section: MediaSection, level: Level, onRetry: () -> Unit) 
     }
 }
 
-/** A poster, the title, and a line of what it is. */
+/**
+ * A poster, the title, and a line of what it is; for a title that was [left]
+ * part-way, how far through and how much is left instead. [over] is what the
+ * title belongs to, in small above it, where the list does not say: an
+ * episode's series and season.
+ */
 @Composable
-internal fun MediaRow(item: MediaItem, modifier: Modifier, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+internal fun MediaRow(
+    item: MediaItem,
+    modifier: Modifier,
+    onLongClick: (() -> Unit)? = null,
+    over: String? = null,
+    left: Resume? = null,
+    onClick: () -> Unit,
+) {
     CobaltSurface(onClick = onClick, onLongClick = onLongClick, modifier = modifier.fillMaxWidth(), container = Cobalt.Surface, focusedScale = 1.02f) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -400,9 +547,17 @@ internal fun MediaRow(item: MediaItem, modifier: Modifier, onLongClick: (() -> U
         ) {
             Poster(item, Modifier.size(40.dp, 60.dp))
             Column(Modifier.weight(1f)) {
+                if (over != null) Text(over, style = Cobalt.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(item.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val meta = meta(item)
-                if (meta.isNotEmpty()) Text(meta, style = Cobalt.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (left != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ProgressLine(left.fraction, Modifier.width(96.dp), height = 4.dp)
+                        Text(leftText(left), style = Cobalt.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                } else if (meta.isNotEmpty()) {
+                    Text(meta, style = Cobalt.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             Text(
                 when {
@@ -416,15 +571,20 @@ internal fun MediaRow(item: MediaItem, modifier: Modifier, onLongClick: (() -> U
     }
 }
 
-/** The focused title, as a details page sets it out. */
+/** The focused title, as a details page sets it out; with its [poster], unless the list beside it is of posters. */
 @Composable
-private fun Details(item: MediaItem?, modifier: Modifier) {
+private fun Details(item: MediaItem?, left: Resume?, poster: Boolean, modifier: Modifier) {
     Column(modifier) {
         if (item == null) return@Column
-        if (item.poster != null) Poster(item, Modifier.fillMaxWidth(0.62f).aspectRatio(2f / 3f).padding(bottom = 12.dp))
+        if (poster && item.poster != null) Poster(item, Modifier.fillMaxWidth(0.62f).aspectRatio(2f / 3f).padding(bottom = 12.dp))
+        if (left != null && left.under.isNotEmpty()) Text(left.under, style = Cobalt.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(item.title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         val meta = meta(item)
         if (meta.isNotEmpty()) Text(meta, fontSize = 14.sp, color = Cobalt.AccentBright, modifier = Modifier.padding(top = 4.dp))
+        if (left != null) {
+            ProgressLine(left.fraction, Modifier.fillMaxWidth().padding(top = 8.dp), height = 4.dp)
+            Text(leftText(left), style = Cobalt.Small, modifier = Modifier.padding(top = 4.dp))
+        }
         item.genres?.let { Text(it, style = Cobalt.Small, modifier = Modifier.padding(top = 4.dp)) }
         item.description?.let {
             Text(it, style = Cobalt.Small.copy(lineHeight = 18.sp, color = Cobalt.Text), maxLines = 7, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
@@ -463,3 +623,11 @@ private fun meta(item: MediaItem): String = listOfNotNull(
     item.duration,
     item.rating?.let { "★ $it" },
 ).joinToString(" · ")
+
+/** "42 min left", or "Left at 1:05:09" where the length is not known. */
+internal fun leftText(left: Resume): String {
+    val remaining = left.lengthMs - left.positionMs
+    if (left.lengthMs <= 0 || remaining <= 0) return "Left at ${formatPosition(left.positionMs)}"
+    val minutes = (remaining + 59_999) / 60_000
+    return if (minutes >= 120) "${minutes / 60} h ${minutes % 60} min left" else "$minutes min left"
+}

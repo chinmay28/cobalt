@@ -173,9 +173,10 @@ class MainActivity : ComponentActivity() {
      * The remote's keys, when nothing on screen took them ([RemoteAction] says
      * which key means what). Watching or browsing live TV: digits tune, the
      * channel keys and ◀◀ ▶▶ step through channels, ▶❚❚ returns to the last
-     * channel. Anywhere outside the editor: ≡ Menu opens Settings, Guide opens
-     * the full guide, Live goes to the channel list. The film player and the editor handle their
-     * own keys.
+     * channel. Anywhere outside the editor: ≡ Menu opens the categories of the
+     * list on show (Settings where there are none), Guide opens the full
+     * guide, Live goes to the channel list. The film player and the editor
+     * handle their own keys.
      */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val action = RemoteAction.of(keyCode) ?: return super.onKeyDown(keyCode, event)
@@ -188,13 +189,13 @@ class MainActivity : ComponentActivity() {
                 RemoteAction.CHANNEL_UP, RemoteAction.FAST_FORWARD -> { vm.zap(+1); true }
                 RemoteAction.CHANNEL_DOWN, RemoteAction.REWIND -> { vm.zap(-1); true }
                 RemoteAction.LAST_CHANNEL, RemoteAction.PLAY_PAUSE -> { vm.recall(); true }
-                RemoteAction.MENU -> { vm.openSettings(); true }
+                RemoteAction.MENU -> { vm.menu(); true }
                 RemoteAction.GUIDE -> { vm.openGuide(); true }
                 RemoteAction.LIVE -> { if (screen == Screen.Player) vm.backToBrowse(); true }
                 else -> false
             }
             else -> when (action) {
-                RemoteAction.MENU -> { if (screen !is Screen.Settings) vm.openSettings(); true }
+                RemoteAction.MENU -> { vm.menu(); true }
                 RemoteAction.GUIDE -> { if (vm.session != null && screen != Screen.Guide) vm.openGuide(); true }
                 RemoteAction.LIVE -> {
                     when (screen) {

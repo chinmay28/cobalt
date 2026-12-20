@@ -95,6 +95,14 @@ class PhoneTest : AppScenario() {
         waitForText("Morning Bulletin")
         rule.onNode(hasContentDescription("Now playing: full screen")).assertExists()
         shot("p3-guide")
+        // The grid is there on a phone as well, for whoever asks for it.
+        tap("All channels")
+        rule.waitUntil(10_000) { vm.guideGrid == true && vm.grid?.ui?.value?.programmes != null }
+        waitForText("Market Close")
+        shot("p13-guide-grid")
+        tap("One channel")
+        rule.waitUntil(10_000) { vm.guideGrid == false }
+        waitForText("Morning Bulletin")
         back()
         rule.waitUntil(10_000) { vm.screen == Screen.Browse }
 
@@ -103,6 +111,17 @@ class PhoneTest : AppScenario() {
         waitForText("The Long Harbour")
         rule.onNode(hasContentDescription("Search Video club") and hasClickAction()).assertExists()
         shot("p4-video-club")
+        // A film has the same round controls as a channel: back ten seconds, pause, on thirty.
+        tap("The Long Harbour")
+        rule.waitUntil(10_000) { vm.screen is Screen.MediaPlayer }
+        rule.onNode(hasContentDescription("Back 10 seconds") and hasClickAction()).assertExists()
+        rule.onNode(hasContentDescription("On 30 seconds") and hasClickAction()).assertExists()
+        rule.waitUntil(10_000) {
+            rule.onAllNodes((hasContentDescription("Pause") or hasContentDescription("Play")) and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+        }
+        shot("p14-film-player")
+        tapLabelled("Back to the list")
+        rule.waitUntil(10_000) { vm.screen == Screen.Library(MediaSection.VOD) }
         back()
         rule.waitUntil(10_000) { vm.screen == Screen.Browse }
 

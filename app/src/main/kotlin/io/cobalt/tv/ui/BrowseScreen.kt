@@ -114,6 +114,13 @@ fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
         withFrameNanos { }
         if (runCatching { channelLanding.requester.requestFocus() }.isSuccess) landed = true
     }
+    // The categories put away (≡ Menu, or Done): the remote goes back to the channels.
+    val setting = vm.categorySheet != null
+    var wasSetting by remember { mutableStateOf(false) }
+    LaunchedEffect(setting) {
+        if (!setting && wasSetting) landed = false
+        wasSetting = setting
+    }
     LaunchedEffect(!shelf.isEmpty, channels.isEmpty()) {
         if (!layout.touch && channels.isEmpty() && !shelf.isEmpty) runCatching { railLanding.requester.requestFocus() }
     }
@@ -156,7 +163,7 @@ fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
 
     AppShell(
         vm, session, Destination.LIVE,
-        hint = "OK  Watch     Hold OK  Favourite     0–9  Channel number     ◀  Categories: hold OK to pin     Back  Portals",
+        hint = "OK  Watch     Hold OK  Favourite     0–9  Channel number     ≡  Categories     Back  Portals",
     ) {
         if (layout.compact) {
             CategoryChips(
@@ -179,7 +186,7 @@ fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
                 onChoose = choose,
                 onPin = { vm.togglePinned(live, it.id, it.title) },
                 onEdit = { vm.editCategories(live) },
-                modifier = Modifier.width(200.dp).fillMaxHeight(),
+                modifier = Modifier.width(184.dp).fillMaxHeight(),
                 // OK on a category goes on to its channels.
                 onOk = { choose(it); landed = false },
             )
@@ -190,7 +197,8 @@ fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
                 Box(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) { list() }
             }
             // Preview and guide.
-            Preview(vm, session, playback, focused ?: playing, now, Modifier.width(300.dp).fillMaxHeight())
+            // The picture is a glance at what is on; the room goes to the channels' names.
+            Preview(vm, session, playback, focused ?: playing, now, Modifier.width(256.dp).fillMaxHeight())
         }
     }
 }
@@ -261,16 +269,18 @@ private fun ChannelRow(
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
                 channel.number.toString(),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 16.sp,
                 color = if (playing) Cobalt.AccentBright else Cobalt.Muted,
-                modifier = Modifier.width(42.dp),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.width(40.dp),
             )
-            ChannelLogo(channel, Modifier.size(52.dp, 34.dp))
+            ChannelLogo(channel, Modifier.size(48.dp, 32.dp))
             Column(Modifier.weight(1f)) {
                 Text(channel.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (current != null) {

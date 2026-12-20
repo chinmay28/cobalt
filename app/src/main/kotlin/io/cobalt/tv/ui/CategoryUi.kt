@@ -49,6 +49,7 @@ import io.cobalt.tv.LibraryUi
 import io.cobalt.tv.browse.CategoryEntry
 import io.cobalt.tv.browse.CategoryPrefs
 import io.cobalt.tv.browse.CategoryShelf
+import io.cobalt.tv.browse.ResumeBook
 import io.cobalt.tv.ui.components.ButtonStyle
 import io.cobalt.tv.ui.components.CobaltButton
 import io.cobalt.tv.ui.components.CobaltSurface
@@ -59,12 +60,20 @@ import io.cobalt.tv.ui.components.TvTextField
 import io.cobalt.tv.ui.theme.Cobalt
 import io.cobalt.tv.ui.theme.LocalLayout
 
-/** A media section's categories set out by what is pinned and hidden in it. "All" stays first. */
-fun mediaShelf(ui: LibraryUi, prefs: CategoryPrefs): CategoryShelf = CategoryShelf.arrange(
-    ui.categories.map { CategoryEntry(it.id, it.title) },
-    prefs,
-    fixedIds = setOf(MediaCategory.ALL),
-)
+/**
+ * A media section's categories set out by what is pinned and hidden in it.
+ * What was left part-way comes first, once there are [partWay] titles of it
+ * in the section; then "All", which stays put.
+ */
+fun mediaShelf(ui: LibraryUi, prefs: CategoryPrefs, partWay: Int = 0): CategoryShelf {
+    if (ui.categories.isEmpty()) return CategoryShelf()
+    val resume = listOfNotNull(CategoryEntry(ResumeBook.CATEGORY_ID, ResumeBook.CATEGORY_TITLE, partWay).takeIf { partWay > 0 })
+    return CategoryShelf.arrange(
+        resume + ui.categories.map { CategoryEntry(it.id, it.title) },
+        prefs,
+        fixedIds = setOf(ResumeBook.CATEGORY_ID, MediaCategory.ALL),
+    )
+}
 
 /**
  * A focus target that says whether it is on screen. A list scrolls its items
@@ -275,6 +284,7 @@ fun CategorySheets(vm: AppViewModel) {
                 onChoose = { vm.selectGenre(it); vm.closeCategories() },
                 onPin = { vm.togglePinned(list, it.id, it.title) },
                 onHide = { vm.toggleHidden(list, it.id, it.title) },
+                onMove = { entry, by -> vm.movePinned(list, entry.id, by) },
                 onDismiss = vm::closeCategories,
             )
         }
@@ -283,14 +293,17 @@ fun CategorySheets(vm: AppViewModel) {
             val ui by browser.ui.collectAsState()
             val state = ui?.takeIf { it.section == list.section } ?: return
             val prefs by vm.categoryPrefs(list).collectAsState()
+            val resume by vm.resume.collectAsState()
+            val partWay = resume.count { it.item.section == list.section }
             CategorySheet(
                 title = "${list.section.title} categories",
                 note = "Pinned categories go to the top. A hidden one leaves the list; search still finds what is in it.",
-                shelf = remember(state.categories, prefs) { mediaShelf(state, prefs) },
+                shelf = remember(state.categories, prefs, partWay) { mediaShelf(state, prefs, partWay) },
                 selectedId = state.categoryId,
-                onChoose = { browser.selectCategory(it); vm.closeCategories() },
+                onChoose = { vm.selectMediaCategory(it); vm.closeCategories() },
                 onPin = { vm.togglePinned(list, it.id, it.title) },
                 onHide = { vm.toggleHidden(list, it.id, it.title) },
+                onMove = { entry, by -> vm.movePinned(list, entry.id, by) },
                 onDismiss = vm::closeCategories,
             )
         }
@@ -299,7 +312,8 @@ fun CategorySheets(vm: AppViewModel) {
 
 /**
  * Every category of a list, hidden ones too, to pick from and to set out:
- * a box to find one by name, and Pin and Hide beside each. Choosing one
+ * a box to find one by name, Pin and Hide beside each, and beside a pinned
+ * one the arrows that move it up and down among the pinned. Choosing one
  * closes the sheet.
  */
 @Composable
@@ -311,6 +325,7 @@ private fun CategorySheet(
     onChoose: (String) -> Unit,
     onPin: (CategoryEntry) -> Unit,
     onHide: (CategoryEntry) -> Unit,
+    onMove: (CategoryEntry, Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val layout = LocalLayout.current
@@ -347,16 +362,21 @@ private fun CategorySheet(
         ) {
             fun rows(entries: List<CategoryEntry>, pinned: Boolean = false, hidden: Boolean = false, fixed: Boolean = false) {
                 items(entries, key = { it.id }) { entry ->
+                    // The order is of all the pinned, whichever of them the box above has left in view.
+                    val place = if (pinned) shelf.pinned.indexOfFirst { it.id == entry.id } else -1
                     SheetRow(
                         entry = entry,
                         selected = entry.id == selectedId,
                         pinned = pinned,
                         hidden = hidden,
                         fixed = fixed,
+                        canMoveUp = place > 0,
+                        canMoveDown = place >= 0 && place < shelf.pinned.lastIndex,
                         modifier = if (entry.id == selectedId) Modifier.focusRequester(start) else Modifier,
                         onChoose = { onChoose(entry.id) },
                         onPin = { onPin(entry) },
                         onHide = { onHide(entry) },
+                        onMove = { by -> onMove(entry, by) },
                     )
                 }
             }
@@ -408,10 +428,13 @@ private fun SheetRow(
     pinned: Boolean,
     hidden: Boolean,
     fixed: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
     modifier: Modifier,
     onChoose: () -> Unit,
     onPin: () -> Unit,
     onHide: () -> Unit,
+    onMove: (Int) -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         CategoryItem(
@@ -423,10 +446,37 @@ private fun SheetRow(
             onClick = if (hidden) onHide else onChoose,
             modifier = modifier.weight(1f),
         )
-        if (!fixed) {
-            SmallButton(if (pinned) "Unpin" else "Pin", "${if (pinned) "Unpin" else "Pin"} ${entry.title}", onPin)
-            SmallButton(if (hidden) "Show" else "Hide", "${if (hidden) "Show" else "Hide"} ${entry.title}", onHide)
+        when {
+            fixed -> Unit
+            // A pinned one is moved among the pinned; to hide it, unpin it first.
+            pinned -> {
+                ArrowButton(Glyph.UP, "Move ${entry.title} up", canMoveUp) { onMove(-1) }
+                ArrowButton(Glyph.DOWN, "Move ${entry.title} down", canMoveDown) { onMove(+1) }
+                SmallButton("Unpin", "Unpin ${entry.title}", onPin)
+            }
+            else -> {
+                SmallButton("Pin", "Pin ${entry.title}", onPin)
+                SmallButton(if (hidden) "Show" else "Hide", "${if (hidden) "Show" else "Hide"} ${entry.title}", onHide)
+            }
         }
+    }
+}
+
+/**
+ * Up or down, as a drawn arrow. Faint where there is nowhere to go, but
+ * still there to press: the remote's focus stays on it as its row reaches
+ * the top, rather than being thrown off a button that went away.
+ */
+@Composable
+private fun ArrowButton(glyph: Glyph, describes: String, canMove: Boolean, onClick: () -> Unit) {
+    CobaltSurface(
+        onClick = onClick,
+        modifier = Modifier.semantics { contentDescription = describes },
+        shape = RoundedCornerShape(8.dp),
+        container = Color.Transparent,
+        focusedScale = 1.04f,
+    ) {
+        Icon(glyph, Modifier.padding(horizontal = 9.dp, vertical = 8.dp), size = 14.dp, tint = if (canMove) Cobalt.Text else Cobalt.Faint)
     }
 }
 

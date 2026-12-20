@@ -25,6 +25,26 @@ data class CategoryPrefs(
         else -> copy(hidden = hidden - id)
     }
 
+    /**
+     * The pinned [id] one place towards the top ([by] below 0) or the bottom
+     * (above 0) of the pinned ones, past the nearest that [present] says is
+     * in the list on show: a pin for a category the portal no longer sends
+     * keeps its place without being in the way. Unchanged where [id] is not
+     * pinned, or has no such neighbour on that side.
+     */
+    fun moved(id: String, by: Int, present: (String) -> Boolean = { true }): CategoryPrefs {
+        val from = pinned.indexOf(id)
+        if (from < 0 || by == 0) return this
+        val step = if (by < 0) -1 else 1
+        var to = from + step
+        while (to in pinned.indices && !present(pinned[to])) to += step
+        if (to !in pinned.indices) return this
+        val next = pinned.toMutableList()
+        next.removeAt(from)
+        next.add(to, id)
+        return copy(pinned = next)
+    }
+
     /** One id to a line: `+id` pinned, `-id` hidden. Pinned lines keep their order. */
     fun encode(): String =
         (pinned.map { "+$it" } + hidden.sorted().map { "-$it" }).joinToString("\n")

@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 // vYEAR.MONTH.PATCH, the scheme SAND Harbor's apps use, worked out by
@@ -118,6 +119,8 @@ dependencies {
     implementation(libs.mediarouter)
     implementation(libs.coil.compose)
     implementation(libs.coroutines.android)
+    // What was left part-way, kept on the device as JSON.
+    implementation(libs.serialization.json)
 
     coreLibraryDesugaring(libs.desugar)
 

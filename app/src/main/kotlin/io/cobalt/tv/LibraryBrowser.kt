@@ -98,6 +98,24 @@ class LibraryBrowser(
         loadMore()
     }
 
+    /**
+     * Lists [items] as the category [categoryId]: one the app makes up, as
+     * what was left part-way is, rather than one of the portal's. The list is
+     * whole as given and nothing is fetched for it. Already the category on
+     * show, its list is replaced where it stands and whatever was opened from
+     * it stays open.
+     */
+    fun showLocal(categoryId: String, title: String, items: List<MediaItem>) {
+        val ui = _ui.value ?: return
+        val root = Level(title, MediaQuery(ui.section, categoryId = categoryId), items = items, done = true, local = true)
+        if (ui.categoryId == categoryId) {
+            _ui.value = ui.copy(stack = listOf(root) + ui.stack.drop(1))
+            return
+        }
+        pageJob?.cancel()
+        _ui.value = ui.copy(categoryId = categoryId, stack = listOf(root))
+    }
+
     /** The next page of the list on show, unless one is loading or there are no more. */
     fun loadMore() {
         val ui = _ui.value ?: return
@@ -201,7 +219,7 @@ data class Level(
     val loading: Boolean = false,
     val done: Boolean = false,
     val error: PortalError? = null,
-    /** Made here rather than fetched: an older portal's numbered episodes. */
+    /** Made here rather than fetched: an older portal's numbered episodes, or what was left part-way. */
     val local: Boolean = false,
     /** What a search found, rather than a category or what a title holds. */
     val found: Boolean = false,
