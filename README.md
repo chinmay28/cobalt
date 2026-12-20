@@ -1,6 +1,7 @@
 # Cobalt
 
-A native Android TV / Fire TV IPTV client for Stalker Middleware portals.
+A native Android TV / Fire TV IPTV client for Stalker Middleware portals, which works on an
+Android phone or tablet too.
 Enter a portal URL and your registered MAC address, and it streams live TV, the video club,
 series, radio, karaoke and the audio club like a MAG set-top box. Built with Kotlin, Media3
 (ExoPlayer) and Compose for TV for the Fire TV remote, in cobalt: the icon's deep navy, cobalt
@@ -12,6 +13,12 @@ Use only with an IPTV provider you are subscribed to.
 |---|---|
 | ![Channels](docs/screenshots/4-browse.png) | ![Player](docs/screenshots/6-player.png) |
 | ![MAC keypad](docs/screenshots/3-mac-keypad.png) | ![MAC not registered](docs/screenshots/9-mac-not-registered.png) |
+
+On a phone, the same app lays itself out for a finger:
+
+| | | | |
+|---|---|---|---|
+| ![Channels on a phone](docs/screenshots/p2-browse.png) | ![Guide on a phone](docs/screenshots/p3-guide.png) | ![Video club on a phone](docs/screenshots/p4-video-club.png) | ![Search on a phone](docs/screenshots/p5-search.png) |
 
 The screenshots are drawn by the app's own walkthrough tests (`app/src/test/.../ui`),
 which run the real app under Robolectric against a fake portal.
@@ -27,6 +34,29 @@ which run the real app under Robolectric against a fake portal.
 
 Fire OS 6 and later (2nd-gen Fire TV Stick 4K / 4K Max and newer). Vega OS devices cannot
 install third-party apps.
+
+## Install on an Android phone or tablet
+
+Download `cobalt.apk` from the [latest release](https://github.com/chinmay28/cobalt/releases/latest)
+on the phone and open it; Android asks once to allow installs from the browser. Android 7.1 and
+later. It is the same APK as the Fire TV's.
+
+## TV or phone: one app
+
+Cobalt works out what it is running on when it starts. A Fire TV, an Android TV or Google TV
+box, or anything without a touchscreen gets the TV layout, driven by the remote. A phone or tablet
+gets touch:
+
+- **On a phone** every screen is one column: the genres, a video club section's categories, the
+  guide's channels and days are chips to swipe through; the channel playing sits above the list
+  as a mini-player to tap for full screen. A tablet held sideways keeps the TV's side-by-side
+  layout, driven by touch.
+- **Tap** where the remote presses OK, and **long-press** where it holds OK (a favourite, a
+  programme from the start). Back is the phone's Back.
+- **Live TV full screen** turns sideways and hides the system bars. Tap for the banner, with
+  buttons for the next, previous and last channel, the guide and the channel list; swipe up or
+  down for the next or previous channel.
+- **A film or episode**: tap for the bar; tap or drag along it to seek, or use ⟲ 10 s and 30 s ⟳.
 
 ## Using it
 

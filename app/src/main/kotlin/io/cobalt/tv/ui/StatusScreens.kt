@@ -12,6 +12,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
+import io.cobalt.tv.ui.theme.LocalLayout
 import io.cobalt.profiles.Profile
 import io.cobalt.stalker.PortalError
 import io.cobalt.stalker.PortalUrl
@@ -41,7 +42,8 @@ fun ConnectingScreen(vm: AppViewModel, profile: Profile) {
         )
         CobaltButton("Cancel", onClick = vm::showProfiles, style = ButtonStyle.Ghost, modifier = Modifier.focusRequester(cancel))
     }
-    LaunchedEffect(Unit) { runCatching { cancel.requestFocus() } }
+    val touch = LocalLayout.current.touch
+    LaunchedEffect(Unit) { if (!touch) runCatching { cancel.requestFocus() } }
 }
 
 /**
@@ -70,5 +72,6 @@ fun LoginFailedScreen(vm: AppViewModel, profile: Profile, error: PortalError) {
             CobaltButton("Details", onClick = vm::openDiagnostics, style = ButtonStyle.Ghost)
         }
     }
-    LaunchedEffect(Unit) { runCatching { retry.requestFocus() } }
+    val touch = LocalLayout.current.touch
+    LaunchedEffect(Unit) { if (!touch) runCatching { retry.requestFocus() } }
 }

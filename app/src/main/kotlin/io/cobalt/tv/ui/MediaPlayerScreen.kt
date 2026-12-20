@@ -56,6 +56,15 @@ import io.cobalt.tv.ui.components.Pill
 import io.cobalt.tv.ui.components.ProgressLine
 import io.cobalt.tv.ui.components.VideoSurface
 import io.cobalt.tv.ui.theme.Cobalt
+import io.cobalt.tv.ui.theme.LocalLayout
+import io.cobalt.tv.ui.theme.screenPadding
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
 
 /**
@@ -121,7 +130,11 @@ fun MediaPlayerScreen(vm: AppViewModel, here: Screen.MediaPlayer) {
                 }
             }
             .focusRequester(root)
-            .focusable(),
+            .focusable()
+            // A finger: tap shows or hides the bar.
+            .pointerInput(failed, ended) {
+                if (!failed && !ended) detectTapGestures(onTap = { if (bar) bar = false else showBar() })
+            },
     ) {
         VideoSurface(vm.player.player, Modifier.fillMaxSize())
 
@@ -140,7 +153,7 @@ fun MediaPlayerScreen(vm: AppViewModel, here: Screen.MediaPlayer) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(title, style = Cobalt.H2)
-                        Text(body, style = Cobalt.Lede, textAlign = TextAlign.Center, modifier = Modifier.width(460.dp).padding(top = 6.dp, bottom = 16.dp))
+                        Text(body, style = Cobalt.Lede, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 460.dp).padding(top = 6.dp, bottom = 16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Pill(if (ended) "Play again" else "Try again", onClick = vm::retry, modifier = Modifier.focusRequester(retry))
                             Pill("Back", onClick = { vm.closeMediaPlayer(here) })
@@ -157,7 +170,21 @@ fun MediaPlayerScreen(vm: AppViewModel, here: Screen.MediaPlayer) {
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            if (item != null) Bar(item, position, length, paused)
+            if (item != null) {
+                Bar(
+                    item, position, length, paused,
+                    touch = if (LocalLayout.current.touch) {
+                        TouchBar(
+                            onPause = { vm.player.togglePause(); showBar() },
+                            onSkip = { by -> vm.player.seekBy(by); showBar() },
+                            onSeek = { to -> vm.player.seekTo(to); position = to; showBar() },
+                            onBack = { vm.closeMediaPlayer(here) },
+                        )
+                    } else {
+                        null
+                    },
+                )
+            }
         }
     }
 }
@@ -171,12 +198,13 @@ private fun Centre(text: String) {
 
 /** The title, where playback is, and the keys: the player bar, from the bottom. */
 @Composable
-private fun Bar(item: Playable, position: Long, length: Long, paused: Boolean) {
+private fun Bar(item: Playable, position: Long, length: Long, paused: Boolean, touch: TouchBar?) {
     Column(
         Modifier
             .fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000), Color(0xF2000000))))
-            .padding(start = 48.dp, end = 48.dp, top = 48.dp, bottom = 32.dp),
+            .padding(Cobalt.screenPadding)
+            .padding(top = 24.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (paused) "❚❚" else "▶", fontSize = 26.sp, color = Cobalt.AccentBright, modifier = Modifier.padding(end = 16.dp))
@@ -190,16 +218,59 @@ private fun Bar(item: Playable, position: Long, length: Long, paused: Boolean) {
             )
         }
         if (!item.isLive && length > 0) {
-            ProgressLine((position.toFloat() / length).coerceIn(0f, 1f), Modifier.fillMaxWidth().padding(top = 12.dp), height = 5.dp)
+            val fraction = (position.toFloat() / length).coerceIn(0f, 1f)
+            if (touch != null) {
+                // Tall enough to hit with a thumb; tap or drag to go there.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .height(28.dp)
+                        .pointerInput(length) {
+                            detectTapGestures { touch.onSeek(seekTarget(it.x, size.width.toFloat(), length)) }
+                        }
+                        .pointerInput(length) {
+                            detectHorizontalDragGestures { change, _ -> touch.onSeek(seekTarget(change.position.x, size.width.toFloat(), length)) }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ProgressLine(fraction, Modifier.fillMaxWidth(), height = 6.dp)
+                }
+            } else {
+                ProgressLine(fraction, Modifier.fillMaxWidth().padding(top = 12.dp), height = 5.dp)
+            }
             Row(Modifier.padding(top = 6.dp)) {
                 Text(formatPosition(position), style = Cobalt.Small, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
                 Text("-" + formatPosition((length - position).coerceAtLeast(0)), style = Cobalt.Small, fontFamily = FontFamily.Monospace)
             }
         }
-        Text(
-            if (item.isLive) "OK / ▶❚❚ Pause     Back  List" else "OK / ▶❚❚ Pause     ◀ ◀◀ Back 10 s     ▶ ▶▶ On 30 s     Back  List",
-            style = Cobalt.Small.copy(color = Cobalt.Faint),
-            modifier = Modifier.padding(top = 8.dp),
-        )
+        if (touch != null) {
+            Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!item.isLive) Pill("⟲ 10 s", onClick = { touch.onSkip(-10_000) })
+                Pill(if (paused) "▶ Play" else "❚❚ Pause", onClick = touch.onPause)
+                if (!item.isLive) Pill("30 s ⟳", onClick = { touch.onSkip(30_000) })
+                Pill("Back", onClick = touch.onBack)
+            }
+        } else {
+            Text(
+                if (item.isLive) "OK / ▶❚❚ Pause     Back  List" else "OK / ▶❚❚ Pause     ◀ ◀◀ Back 10 s     ▶ ▶▶ On 30 s     Back  List",
+                style = Cobalt.Small.copy(color = Cobalt.Faint),
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
     }
+}
+
+/** What the bar's buttons do on a touch screen. */
+private class TouchBar(
+    val onPause: () -> Unit,
+    val onSkip: (Long) -> Unit,
+    val onSeek: (Long) -> Unit,
+    val onBack: () -> Unit,
+)
+
+/** Where a touch at [x] across a bar [width] wide lands in [length] of film. */
+internal fun seekTarget(x: Float, width: Float, length: Long): Long {
+    if (width <= 0f || length <= 0) return 0
+    return ((x / width).coerceIn(0f, 1f) * length).toLong()
 }

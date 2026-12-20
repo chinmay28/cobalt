@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -66,7 +68,10 @@ import io.cobalt.tv.ui.components.CobaltTab
 import io.cobalt.tv.ui.components.DevMark
 import io.cobalt.tv.ui.components.VideoSurface
 import io.cobalt.tv.ui.components.rememberNow
+import io.cobalt.tv.ui.components.RemoteHint
 import io.cobalt.tv.ui.theme.Cobalt
+import io.cobalt.tv.ui.theme.LocalLayout
+import io.cobalt.tv.ui.theme.screenPadding
 
 private val time = TimeText()
 
@@ -96,6 +101,7 @@ fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
     // The channel to land on: the one playing, else the top of the list.
     val landOn = playing?.id?.takeIf { id -> channels.any { it.id == id } } ?: channels.firstOrNull()?.id
     var landed by remember { mutableStateOf(false) }
+    val layout = LocalLayout.current
 
     BackHandler { vm.showProfiles() }
 
@@ -103,14 +109,21 @@ fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
         if (landed || landOn == null) return@LaunchedEffect
         val index = channels.indexOfFirst { it.id == landOn }
         if (index >= 0) listState.scrollToItem((index - 3).coerceAtLeast(0))
+        // A finger needs no focus ring to start from.
+        if (layout.touch) return@LaunchedEffect run { landed = true }
         withFrameNanos { }
         if (runCatching { target.requestFocus() }.isSuccess) landed = true
     }
     LaunchedEffect(genres.isNotEmpty(), channels.isEmpty()) {
-        if (channels.isEmpty() && genres.isNotEmpty()) runCatching { genreFocus.requestFocus() }
+        if (!layout.touch && channels.isEmpty() && genres.isNotEmpty()) runCatching { genreFocus.requestFocus() }
     }
 
-    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.ScreenPadding)) {
+    if (layout.compact) {
+        CompactBrowse(vm, session, genres, channels, favourites, playback, now, listState)
+        return
+    }
+
+    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.screenPadding)) {
         TopBar(vm, session, genres.firstOrNull { it.id == vm.selectedGenreId }?.title ?: "All", now)
         Spacer(Modifier.height(16.dp))
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -125,7 +138,8 @@ fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
                     CobaltTab(
                         genre.title,
                         selected = selected,
-                        onClick = { landed = false },
+                        // Focus chooses on a TV; a tap, on a touch screen.
+                        onClick = { vm.selectGenre(genre.id); landed = false },
                         modifier = Modifier
                             .fillMaxWidth()
                             .then(if (selected) Modifier.focusRequester(genreFocus) else Modifier)
@@ -164,11 +178,115 @@ fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
             // Preview and guide.
             Preview(vm, session, playback, focused ?: playing, now, Modifier.width(300.dp).fillMaxHeight())
         }
-        Text(
-            "OK  Watch     Hold OK  Favourite     0–9  Jump to a number     ◀  Genres     Back  Portals",
-            style = Cobalt.Small.copy(color = Cobalt.Faint),
-            modifier = Modifier.padding(top = 10.dp),
-        )
+        RemoteHint("OK  Watch     Hold OK  Favourite     0–9  Jump to a number     ◀  Genres     Back  Portals")
+    }
+}
+
+/**
+ * The channel list on a phone: one column. The actions along the top, the
+ * channel playing as a strip to tap for full screen, the genres as chips to
+ * swipe through, and the channels. Tap watches, a long press makes a favourite.
+ */
+@Composable
+private fun CompactBrowse(
+    vm: AppViewModel,
+    session: ActiveSession,
+    genres: List<Genre>,
+    channels: List<Channel>,
+    favourites: List<String>,
+    playback: PlaybackState,
+    now: Long,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+) {
+    val playing = playback.channelOrNull()
+    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.screenPadding)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Brand(size = 24.dp, fontSize = 17)
+            Text(
+                session.profile.name,
+                fontSize = 13.sp,
+                color = Cobalt.Muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (session.cleartext) Tag("Unencrypted", warn = true)
+            Text(time.clock(now), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1)
+            DevMark(size = 26.dp)
+        }
+        LazyRow(
+            Modifier.padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = 4.dp),
+        ) {
+            item { CobaltButton("Guide", onClick = { vm.openGuide() }, compact = true) }
+            item { CobaltButton("Search", onClick = vm::openSearch, compact = true) }
+            item { CobaltButton("Video club", onClick = { vm.openLibrary(io.cobalt.stalker.MediaSection.VOD) }, compact = true) }
+            item { CobaltButton("Settings", onClick = vm::openSettings, style = ButtonStyle.Ghost, compact = true) }
+        }
+        if (playing != null) {
+            NowPlaying(vm, session, playback, playing, now, Modifier.padding(top = 8.dp))
+        }
+        LazyRow(
+            Modifier.padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(vertical = 4.dp),
+        ) {
+            items(genres, key = { it.id }) { genre ->
+                CobaltTab(genre.title, selected = genre.id == vm.selectedGenreId, onClick = { vm.selectGenre(genre.id) })
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().padding(top = 6.dp)) {
+            when {
+                channels.isEmpty() && vm.selectedGenreId == FavouritesBook.GENRE_ID -> NoFavourites()
+                channels.isEmpty() -> EmptyChannels(vm.catalogStatus)
+                else -> LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+                    items(channels, key = { it.id }) { channel ->
+                        ChannelRow(
+                            channel = channel,
+                            session = session,
+                            playing = channel.id == playing?.id,
+                            favourite = channel.id in favourites,
+                            now = now,
+                            modifier = Modifier,
+                            onClick = { vm.watch(channel) },
+                            onLongClick = { vm.toggleFavourite(channel) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The channel playing, small, with what is on: tap for full screen. */
+@Composable
+private fun NowPlaying(vm: AppViewModel, session: ActiveSession, playback: PlaybackState, channel: Channel, now: Long, modifier: Modifier) {
+    val guide = rememberGuide(session, channel.id)
+    val current = guide?.firstOrNull { it.startMillis <= now && now < it.endMillis }
+    CobaltSurface(onClick = { vm.watch(channel) }, modifier = modifier.fillMaxWidth(), container = Cobalt.Raised, border = Cobalt.Accent, focusedScale = 1.02f) {
+        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                Modifier.width(144.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(Color.Black),
+                contentAlignment = Alignment.Center,
+            ) {
+                VideoSurface(vm.player.player, Modifier.fillMaxSize())
+                when (playback) {
+                    is PlaybackState.Opening -> Text("Tuning…", fontSize = 12.sp)
+                    is PlaybackState.Retrying -> Text("Reconnecting…", fontSize = 12.sp)
+                    is PlaybackState.Failed -> Text(Messages.playback(playback.reason).title, fontSize = 12.sp, color = Cobalt.Warn, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    else -> Unit
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text("${channel.number}  ${channel.name}", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (current != null) {
+                    Text(current.title, fontSize = 14.sp, color = Cobalt.AccentBright, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    ProgressLine(current.progress(now), Modifier.fillMaxWidth().padding(top = 6.dp), height = 3.dp)
+                }
+                Text("Tap for full screen", style = Cobalt.Small, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
     }
 }
 
@@ -218,7 +336,7 @@ private fun NoFavourites() {
             "Hold OK on a channel to add it. Favourites are kept on the portal, so every box on the account has them.",
             style = Cobalt.Lede,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.width(460.dp).padding(top = 6.dp),
+            modifier = Modifier.widthIn(max = 460.dp).padding(top = 6.dp),
         )
     }
 }

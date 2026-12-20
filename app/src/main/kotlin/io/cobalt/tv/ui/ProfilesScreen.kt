@@ -42,6 +42,9 @@ import io.cobalt.tv.ui.components.CobaltButton
 import io.cobalt.tv.ui.components.CobaltSurface
 import io.cobalt.tv.ui.components.DevMark
 import io.cobalt.tv.ui.theme.Cobalt
+import io.cobalt.tv.ui.theme.LocalLayout
+import androidx.compose.foundation.lazy.LazyColumn
+import io.cobalt.tv.ui.theme.screenPadding
 
 /** The portals set up on this TV, as cards; and one to add another. */
 @Composable
@@ -49,31 +52,34 @@ fun ProfilesScreen(vm: AppViewModel, profiles: List<Profile>) {
     val first = remember { FocusRequester() }
     var confirmDelete by remember { mutableStateOf<String?>(null) }
 
-    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.ScreenPadding)) {
+    val layout = LocalLayout.current
+    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.screenPadding)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Brand()
             Spacer(Modifier.weight(1f))
-            Text(BuildConfig.VERSION_NAME, style = Cobalt.Small.copy(fontFamily = FontFamily.Monospace, color = Cobalt.Faint))
-            Spacer(Modifier.width(12.dp))
+            if (!layout.compact) {
+                Text(BuildConfig.VERSION_NAME, style = Cobalt.Small.copy(fontFamily = FontFamily.Monospace, color = Cobalt.Faint))
+                Spacer(Modifier.width(12.dp))
+            }
             DevMark()
             Spacer(Modifier.width(16.dp))
             CobaltButton("Settings", onClick = vm::openSettings, style = ButtonStyle.Ghost)
         }
-        Spacer(Modifier.height(36.dp))
+        if (layout.compact) {
+            Text(BuildConfig.VERSION_NAME, style = Cobalt.Small.copy(fontFamily = FontFamily.Monospace, color = Cobalt.Faint), modifier = Modifier.align(Alignment.End))
+        }
+        Spacer(Modifier.height(if (layout.compact) 12.dp else 36.dp))
         Text(if (profiles.isEmpty()) "Set up your first portal" else "Choose a portal", style = Cobalt.H1)
         Text(
             if (profiles.isEmpty()) {
                 "You need the portal address your provider gave you and the MAC address they registered for this box."
             } else {
-                "OK opens a portal. Each one remembers the channel you watched last."
+                (if (layout.touch) "Tap a portal to open it." else "OK opens a portal.") + " Each one remembers the channel you watched last."
             },
             style = Cobalt.Lede,
             modifier = Modifier.padding(top = 6.dp, bottom = 26.dp),
         )
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(22.dp),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
-        ) {
+        val cards: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
             items(profiles, key = { it.id }) { profile ->
                 ProfileCard(
                     profile = profile,
@@ -93,11 +99,29 @@ fun ProfilesScreen(vm: AppViewModel, profiles: List<Profile>) {
                 )
             }
         }
+        // Cards in a row for a remote to cross; down the screen for a thumb.
+        if (layout.compact) {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(vertical = 8.dp),
+                content = cards,
+            )
+        } else {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(22.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                content = cards,
+            )
+        }
     }
-    LaunchedEffect(profiles.isEmpty()) { runCatching { first.requestFocus() } }
+    LaunchedEffect(profiles.isEmpty()) { if (!layout.touch) runCatching { first.requestFocus() } }
 }
 
 private val CardWidth = 250.dp
+
+/** A card's width: fixed in a row, the screen's in a column. */
+@Composable
+private fun Modifier.cardWidth(): Modifier = if (LocalLayout.current.compact) fillMaxWidth() else width(CardWidth)
 
 @Composable
 private fun ProfileCard(
@@ -111,7 +135,7 @@ private fun ProfileCard(
     onCancel: () -> Unit,
 ) {
     val base = PortalUrl.normalize(profile.portalUrl)
-    Column(Modifier.width(CardWidth), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.cardWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         CobaltSurface(
             onClick = onOpen,
             modifier = modifier.fillMaxWidth().height(150.dp),
@@ -155,7 +179,7 @@ private fun ProfileCard(
 private fun AddCard(modifier: Modifier, onClick: () -> Unit) {
     CobaltSurface(
         onClick = onClick,
-        modifier = modifier.width(CardWidth).height(150.dp),
+        modifier = modifier.cardWidth().height(150.dp),
         shape = RoundedCornerShape(12.dp),
         container = Cobalt.Raised.copy(alpha = 0.5f),
         focusedScale = 1.07f,

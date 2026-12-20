@@ -37,4 +37,7 @@ sealed interface Screen {
     /** Channels, films and series, by name. */
     data object Search : Screen
     data class Diagnostics(val returnTo: Screen) : Screen
+
+    /** Video over the whole screen: a phone turns sideways and hides its bars for it. */
+    val isFullScreen: Boolean get() = this == Player || this is MediaPlayer
 }

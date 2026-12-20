@@ -27,6 +27,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import io.cobalt.tv.BuildConfig
 import io.cobalt.tv.ui.components.AboutBadge
+import io.cobalt.tv.ui.components.AdaptiveColumns
+import io.cobalt.tv.ui.theme.LocalLayout
 import io.cobalt.tv.ui.components.Maker
 import io.cobalt.tv.Screen
 import io.cobalt.tv.ui.components.Brand
@@ -34,6 +36,7 @@ import io.cobalt.tv.ui.components.ButtonStyle
 import io.cobalt.tv.ui.components.CobaltButton
 import io.cobalt.tv.ui.components.CobaltTab
 import io.cobalt.tv.ui.theme.Cobalt
+import io.cobalt.tv.ui.theme.screenPadding
 
 /** The TV's own settings, and what this box is telling the portal. */
 @Composable
@@ -43,15 +46,15 @@ fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
     BackHandler { vm.closeSettings(here) }
 
     // Two columns, each scrolling on its own as focus moves down it.
-    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.ScreenPadding)) {
+    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.screenPadding)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Brand()
             Spacer(Modifier.weight(1f))
             CobaltButton("Back", onClick = { vm.closeSettings(here) }, style = ButtonStyle.Primary, modifier = Modifier.focusRequester(back))
         }
         Text("Settings", style = Cobalt.H1, modifier = Modifier.padding(top = 14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(56.dp)) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        AdaptiveColumns(
+            first = {
                 Section("Video decoding")
                 Text(
                     "The TV's hardware decoders play almost everything. If a channel stutters or shows green " +
@@ -73,8 +76,8 @@ fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
                 Section("Diagnostics")
                 Text("Every request to the portal and its answer, to see why something fails.", style = Cobalt.Lede)
                 CobaltButton("Show diagnostics", onClick = vm::openDiagnostics, modifier = Modifier.padding(top = 10.dp))
-            }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            },
+            second = {
                 if (session != null) {
                     Section("This box")
                     Facts(
@@ -106,14 +109,15 @@ fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
                     )
                 }
                 Text(
-                    "Use only with an IPTV provider you subscribe to. Nothing leaves this TV except to the portals you set up.",
+                    "Use only with an IPTV provider you subscribe to. Nothing leaves this device except to the portals you set up.",
                     style = Cobalt.Small,
                     modifier = Modifier.padding(top = 10.dp),
                 )
-            }
-        }
+            },
+        )
     }
-    LaunchedEffect(Unit) { runCatching { back.requestFocus() } }
+    val touch = LocalLayout.current.touch
+    LaunchedEffect(Unit) { if (!touch) runCatching { back.requestFocus() } }
     LaunchedEffect(session) { if (session != null && vm.account == null) vm.loadAccount() }
 }
 

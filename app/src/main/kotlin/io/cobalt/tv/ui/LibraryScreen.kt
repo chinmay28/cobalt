@@ -60,7 +60,11 @@ import io.cobalt.tv.ui.components.CobaltButton
 import io.cobalt.tv.ui.components.CobaltSurface
 import io.cobalt.tv.ui.components.CobaltTab
 import io.cobalt.tv.ui.components.rememberNow
+import io.cobalt.tv.ui.components.RemoteHint
 import io.cobalt.tv.ui.theme.Cobalt
+import io.cobalt.tv.ui.theme.LocalLayout
+import androidx.compose.runtime.snapshotFlow
+import io.cobalt.tv.ui.theme.screenPadding
 
 private val time = TimeText()
 
@@ -80,6 +84,7 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
     val categoryFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
     val now = rememberNow()
+    val layout = LocalLayout.current
 
     BackHandler { if (!browser.back()) vm.closeLibrary() }
 
@@ -91,16 +96,27 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
         listState.scrollToItem(0)
         withFrameNanos { }
         if (state.stack.size > 1 || !state.section.hasCategories) {
-            if (runCatching { firstItem.requestFocus() }.isSuccess) focusedList = listKey
+            if (layout.touch || runCatching { firstItem.requestFocus() }.isSuccess) focusedList = listKey
         } else {
             focusedList = listKey
         }
     }
     LaunchedEffect(state.section, state.categories.isNotEmpty()) {
-        if (state.categories.isNotEmpty()) runCatching { categoryFocus.requestFocus() }
+        if (!layout.touch && state.categories.isNotEmpty()) runCatching { categoryFocus.requestFocus() }
+    }
+    // Near the end of the list, the next page: as it scrolls into view, for a
+    // finger, which moves no focus.
+    LaunchedEffect(listState, listKey) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .collect { last -> if (last >= 0 && last >= (browser.ui.value?.top?.items?.size ?: 0) - 6) browser.loadMore() }
     }
 
-    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.ScreenPadding)) {
+    if (layout.compact) {
+        CompactLibrary(vm, browser, state, listState, firstItem, now)
+        return
+    }
+
+    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.screenPadding)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Brand()
             // The sections scroll sideways when they do not all fit.
@@ -144,11 +160,61 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
             }
             Details(focused ?: state.top.items.firstOrNull(), Modifier.width(300.dp).fillMaxHeight())
         }
+        RemoteHint("OK  Play or open     ◀  Categories     Back  Up a level")
+    }
+}
+
+/**
+ * A section on a phone: one column. The sections, then the categories, as
+ * chips to swipe through; then the list. Tap plays a film or opens a series;
+ * Back goes up a level, then to live TV.
+ */
+@Composable
+private fun CompactLibrary(
+    vm: AppViewModel,
+    browser: io.cobalt.tv.LibraryBrowser,
+    state: LibraryUi,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    firstItem: FocusRequester,
+    now: Long,
+) {
+    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.screenPadding)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Brand(size = 24.dp, fontSize = 17)
+            Spacer(Modifier.weight(1f))
+            Text(time.clock(now), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1)
+        }
+        LazyRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+            item { CobaltTab("Live TV", selected = false, onClick = vm::closeLibrary) }
+            items(MediaSection.entries) { section ->
+                CobaltTab(section.title, selected = section == state.section, onClick = { vm.openLibrary(section) })
+            }
+        }
+        if (state.section.hasCategories && state.stack.size == 1 && state.categories.isNotEmpty()) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+                items(state.categories, key = { it.id }) { category ->
+                    CobaltTab(category.title, selected = category.id == state.categoryId, onClick = { browser.selectCategory(category.id) })
+                }
+            }
+        }
         Text(
-            "OK  Play or open     ◀  Categories     Back  Up a level",
-            style = Cobalt.Small.copy(color = Cobalt.Faint),
-            modifier = Modifier.padding(top = 10.dp),
+            state.path.joinToString("  ›  "),
+            fontSize = 15.sp,
+            color = Cobalt.Muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
         )
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            MediaList(
+                state = state,
+                listState = listState,
+                firstItem = firstItem,
+                onFocus = { _, _ -> },
+                onClick = vm::activateMedia,
+                onRetry = browser::retry,
+            )
+        }
     }
 }
 

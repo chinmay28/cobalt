@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
+import io.cobalt.tv.ui.theme.LocalLayout
 import io.cobalt.stalker.DiagnosticsLog
 import io.cobalt.tv.AppViewModel
 import io.cobalt.tv.BuildConfig
@@ -38,6 +39,7 @@ import io.cobalt.tv.ui.components.ButtonStyle
 import io.cobalt.tv.ui.components.CobaltButton
 import io.cobalt.tv.ui.components.CobaltSurface
 import io.cobalt.tv.ui.theme.Cobalt
+import io.cobalt.tv.ui.theme.screenPadding
 import java.util.TimeZone
 
 /**
@@ -58,7 +60,7 @@ fun DiagnosticsScreen(vm: AppViewModel, here: Screen.Diagnostics) {
     val text = remember { DiagnosticsText() }
     BackHandler { vm.closeDiagnostics(here) }
 
-    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.ScreenPadding)) {
+    Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.screenPadding)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Brand()
             Spacer(Modifier.weight(1f))
@@ -82,7 +84,8 @@ fun DiagnosticsScreen(vm: AppViewModel, here: Screen.Diagnostics) {
             }
         }
     }
-    LaunchedEffect(Unit) { runCatching { back.requestFocus() } }
+    val touch = LocalLayout.current.touch
+    LaunchedEffect(Unit) { if (!touch) runCatching { back.requestFocus() } }
 }
 
 @Composable
