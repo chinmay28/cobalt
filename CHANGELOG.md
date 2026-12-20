@@ -14,6 +14,15 @@ the version that commit builds; any other push is an ordinary commit. So a
 release commit adds its own section, with the number that commit will have on
 `main` (merge it as it is, without squashing, or the count changes).
 
+## v2026.12.19
+
+### Fixes on a phone
+
+- Tapping a text box (the portal's name and address, search) now opens the
+  keyboard. The box ignored a finger, because on a TV it waits for OK.
+- The version on the portal list sits under the Cobalt name instead of
+  hanging below the Settings button.
+
 ## v2026.12.17
 
 ### Cobalt on a phone
