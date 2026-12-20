@@ -199,6 +199,41 @@ class MediaLibraryTest {
     }
 
     @Test
+    fun `a film kept as files plays its first file`() = runTest {
+        val fake = portal {
+            when {
+                it.action == "get_ordered_list" && it.query["movie_id"] == "958835" -> HttpResponse(
+                    200,
+                    """{"js":{"total_items":2,"data":[{"id":"7001","name":"HD","cmd":"/media/file_7001.mpg"},{"id":"7002","name":"SD","cmd":"/media/file_7002.mpg"}]}}""",
+                )
+                it.action == "create_link" && it.query["cmd"] == "/media/file_7001.mpg" -> FakePortal.ok("create_link.json")
+                it.action == "create_link" -> HttpResponse(200, """{"js":{"cmd":"","error":"nothing_to_play"}}""")
+                else -> null
+            }
+        }
+        val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
+        val film = MediaItem(MediaSection.VOD, "958835", "Film", cmd = "/media/958835.mpg", kind = MediaKind.PLAYABLE, parent = MediaQuery(MediaSection.VOD))
+        assertTrue(s.mediaStream(film).getOrThrow().url.startsWith("http://stream.example.invalid/"))
+        assertEquals(listOf("/media/958835.mpg", "/media/file_7001.mpg"), fake.seen.filter { it.action == "create_link" }.map { it.query["cmd"] })
+    }
+
+    @Test
+    fun `a list that is not the film's files is not played`() = runTest {
+        val fake = portal {
+            when (it.action) {
+                // A portal that ignores movie_id: some other titles.
+                "get_ordered_list" -> FakePortal.ok("vod_page.json")
+                "create_link" -> HttpResponse(200, """{"js":{"cmd":"","error":"nothing_to_play"}}""")
+                else -> null
+            }
+        }
+        val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
+        val film = MediaItem(MediaSection.VOD, "958835", "Film", cmd = "/media/958835.mpg", kind = MediaKind.PLAYABLE, parent = MediaQuery(MediaSection.VOD))
+        assertEquals(PortalError.NoStream("nothing_to_play"), s.mediaStream(film).portalError())
+        assertEquals(1, fake.seen.count { it.action == "create_link" })
+    }
+
+    @Test
     fun `nothing to play either way says so`() = runTest {
         val fake = portal {
             if (it.action == "create_link") HttpResponse(200, """{"js":{"cmd":"","error":"nothing_to_play"}}""") else null
