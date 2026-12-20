@@ -55,18 +55,24 @@ fun ProfilesScreen(vm: AppViewModel, profiles: List<Profile>) {
     val layout = LocalLayout.current
     Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.screenPadding)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Brand()
-            Spacer(Modifier.weight(1f))
+            if (layout.compact) {
+                // On a phone the version goes under the name, lined up with it
+                // (past the 28 dp logo and its 10 dp gap), so the row fits.
+                Column(Modifier.weight(1f)) {
+                    Brand()
+                    Text(BuildConfig.VERSION_NAME, style = Cobalt.Small.copy(fontFamily = FontFamily.Monospace, color = Cobalt.Faint), modifier = Modifier.padding(start = 38.dp))
+                }
+            } else {
+                Brand()
+                Spacer(Modifier.weight(1f))
+            }
             if (!layout.compact) {
                 Text(BuildConfig.VERSION_NAME, style = Cobalt.Small.copy(fontFamily = FontFamily.Monospace, color = Cobalt.Faint))
                 Spacer(Modifier.width(12.dp))
             }
             DevMark()
             Spacer(Modifier.width(16.dp))
-            CobaltButton("Settings", onClick = vm::openSettings, style = ButtonStyle.Ghost)
-        }
-        if (layout.compact) {
-            Text(BuildConfig.VERSION_NAME, style = Cobalt.Small.copy(fontFamily = FontFamily.Monospace, color = Cobalt.Faint), modifier = Modifier.align(Alignment.End))
+            CobaltButton("Settings", onClick = vm::openSettings, style = ButtonStyle.Ghost, compact = layout.compact)
         }
         Spacer(Modifier.height(if (layout.compact) 12.dp else 36.dp))
         Text(if (profiles.isEmpty()) "Set up your first portal" else "Choose a portal", style = Cobalt.H1)
