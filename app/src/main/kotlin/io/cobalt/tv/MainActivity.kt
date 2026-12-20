@@ -11,7 +11,12 @@ import io.cobalt.tv.cast.CastManager
 import io.cobalt.tv.ui.components.CastButton
 import io.cobalt.tv.ui.components.LocalCast
 import android.content.pm.ActivityInfo
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.flow.first
 import android.view.WindowManager
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.snapshotFlow
@@ -48,6 +53,8 @@ import io.cobalt.tv.ui.LoginFailedScreen
 import io.cobalt.tv.ui.PlayerScreen
 import io.cobalt.tv.ui.ProfilesScreen
 import io.cobalt.tv.ui.SettingsScreen
+import io.cobalt.tv.ui.SaveDialogs
+import io.cobalt.tv.ui.TransfersScreen
 import io.cobalt.tv.ui.components.DevFlash
 import io.cobalt.tv.ui.components.DevFlashState
 import io.cobalt.tv.ui.components.LocalDevFlash
@@ -109,6 +116,17 @@ class MainActivity : ComponentActivity() {
         if (formFactor == FormFactor.TOUCH) {
             lifecycleScope.launch {
                 snapshotFlow { vm.screen.isFullScreen }.collect(::fullScreen)
+            }
+        }
+
+        // The first time something is saved, ask to show how it is going: a
+        // newer Android shows no notification unasked. Saving goes on either way.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+            lifecycleScope.launch {
+                vm.transfers.first { jobs -> jobs.any { it.active } }
+                val granted = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                if (!granted) runCatching { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
             }
         }
 
@@ -203,7 +221,9 @@ private fun AppRoot(vm: AppViewModel) {
             is Screen.MediaPlayer -> MediaPlayerScreen(vm, screen)
             Screen.Guide -> vm.guide?.let { GuideScreen(vm, it) }
             Screen.Search -> vm.search?.let { SearchScreen(vm, it) }
+            is Screen.Transfers -> TransfersScreen(vm, screen)
         }
+        SaveDialogs(vm)
         NumberEntry(vm.numberTyped)
         Toast(vm.toast)
         DevFlash(devFlash)

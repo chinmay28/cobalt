@@ -99,6 +99,9 @@ dependencies {
     implementation(project(":profiles"))
     implementation(project(":catalog"))
     implementation(project(":player"))
+    // Saving to SAND: the share as a client sees it, and the transfers to it.
+    implementation(project(":webdav"))
+    implementation(project(":transfers"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
@@ -126,5 +129,8 @@ dependencies {
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.coroutines.test)
+    // A share that keeps SAND Harbor's contract, for the walkthrough to save to.
+    testImplementation(project(":webdav-fake"))
     debugImplementation(libs.compose.ui.test.manifest)
 }

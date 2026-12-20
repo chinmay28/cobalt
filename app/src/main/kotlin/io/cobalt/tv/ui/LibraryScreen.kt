@@ -90,6 +90,19 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
 
     BackHandler { if (!browser.back()) vm.closeLibrary() }
 
+    // A question over the screen (a download's preview) takes the remote's
+    // focus; answered, it goes back to the title it was asked about.
+    val asked = remember { FocusRequester() }
+    val asking = vm.dialog != null
+    var wasAsking by remember { mutableStateOf(false) }
+    LaunchedEffect(asking) {
+        if (!asking && wasAsking && !layout.touch) {
+            withFrameNanos { }
+            runCatching { asked.requestFocus() }
+        }
+        wasAsking = asking
+    }
+
     // A new list (a section, a category, a level): start at its top, focused.
     val listKey = state.stack.size to state.top.query
     var focusedList by remember { mutableStateOf<Any?>(null) }
@@ -135,14 +148,21 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
             CobaltButton("Settings", onClick = vm::openSettings, style = ButtonStyle.Ghost)
             Text(time.clock(now), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
         }
-        Text(
-            state.path.joinToString("  ›  "),
-            fontSize = 17.sp,
-            color = Cobalt.Muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 14.dp, bottom = 10.dp),
-        )
+        Row(
+            Modifier.padding(top = 10.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                state.path.joinToString("  ›  "),
+                fontSize = 17.sp,
+                color = Cobalt.Muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            SaveButtons(vm, state)
+        }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             if (state.section.hasCategories && state.stack.size == 1) {
                 Categories(state, categoryFocus, onChoose = browser::selectCategory, Modifier.width(200.dp).fillMaxHeight())
@@ -156,13 +176,19 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
                         focused = item
                         if (index >= state.top.items.size - 6) browser.loadMore()
                     },
+                    returnTo = focused?.id,
+                    returnFocus = asked,
                     onClick = vm::activateMedia,
+                    onLongClick = vm::planDownload,
                     onRetry = browser::retry,
                 )
             }
             Details(focused ?: state.top.items.firstOrNull(), Modifier.width(300.dp).fillMaxHeight())
         }
-        RemoteHint("OK  Play or open     ◀  Categories     Back  Up a level")
+        RemoteHint(
+            if (state.section.live) "OK  Play     ◀  Categories     Back  Up a level"
+            else "OK  Play or open     Hold OK  Save to SAND     ◀  Categories     Back  Up a level",
+        )
     }
 }
 
@@ -205,8 +231,11 @@ private fun CompactLibrary(
             color = Cobalt.Muted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
+            modifier = Modifier.padding(top = 6.dp),
         )
+        Row(Modifier.padding(top = 4.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SaveButtons(vm, state)
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             MediaList(
                 state = state,
@@ -214,10 +243,20 @@ private fun CompactLibrary(
                 firstItem = firstItem,
                 onFocus = { _, _ -> },
                 onClick = vm::activateMedia,
+                onLongClick = vm::planDownload,
                 onRetry = browser::retry,
             )
         }
     }
+}
+
+/** Saving the whole list on show, and the way to what is being saved. */
+@Composable
+private fun SaveButtons(vm: AppViewModel, state: LibraryUi) {
+    if (!state.section.live && state.top.items.isNotEmpty()) {
+        CobaltButton("↓ Download all", onClick = vm::planDownloadAll, compact = true)
+    }
+    CobaltButton("Downloads", onClick = vm::openTransfers, style = ButtonStyle.Ghost, compact = true)
 }
 
 @Composable
@@ -249,7 +288,11 @@ private fun MediaList(
     firstItem: FocusRequester,
     onFocus: (Int, MediaItem) -> Unit,
     onClick: (MediaItem) -> Unit,
+    onLongClick: (MediaItem) -> Unit,
     onRetry: () -> Unit,
+    /** The title focus goes back to through [returnFocus], after a question over the list. */
+    returnTo: String? = null,
+    returnFocus: FocusRequester? = null,
 ) {
     val level = state.top
     if (level.items.isEmpty()) {
@@ -265,8 +308,11 @@ private fun MediaList(
             MediaRow(
                 item,
                 modifier = (if (index == 0) Modifier.focusRequester(firstItem) else Modifier)
+                    .then(if (returnFocus != null && item.id == returnTo) Modifier.focusRequester(returnFocus) else Modifier)
                     .onFocusChanged { if (it.isFocused) onFocus(index, item) },
                 onClick = { onClick(item) },
+                // Radio is live: there is no file of it to save.
+                onLongClick = if (item.section.live) null else ({ onLongClick(item) }),
             )
         }
         if (level.loading) item { Text("Loading more…", style = Cobalt.Small, modifier = Modifier.padding(12.dp)) }
@@ -314,8 +360,8 @@ private fun EmptyList(section: MediaSection, level: Level, onRetry: () -> Unit) 
 
 /** A poster, the title, and a line of what it is. */
 @Composable
-internal fun MediaRow(item: MediaItem, modifier: Modifier, onClick: () -> Unit) {
-    CobaltSurface(onClick = onClick, modifier = modifier.fillMaxWidth(), container = Cobalt.Surface, focusedScale = 1.02f) {
+internal fun MediaRow(item: MediaItem, modifier: Modifier, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+    CobaltSurface(onClick = onClick, onLongClick = onLongClick, modifier = modifier.fillMaxWidth(), container = Cobalt.Surface, focusedScale = 1.02f) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,

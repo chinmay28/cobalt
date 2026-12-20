@@ -29,7 +29,7 @@ Status: v1 built to this design (milestones 1–5). Where the code differs from 
   exactly but needs hundreds of API shims and old-WebKit quirks. Instead we call
   the portal's JSON API directly and draw our own UI.
 - VOD and series catalogs (planned for v2; same API family, `type=vod` / `type=series`).
-- Recording, timeshift and catch-up.
+- Recording, timeshift and catch-up (since built: section 16 for recording).
 - Phone or tablet layouts.
 - Vega OS Fire TV devices, which cannot install third-party APKs.
 
@@ -55,10 +55,14 @@ cobalt/
 ├── catalog/          # Android library: repository, Room cache, sync policy
 ├── profiles/         # Android library: profile model + DataStore persistence
 ├── player/           # Android library: Media3 wrapper, header injection, retry
+├── webdav/           # pure Kotlin/JVM: SAND Harbor's WebDAV share, a file in parts
+├── webdav-fake/      # that share on MockWebServer, for tests
+├── transfers/        # pure Kotlin/JVM: files and recordings on their way to the share
 └── app/              # Compose for TV screens, navigation, DI wiring
 ```
 
-Dependency direction: `app → {catalog, profiles, player} → stalker-client`.
+Dependency direction: `app → {catalog, profiles, player, transfers} → stalker-client`;
+`transfers → webdav`.
 `stalker-client` depends on nothing Android, so its tests run on the plain JVM.
 
 ## 4. Stalker protocol
@@ -253,7 +257,10 @@ Profiles ──► Genres + Channels (two-pane) ──► Fullscreen player
 ## 12. Security and privacy
 
 - MAC, serial and device IDs are stored only on the device (DataStore, app-private).
-- Nothing is sent anywhere except the configured portal. No analytics.
+- Nothing is sent anywhere except the configured portal, and the SAND share the user
+  sets for saving. No analytics.
+- The share's password is sealed with an Android Keystore key (AES-GCM) where the device
+  has a Keystore that will make one, and kept in app-private storage either way.
 - Logs redact MACs, tokens and stream query strings.
 - Cleartext HTTP is allowed (most portals use it), scoped through a network
   security config, and the UI states that the connection is unencrypted.
@@ -304,8 +311,89 @@ The modules, contracts and rules above are what the code does. Where it differs:
   for what is chosen and `#3B7CFF` for focus (the layout is SAND TV's), the focus ring and lift, `.btn` / `.tab` / pill
   controls, the code-box keypad (here for the MAC), overscan-safe padding, and the
   gradient player bar with a blue progress line.
+- **Saving to SAND.** Recording and downloading were non-goals of v1; they are built, as
+  section 16 sets out.
 - **App tests.** Robolectric walkthroughs run the real app against a fake portal
   on MockWebServer: profile validation, the MAC keypad, login, browsing by genre,
   watching, channel up, and focus returning to the playing channel. They also draw
   `docs/screenshots`.
 
+
+
+## 16. Saving to SAND
+
+Films, folders of them, and live recordings are saved to SAND Harbor's WebDAV share from a
+device with nowhere to keep them: a Fire TV stick has a few hundred megabytes free and a film
+is several gigabytes. So nothing is stored on the way. Bytes are read from the portal's stream
+server into one in-memory part, the part is sent, and the next is read.
+
+### 16.1 The share's contract (`webdav`)
+
+SAND Harbor's share takes a `PUT` with `Content-Range` as one part of a file, appended in order
+to a spool on the server, and stores the file when the last part lands
+(SandHarbor `internal/davfs/partial.go`). `WebDavClient` is that contract as a client sees it:
+
+| Call | Request | Answer |
+|---|---|---|
+| `probe()` | `OPTIONS` | `ShareInfo(maxPartSize)` from `Upload-Parts: max-size=…`; `NoParts` if the header is missing |
+| `mkdirs(folders)` | `MKCOL`, one level at a time | existing folders are fine |
+| `putPart(path, start, bytes, length, total)` | `PUT`, `Content-Range: bytes a-b/N` (or `/*`) | `At(offset)` or `Stored` |
+| `ask(path, total)` | `PUT`, `Content-Range: bytes */N`, no body | `At(offset)` or `Stored` |
+| `delete(path)` | `DELETE` | gives an upload up |
+
+The share's answer is the truth about how far a file has got. `409` with `Upload-Offset` (a part
+out of place) and `400` with it (a part cut short and discarded) are both `At(offset)`: the
+caller goes on from there. `At(total)` means every byte arrived and the file is being stored,
+which outlives the request; the caller asks again until `Stored`. Every failure is a
+`DavException` carrying a `DavError` a person can be told apart by.
+
+### 16.2 Transfers (`transfers`)
+
+`TransferManager` owns a list of `TransferJob`s, published as a `StateFlow` and written to a
+`TransferStore` (a JSON file) as it changes, so a new process carries on where the last stopped.
+
+- **A job keeps what it takes to ask again, never a link.** Links last minutes; `LinkSource`
+  is asked for a fresh one every time a stream is opened.
+- **Files go one at a time**, oldest first; a recording starts at once, alongside.
+- **Resume is the share's to say.** A job starts by asking the share how far the file has got
+  (`ask`) and reads the source from there: a `Range` request for a file, the segment after the
+  last whole one for HLS. A file the share already holds at that path and size is `Stored`
+  without a byte sent.
+- **Part size** (`PartSize.choose`): about eight seconds of the measured throughput, 4 MiB
+  before there is a measurement, never fewer bytes than a two-thousandth of the file, between
+  1 MiB and the smaller of the share's limit and 16 MiB. A part is the unit of loss: on a slow
+  link a small part repeats little, on a fast one a large part saves round trips.
+- **A recording** (`Kind.LIVE`) reads the channel's MPEG-TS, or its HLS segments as they are
+  published, until `endsAt`; a stream that ends early is reopened with a fresh link. Its length
+  is not known, so parts go as `bytes a-b/*` and the file is closed with `ask(path, sent)`.
+  `stop(id)` ends one early and keeps it; `cancel(id)` throws it away.
+
+### 16.3 In the app
+
+- **`PortalHub`.** A portal gives a MAC one token, so two logins as one box throw each other
+  out. The view model lends the hub the session on screen; transfers for that portal use it.
+  With none lent (the app closed, or on another portal) the hub logs in itself, and lets its
+  session go when one is lent.
+- **`DownloadPlanner`.** Walks what was chosen (a category's pages, a series' seasons and
+  episodes, an older portal's numbered episodes), then asks each file's link for its length,
+  two at a time. The plan is published as it fills: file count, bytes so far, how many are
+  sized. It stops at 500 files and says so. Paths are `<Section>/<folders opened>/<Title>
+  (<Year>).<ext>`, without the category, so a title lands in one place however it was reached.
+- **`TransferService`.** A foreground service (`dataSync`) that exists only to hold the process,
+  a partial wake lock and a Wi-Fi lock while something is active, show progress, and run the
+  portals' keepalive, which the activity runs only while on screen. It stops itself when
+  nothing is active. `START_STICKY`: killed for memory, it comes back and the manager resumes
+  from the store and the share.
+- **Dialogs** are drawn in the app's window (`Overlay`), not a `Dialog`'s: focus is held inside
+  with `focusProperties { exit = Cancel }`, and the release of the held OK that opened one is
+  not taken as a press of what it focused.
+
+### 16.4 Limits
+
+- Only a share that keeps SAND Harbor's contract; a plain WebDAV server is told apart by
+  `probe()` and refused.
+- A recording is a second stream on the account.
+- On Android 12 and later a foreground service cannot be started from the background, so after
+  the system kills the process the restarted service may run without its notification.
+- HTTPS to a share with a self-signed certificate is not trusted; use http on the LAN, or a
+  certificate the device trusts.

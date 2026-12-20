@@ -23,6 +23,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import io.cobalt.tv.AppViewModel
+import io.cobalt.tv.ShareTest
+import io.cobalt.tv.save.Sizes
+import io.cobalt.tv.ui.components.TvTextField
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import io.cobalt.tv.BuildConfig
@@ -55,6 +63,7 @@ fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
         Text("Settings", style = Cobalt.H1, modifier = Modifier.padding(top = 14.dp))
         AdaptiveColumns(
             first = {
+                SaveToSection(vm)
                 Section("Video decoding")
                 Text(
                     "The TV's hardware decoders play almost everything. If a channel stutters or shows green " +
@@ -119,6 +128,50 @@ fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
     val touch = LocalLayout.current.touch
     LaunchedEffect(Unit) { if (!touch) runCatching { back.requestFocus() } }
     LaunchedEffect(session) { if (session != null && vm.account == null) vm.loadAccount() }
+}
+
+/**
+ * Where films and recordings are saved: the address of SAND's WebDAV share
+ * and the password that opens it, tried against the share as they are kept.
+ */
+@Composable
+private fun SaveToSection(vm: AppViewModel) {
+    val saved by vm.saveTo.collectAsState()
+    var url by remember(saved.url) { mutableStateOf(saved.url) }
+    var password by remember(saved.password) { mutableStateOf(saved.password) }
+    Section("Save to SAND")
+    Text("Films, series and recordings go straight to SAND Harbor's WebDAV share.", style = Cobalt.Lede)
+    TvTextField(
+        label = "Share address",
+        value = url,
+        onValueChange = { url = it },
+        placeholder = "http://192.168.1.20:8123/dav/",
+        keyboardType = KeyboardType.Uri,
+        monospace = true,
+        modifier = Modifier.padding(top = 10.dp),
+    )
+    TvTextField(
+        label = "Password",
+        value = password,
+        onValueChange = { password = it },
+        secret = true,
+        note = "The vault's password, or a sub vault's for /sub/<name>/.",
+        modifier = Modifier.padding(top = 8.dp),
+    )
+    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        CobaltButton("Save and test", onClick = { vm.setSaveTo(url, password) })
+        CobaltButton("Downloads", onClick = vm::openTransfers, style = ButtonStyle.Ghost)
+    }
+    when (val test = vm.shareTest) {
+        ShareTest.Idle -> Unit
+        ShareTest.Testing -> Text("Asking SAND…", style = Cobalt.Small, modifier = Modifier.padding(top = 8.dp))
+        is ShareTest.Ok -> Text(
+            "✓ SAND answered and the password opens it. Files go in parts of up to ${Sizes.bytes(test.maxPartSize)}.",
+            style = Cobalt.Small.copy(color = Cobalt.AccentBright),
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        is ShareTest.Failed -> Text(test.message, style = Cobalt.Small.copy(color = Cobalt.Warn), modifier = Modifier.padding(top = 8.dp))
+    }
 }
 
 @Composable

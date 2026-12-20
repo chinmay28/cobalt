@@ -25,6 +25,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
@@ -50,6 +52,8 @@ fun TvTextField(
     note: String? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
     monospace: Boolean = false,
+    /** A password: shown as dots. */
+    secret: Boolean = false,
     outerRequester: FocusRequester = remember { FocusRequester() },
 ) {
     var editing by remember { mutableStateOf(false) }
@@ -98,7 +102,8 @@ fun TvTextField(
                         fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
                     ),
                     cursorBrush = SolidColor(Cobalt.AccentBright),
-                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+                    visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+                    keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else keyboardType, imeAction = ImeAction.Done, autoCorrectEnabled = false),
                     keyboardActions = KeyboardActions(onDone = { if (touch) focus.clearFocus() else editing = false }),
                     modifier = Modifier
                         .fillMaxWidth()

@@ -84,6 +84,20 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
     val retry = remember { FocusRequester() }
     val failed = playback is PlaybackState.Failed
     val touch = LocalLayout.current.touch
+    // OK held down, which asks to record, rather than pressed, which shows the banner.
+    var pressed by remember { mutableStateOf(false) }
+    var held by remember { mutableStateOf(false) }
+    val jobs by vm.transfers.collectAsState()
+    val recording = vm.recordingOf(channel, jobs)
+    // The record dialog takes the remote's focus; closing it hands it back.
+    val asking = vm.dialog != null
+    LaunchedEffect(asking) {
+        if (asking) return@LaunchedEffect
+        // The key that opened the dialog was let go inside it.
+        pressed = false
+        held = false
+        runCatching { (if (failed) retry else root).requestFocus() }
+    }
     // Paused by a finger (a remote has no pause on live TV): the banner stays up.
     var paused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -117,11 +131,26 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
             .fillMaxSize()
             .background(Color.Black)
             .onPreviewKeyEvent { e ->
+                val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
+                if (ok && e.type == KeyEventType.KeyUp && !failed) {
+                    // Only a press that began here, and was not held, is for the banner.
+                    if (pressed && !held) { if (banner) banner = false else showBanner() }
+                    pressed = false
+                    held = false
+                    return@onPreviewKeyEvent true
+                }
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (e.key) {
                     Key.DirectionUp, Key.ChannelUp -> { vm.zap(+1); true }
                     Key.DirectionDown, Key.ChannelDown -> { vm.zap(-1); true }
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Menu -> {
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> when {
+                        failed -> false
+                        e.nativeKeyEvent.repeatCount == 0 -> { pressed = true; held = false; true }
+                        // Held: record this channel. The banner is for the press that is let go.
+                        e.nativeKeyEvent.repeatCount == 1 && pressed -> { held = true; vm.askRecord(); true }
+                        else -> true
+                    }
+                    Key.Menu -> {
                         if (failed) false else { if (banner) banner = false else showBanner(); true }
                     }
                     Key.DirectionLeft, Key.DirectionRight -> !failed
@@ -175,13 +204,28 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
             else -> if (paused) Centre { Chip("❚❚  Paused") }
         }
 
+        if (recording != null) {
+            Text(
+                "● REC" + (recording.endsAt?.let { "  until ${time.clock(it)}" } ?: ""),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = Cobalt.Error,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(Cobalt.screenPadding)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Cobalt.Panel)
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+            )
+        }
+
         AnimatedVisibility(
             visible = (banner || paused) && channel != null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            if (channel != null) Banner(session, channel, touchControls = if (touch) ({ TouchControls(vm, paused, onPause = { vm.player.togglePause(); paused = !paused }, onHide = { banner = false }) }) else null)
+            if (channel != null) Banner(session, channel, touchControls = if (touch) ({ TouchControls(vm, paused, recording != null, onPause = { vm.player.togglePause(); paused = !paused }, onHide = { banner = false }) }) else null)
         }
     }
 }
@@ -244,7 +288,7 @@ private fun Banner(session: ActiveSession, channel: Channel, touchControls: (@Co
                 Spacer(Modifier.weight(1f))
             }
             if (touchControls == null) {
-                Text("▲▼ Channel    OK Hide    ▶❚❚ Last channel    ≡ Settings    Back List", style = Cobalt.Small.copy(color = Cobalt.Faint))
+                Text("▲▼ Channel    OK Hide    Hold OK Record    ▶❚❚ Last channel    ≡ Settings    Back List", style = Cobalt.Small.copy(color = Cobalt.Faint))
             }
         }
         touchControls?.invoke()
@@ -253,13 +297,14 @@ private fun Banner(session: ActiveSession, channel: Channel, touchControls: (@Co
 
 /** The banner's buttons on a touch screen, for what the remote's keys do on a TV. */
 @Composable
-private fun TouchControls(vm: AppViewModel, paused: Boolean, onPause: () -> Unit, onHide: () -> Unit) {
+private fun TouchControls(vm: AppViewModel, paused: Boolean, recording: Boolean, onPause: () -> Unit, onHide: () -> Unit) {
     Row(
         Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Pill(if (paused) "▶ Play" else "❚❚ Pause", onClick = onPause)
         Pill("■ Stop", onClick = vm::stopWatching)
+        Pill(if (recording) "● Recording" else "● Record", onClick = { vm.askRecord() })
         Pill("▲ Next", onClick = { vm.zap(+1) })
         Pill("▼ Previous", onClick = { vm.zap(-1) })
         Pill("⟲ Last", onClick = vm::recall)
