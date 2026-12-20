@@ -98,18 +98,48 @@ internal object Parse {
     }
 
     /** A page of a media list: `{data: [...]}`, each entry read for what it is. */
-    fun mediaPage(js: JsonElement, query: MediaQuery, base: String): MediaPage {
+    fun mediaPage(js: JsonElement, query: MediaQuery, base: String, page: Int = 1): MediaPage {
+        fun read(list: List<JsonElement>): List<Pair<MediaItem, Int?>> =
+            list.mapNotNull { it.obj() }.mapNotNull { o -> mediaItem(o, query, base)?.let { it to episodeNumber(o) } }
         // Most send {data: [...]}; a few send the list bare.
         js.arr()?.let { list ->
-            return MediaPage(list.mapNotNull { it.obj()?.let { item -> mediaItem(item, query, base) } }, total = list.size, pageSize = null)
+            return MediaPage(numberSharedEpisodes(read(list), firstPlace = 1), total = list.size, pageSize = null)
         }
         val o = js.obj() ?: fail(PortalError.Malformed("${query.section.type}: no object"))
         val data = o["data"].arr() ?: fail(PortalError.Malformed("${query.section.type}: no data"))
+        val pageSize = o.int("max_page_items")
+        val read = read(data)
         return MediaPage(
-            items = data.mapNotNull { it.obj()?.let { item -> mediaItem(item, query, base) } },
+            items = numberSharedEpisodes(read, firstPlace = (page - 1) * (pageSize ?: read.size) + 1),
             total = o.int("total_items"),
-            pageSize = o.int("max_page_items"),
+            pageSize = pageSize,
         )
+    }
+
+    /** The number a portal gives an episode it lists, under whichever name it uses; null if it gives none. */
+    private fun episodeNumber(o: JsonObject): Int? =
+        listOf("series_number", "episode_number", "episode_num", "episode").firstNotNullOfOrNull { o.int(it) }?.takeIf { it > 0 }
+
+    /**
+     * Some portals list a season's episodes one by one and give every one of
+     * them the same `cmd`, the season's: the cmd cannot say which episode is
+     * meant, and `create_link` asked with it alone plays the first, whichever
+     * was chosen. Such episodes are told apart by number, as an older portal's
+     * numbered episodes are: the one the portal gives ([items]' second), or
+     * failing that the episode's place in the list, counted from [firstPlace].
+     *
+     * Episodes with a cmd of their own, and everything that is not an episode,
+     * are returned as they are.
+     */
+    internal fun numberSharedEpisodes(items: List<Pair<MediaItem, Int?>>, firstPlace: Int): List<MediaItem> {
+        val shared = items.map { it.first }
+            .filter { it.kind == MediaKind.EPISODE && it.playable && it.episode == null }
+            .groupingBy { it.cmd }.eachCount()
+            .filterValues { it > 1 }.keys
+        if (shared.isEmpty()) return items.map { it.first }
+        return items.mapIndexed { index, (item, number) ->
+            if (item.kind == MediaKind.EPISODE && item.episode == null && item.cmd in shared) item.copy(episode = number ?: (firstPlace + index)) else item
+        }
     }
 
     /**

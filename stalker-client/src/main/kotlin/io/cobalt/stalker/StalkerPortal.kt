@@ -212,7 +212,7 @@ public class StalkerPortal(
             if (e.error != PortalError.NotOffered) throw e
             return@portalResult MediaPage(emptyList(), total = 0, pageSize = null)
         }
-        Parse.mediaPage(js, query, base)
+        Parse.mediaPage(js, query, base, page)
     }
 
     override suspend fun mediaStream(item: MediaItem): Result<Stream> = portalResult {
@@ -266,7 +266,7 @@ public class StalkerPortal(
     private val fileCmdPattern = Regex("/media/file_\\d+\\.mpg")
 
     private suspend fun fileCmd(item: MediaItem): String? {
-        if (item.section != MediaSection.VOD || item.kind != MediaKind.PLAYABLE) return null
+        if (!item.isFilm) return null
         val js = try {
             call(listParams(MediaQuery(MediaSection.VOD, movieId = item.id), page = 1))
         } catch (e: PortalException) {
@@ -277,7 +277,16 @@ public class StalkerPortal(
 
     /** The cmd a MAG asks for a film by: `/media/<id>.mpg`. Null for anything but a film in the video club. */
     private fun byIdCmd(item: MediaItem): String? =
-        if (item.section == MediaSection.VOD && item.kind == MediaKind.PLAYABLE && item.id.all(Char::isDigit)) "/media/${item.id}.mpg" else null
+        if (item.isFilm && item.id.all(Char::isDigit)) "/media/${item.id}.mpg" else null
+
+    /**
+     * A film in the video club's own lists, whose id is a film's id. Not an
+     * episode's file inside a series, which is listed the same way but whose
+     * id is a file's: asked about as a film, it would play some other title.
+     */
+    private val MediaItem.isFilm: Boolean
+        get() = section == MediaSection.VOD && kind == MediaKind.PLAYABLE &&
+            parent.movieId == null && parent.seasonId == null && parent.episodeId == null && parent.albumId == null
 
     override suspend fun accountInfo(): Result<List<Pair<String, String>>> = portalResult {
         Parse.accountInfo(call(listOf("type" to "account_info", "action" to "get_main_info")))
