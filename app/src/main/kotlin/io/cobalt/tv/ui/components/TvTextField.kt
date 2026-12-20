@@ -19,6 +19,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -28,11 +29,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import io.cobalt.tv.ui.theme.Cobalt
+import io.cobalt.tv.ui.theme.LocalLayout
 
 /**
  * A text field for a remote. The D-pad moves past it like a button, without
  * the keyboard springing up at every step; OK opens the TV's keyboard, and
  * Done (or moving away) puts focus back on the field.
+ *
+ * On a touch screen it is an ordinary text box: a tap anywhere on it opens
+ * the keyboard, and Done closes it.
  */
 @Composable
 fun TvTextField(
@@ -51,6 +56,8 @@ fun TvTextField(
     var wasEditing by remember { mutableStateOf(false) }
     val field = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    val touch = LocalLayout.current.touch
 
     LaunchedEffect(editing) {
         if (editing) {
@@ -67,7 +74,14 @@ fun TvTextField(
     Column(modifier) {
         Text(label, style = Cobalt.Small, modifier = Modifier.padding(start = 2.dp, bottom = 4.dp))
         CobaltSurface(
-            onClick = { editing = true },
+            onClick = {
+                if (touch) {
+                    runCatching { field.requestFocus() }
+                    keyboard?.show()
+                } else {
+                    editing = true
+                }
+            },
             modifier = Modifier.fillMaxWidth().focusRequester(outerRequester),
             container = Cobalt.Surface,
             border = if (error != null) Cobalt.Error else Cobalt.Border,
@@ -85,11 +99,12 @@ fun TvTextField(
                     ),
                     cursorBrush = SolidColor(Cobalt.AccentBright),
                     keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done, autoCorrectEnabled = false),
-                    keyboardActions = KeyboardActions(onDone = { editing = false }),
+                    keyboardActions = KeyboardActions(onDone = { if (touch) focus.clearFocus() else editing = false }),
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(field)
-                        .focusProperties { canFocus = editing }
+                        // A remote reaches the text only through OK; a finger, directly.
+                        .focusProperties { canFocus = touch || editing }
                         .onFocusChanged { if (!it.isFocused && editing) editing = false },
                 )
                 if (value.isEmpty()) Text(placeholder, color = Cobalt.Faint, fontSize = 17.sp)

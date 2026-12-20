@@ -4,7 +4,10 @@ import android.os.Looper
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import io.cobalt.profiles.ProfileDraft
 import io.cobalt.stalker.MediaSection
 import io.cobalt.tv.FormFactor
@@ -33,6 +36,19 @@ class PhoneTest : AppScenario() {
         assertEquals(FormFactor.TOUCH, rule.activity.formFactor)
         waitForText("Set up your first portal")
         shot("p1-welcome")
+
+        // A tap on a text box puts the cursor in it, which brings up the keyboard.
+        tap("Add a portal")
+        rule.waitUntil(10_000) { vm.screen is Screen.Editor }
+        val name = rule.onAllNodes(hasSetTextAction())[0]
+        name.performClick()
+        rule.waitForIdle()
+        name.assertIsFocused()
+        name.performTextInput("Phone")
+        waitForText("Phone")
+        shot("p0-editor")
+        back()
+        rule.waitUntil(10_000) { vm.screen !is Screen.Editor }
         rule.runOnUiThread {
             vm.saveProfile(null, ProfileDraft(name = "Living room", portalUrl = portal.url, mac = "00:1A:79:00:00:01"))
         }
