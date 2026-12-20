@@ -170,10 +170,9 @@ public class StalkerPortal(
         Parse.mediaCategories(call(listOf("type" to section.type, "action" to "get_categories")))
     }
 
-    override suspend fun items(query: MediaQuery, page: Int): Result<MediaPage> = portalResult {
-        require(page >= 1) { "pages count from 1" }
-        val base = login?.base ?: error("open() the session first")
-        val params = if (query.albumId != null) {
+    /** A list's request, as a MAG box asks for it: get_ordered_list, or an album's get_track_list. */
+    private fun listParams(query: MediaQuery, page: Int): List<Pair<String, String>> =
+        if (query.albumId != null) {
             // An audio club album: its tracks.
             listOf("type" to query.section.type, "action" to "get_track_list", "album_id" to query.albumId, "p" to page.toString())
         } else {
@@ -201,6 +200,11 @@ public class StalkerPortal(
                 query.search?.takeIf { it.isNotBlank() }?.let { add("search" to it) }
             }
         }
+
+    override suspend fun items(query: MediaQuery, page: Int): Result<MediaPage> = portalResult {
+        require(page >= 1) { "pages count from 1" }
+        val base = login?.base ?: error("open() the session first")
+        val params = listParams(query, page)
         val js = try {
             call(params)
         } catch (e: PortalException) {
@@ -263,8 +267,12 @@ public class StalkerPortal(
 
     private suspend fun fileCmd(item: MediaItem): String? {
         if (item.section != MediaSection.VOD || item.kind != MediaKind.PLAYABLE) return null
-        val files = items(MediaQuery(MediaSection.VOD, movieId = item.id), page = 1).getOrNull() ?: return null
-        return files.items.firstNotNullOfOrNull { f -> f.cmd?.takeIf { fileCmdPattern.containsMatchIn(it) } }
+        val js = try {
+            call(listParams(MediaQuery(MediaSection.VOD, movieId = item.id), page = 1))
+        } catch (e: PortalException) {
+            return null
+        }
+        return Parse.firstVideoFile(js, fileCmdPattern)
     }
 
     /** The cmd a MAG asks for a film by: `/media/<id>.mpg`. Null for anything but a film in the video club. */

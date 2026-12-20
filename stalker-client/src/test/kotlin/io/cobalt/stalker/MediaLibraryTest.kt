@@ -199,12 +199,12 @@ class MediaLibraryTest {
     }
 
     @Test
-    fun `a film kept as files plays its first file`() = runTest {
+    fun `a film kept as files plays its first video file`() = runTest {
         val fake = portal {
             when {
                 it.action == "get_ordered_list" && it.query["movie_id"] == "958835" -> HttpResponse(
                     200,
-                    """{"js":{"total_items":2,"data":[{"id":"7001","name":"HD","cmd":"/media/file_7001.mpg"},{"id":"7002","name":"SD","cmd":"/media/file_7002.mpg"}]}}""",
+                    """{"js":{"total_items":3,"data":[{"id":"7000","name":"English","type":"subtitle","cmd":"/media/file_7000.mpg"},{"id":"7001","name":"HD","type":"video","cmd":"/media/file_7001.mpg"},{"id":"7002","name":"SD","cmd":"/media/file_7002.mpg"}]}}""",
                 )
                 it.action == "create_link" && it.query["cmd"] == "/media/file_7001.mpg" -> FakePortal.ok("create_link.json")
                 it.action == "create_link" -> HttpResponse(200, """{"js":{"cmd":"","error":"nothing_to_play"}}""")
