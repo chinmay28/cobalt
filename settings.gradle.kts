@@ -16,8 +16,12 @@ dependencyResolutionManagement {
 
 rootProject.name = "cobalt"
 
-// Dependency direction: app → {catalog, profiles, player} → stalker-client.
+// Dependency direction: app → {catalog, profiles, player, transfers} → stalker-client;
+// transfers → webdav. webdav-fake is a share to test against.
 include(":stalker-client")
+include(":webdav")
+include(":webdav-fake")
+include(":transfers")
 include(":stalker-cli")
 include(":profiles")
 include(":catalog")
