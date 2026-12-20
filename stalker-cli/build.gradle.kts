@@ -18,7 +18,7 @@ kotlin {
 }
 
 application {
-    mainClass.set("io.ipstb.cli.MainKt")
+    mainClass.set("io.cobalt.cli.MainKt")
 }
 
 dependencies {

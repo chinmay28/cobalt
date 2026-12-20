@@ -5,8 +5,8 @@ plugins {
 }
 
 // The version: 0.1.<commit count>, so each build installs over the last.
-// -PipstbVersionCode / -PipstbVersionName win, for a release to stamp.
-val commitCount: Int = (findProperty("ipstbVersionCode") as String?)?.toIntOrNull() ?: runCatching {
+// -PcobaltVersionCode / -PcobaltVersionName win, for a release to stamp.
+val commitCount: Int = (findProperty("cobaltVersionCode") as String?)?.toIntOrNull() ?: runCatching {
     providers.exec {
         commandLine("git", "rev-list", "--count", "HEAD")
         isIgnoreExitValue = true
@@ -14,16 +14,16 @@ val commitCount: Int = (findProperty("ipstbVersionCode") as String?)?.toIntOrNul
 }.getOrDefault(1)
 
 android {
-    namespace = "io.ipstb.tv"
+    namespace = "io.cobalt.tv"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "io.ipstb.tv"
+        applicationId = "io.cobalt.tv"
         // Fire OS 6: the 2nd-gen Fire TV Stick 4K / 4K Max and later.
         minSdk = 25
         targetSdk = 34
         versionCode = commitCount.coerceAtLeast(1)
-        versionName = (findProperty("ipstbVersionName") as String?) ?: "0.1.$commitCount"
+        versionName = (findProperty("cobaltVersionName") as String?) ?: "0.1.$commitCount"
 
         // Fire TVs are ARM: 32-bit userspace on most sticks, 64-bit on the newest.
         ndk {
@@ -41,7 +41,7 @@ android {
                 signingConfigs.create("release") {
                     storeFile = file(path)
                     storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                    keyAlias = System.getenv("ANDROID_KEY_ALIAS")?.takeIf { it.isNotEmpty() } ?: "ipstb"
+                    keyAlias = System.getenv("ANDROID_KEY_ALIAS")?.takeIf { it.isNotEmpty() } ?: "cobalt"
                     keyPassword = System.getenv("ANDROID_KEY_PASSWORD")?.takeIf { it.isNotEmpty() }
                         ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
                 }
@@ -63,7 +63,7 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
-            it.systemProperty("ipstb.screenshots", rootProject.file("docs/screenshots").absolutePath)
+            it.systemProperty("cobalt.screenshots", rootProject.file("docs/screenshots").absolutePath)
             it.maxHeapSize = "2g"
             // One JVM per test class: each app scenario starts the app afresh.
             it.forkEvery = 1

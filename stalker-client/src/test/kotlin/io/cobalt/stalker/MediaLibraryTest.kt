@@ -1,0 +1,224 @@
+package io.cobalt.stalker
+
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+
+class MediaParseTest {
+
+    private fun js(name: String): JsonElement = (readReply(200, fixture(name)) as Reply.Payload).js
+    private val vod = MediaQuery(MediaSection.VOD, categoryId = "12")
+    private val base = "http://h:8080/stalker_portal"
+
+    @Test
+    fun `categories read ids of either type and skip the broken`() {
+        assertEquals(
+            listOf(MediaCategory("*", "All"), MediaCategory("12", "Action"), MediaCategory("13", "Drama")),
+            Parse.mediaCategories(js("vod_categories.json")),
+        )
+    }
+
+    @Test
+    fun `a film is read with what a details page needs`() {
+        val page = Parse.mediaPage(js("vod_page.json"), vod, base)
+        assertEquals(42, page.total)
+        assertEquals(14, page.pageSize)
+        assertEquals(listOf("501", "502", "503"), page.items.map { it.id })
+
+        val film = page.items[0]
+        assertEquals(MediaKind.PLAYABLE, film.kind)
+        assertTrue(film.playable)
+        assertNull(film.children())
+        assertEquals("The Long Harbour", film.title)
+        assertEquals("2019", film.year)
+        assertEquals("7.1", film.rating)
+        assertEquals("112 min", film.duration)
+        assertEquals("Drama, Thriller", film.genres)
+        assertEquals("Director: A. Smith\nCast: B. Jones, C. Wu", film.people)
+        assertEquals("http://h:8080/stalker_portal/screenshots/501.jpg", film.poster, "a relative poster is made absolute")
+        assertFalse(film.isLive)
+        assertEquals(vod, film.parent)
+    }
+
+    @Test
+    fun `a series opens into its seasons, a season into episodes, an episode without a cmd into files`() {
+        val series = Parse.mediaPage(js("vod_page.json"), vod, base).items[1]
+        assertEquals(MediaKind.SERIES, series.kind)
+        assertFalse(series.playable)
+        assertNull(series.year, "N/A is no year")
+        assertNull(series.rating)
+        assertNull(series.duration)
+        val seasonsQuery = series.children()!!
+        assertEquals(vod.copy(movieId = "502"), seasonsQuery)
+
+        val season = Parse.mediaPage(js("series_seasons.json"), seasonsQuery, base).items[0]
+        assertEquals(MediaKind.SEASON, season.kind)
+        val episodesQuery = season.children()!!
+        assertEquals(vod.copy(movieId = "502", seasonId = "502:1"), episodesQuery)
+
+        val episodes = Parse.mediaPage(js("series_episodes.json"), episodesQuery, base).items
+        assertTrue(episodes[0].playable)
+        assertNull(episodes[0].children())
+        assertFalse(episodes[1].playable)
+        assertEquals(episodesQuery.copy(episodeId = "9002"), episodes[1].children())
+    }
+
+    @Test
+    fun `an older portal's numbered episodes play by number`() {
+        val show = Parse.mediaPage(js("vod_page.json"), vod, base).items[2]
+        assertEquals(MediaKind.SERIES, show.kind)
+        assertEquals(listOf(1, 2, 3), show.episodes)
+        assertNull(show.children())
+        assertNull(show.year, "0 is no year")
+        val eps = show.episodeItems()
+        assertEquals(listOf("Episode 1", "Episode 2", "Episode 3"), eps.map { it.title })
+        assertEquals(2, eps[1].episode)
+        assertEquals("/media/503.mpg", eps[1].cmd)
+        assertTrue(eps.all { it.playable })
+    }
+
+    @Test
+    fun `a radio station is live`() {
+        val station = Parse.mediaPage(js("radio_list.json"), MediaQuery(MediaSection.RADIO), base).items.single()
+        assertTrue(station.playable)
+        assertTrue(station.isLive)
+    }
+
+    @Test
+    fun `a bare list is a page`() {
+        val q = MediaQuery(MediaSection.KARAOKE)
+        val page = Parse.mediaPage(kotlinx.serialization.json.Json.parseToJsonElement("""[{"id":"1","name":"Song","cmd":"http://k/1.mp4"}]"""), q, base)
+        assertEquals(listOf("Song"), page.items.map { it.title })
+    }
+
+    @Test
+    fun `account info keeps the fields that say something`() {
+        assertEquals(
+            listOf("Mac" to "00:1A:79:00:00:01", "Phone" to "Basic", "End date" to "2027-03-01 00:00:00", "Tariff plan" to "Gold"),
+            Parse.accountInfo(js("account_info.json")),
+        )
+    }
+}
+
+class MediaLibraryTest {
+
+    private val endpoint = "http://h/stalker_portal/server/load.php"
+    private val config = PortalConfig("http://h/stalker_portal/c/", Fixtures.identity, resolvedEndpoint = endpoint)
+
+    private fun portal(extra: suspend (Seen) -> HttpResponse?): FakePortal =
+        FakePortal { call -> extra(call) ?: FakePortal.defaultRoute(call) }
+
+    @Test
+    fun `categories and a page are asked for with the section's type`() = runTest {
+        val fake = portal {
+            when (it.action) {
+                "get_categories" -> FakePortal.ok("vod_categories.json")
+                "get_ordered_list" -> FakePortal.ok("vod_page.json")
+                else -> null
+            }
+        }
+        val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
+
+        assertEquals(4 - 1, s.categories(MediaSection.VOD).getOrThrow().size)
+        val page = s.items(MediaQuery(MediaSection.VOD, categoryId = "12"), page = 2).getOrThrow()
+        assertEquals(3, page.items.size)
+
+        val list = fake.seen.last { it.action == "get_ordered_list" }.query
+        assertEquals("vod", list["type"])
+        assertEquals("12", list["category"])
+        assertEquals("2", list["p"])
+        assertEquals("0", list["movie_id"])
+        assertEquals("Bearer TOKEN-ONE", fake.seen.last().headers["Authorization"])
+    }
+
+    @Test
+    fun `a section without categories asks for none`() = runTest {
+        val fake = portal { if (it.action == "get_ordered_list") FakePortal.ok("radio_list.json") else null }
+        val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
+        assertEquals(emptyList<MediaCategory>(), s.categories(MediaSection.RADIO).getOrThrow())
+        s.items(MediaQuery(MediaSection.RADIO), 1).getOrThrow()
+        assertFalse(fake.actions().contains("get_categories"))
+        assertNull(fake.seen.last().query["category"])
+    }
+
+    @Test
+    fun `a series' seasons are asked for by movie id`() = runTest {
+        val fake = portal { if (it.action == "get_ordered_list") FakePortal.ok("series_seasons.json") else null }
+        val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
+        s.items(MediaQuery(MediaSection.SERIES, categoryId = "3", movieId = "502"), 1).getOrThrow()
+        val q = fake.seen.last().query
+        assertEquals("series", q["type"])
+        assertEquals("502", q["movie_id"])
+        assertEquals("0", q["season_id"])
+    }
+
+    @Test
+    fun `an album's tracks come from get_track_list`() = runTest {
+        val fake = portal { if (it.action == "get_track_list") FakePortal.ok("radio_list.json") else null }
+        val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
+        s.items(MediaQuery(MediaSection.AUDIO_CLUB, albumId = "77"), 1).getOrThrow()
+        assertEquals("77", fake.seen.last().query["album_id"])
+        assertEquals("audioclub", fake.seen.last().query["type"])
+    }
+
+    @Test
+    fun `a film's link comes from create_link`() = runTest {
+        val fake = portal { if (it.action == "create_link") FakePortal.ok("vod_link.json") else null }
+        val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
+        val film = MediaItem(MediaSection.VOD, "501", "Film", "eyJ0eXBlIjoibW92aWUifQ==", MediaKind.PLAYABLE, MediaQuery(MediaSection.VOD))
+        val stream = s.mediaStream(film).getOrThrow()
+        assertEquals("http://vod.example.invalid/movie/501.mp4?token=abc", stream.url)
+        val q = fake.seen.last().query
+        assertEquals("vod", q["type"])
+        assertEquals("eyJ0eXBlIjoibW92aWUifQ==", q["cmd"])
+        assertEquals("", q["series"])
+    }
+
+    @Test
+    fun `a numbered episode asks create_link for its number, through the VOD module`() = runTest {
+        val fake = portal { if (it.action == "create_link") FakePortal.ok("vod_link.json") else null }
+        val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
+        val show = MediaItem(MediaSection.SERIES, "503", "Show", "/media/503.mpg", MediaKind.SERIES, MediaQuery(MediaSection.SERIES), episodes = listOf(1, 2))
+        s.mediaStream(show.episodeItems()[1]).getOrThrow()
+        val q = fake.seen.last().query
+        assertEquals("vod", q["type"])
+        assertEquals("2", q["series"])
+    }
+
+    @Test
+    fun `a station plays its own cmd`() = runTest {
+        val fake = portal { null }
+        val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
+        val station = MediaItem(MediaSection.RADIO, "7", "FM", "ffmpeg http://r/fm.mp3", MediaKind.PLAYABLE, MediaQuery(MediaSection.RADIO))
+        assertEquals("http://r/fm.mp3", s.mediaStream(station).getOrThrow().url)
+        assertFalse(fake.actions().contains("create_link"))
+    }
+
+    @Test
+    fun `a film whose create_link fails plays its cmd if that is a link`() = runTest {
+        val fake = portal { if (it.action == "create_link") HttpResponse(200, """{"js":{"cmd":""}}""") else null }
+        val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
+        val film = MediaItem(MediaSection.VOD, "1", "F", "ffmpeg http://v/1.mp4", MediaKind.PLAYABLE, MediaQuery(MediaSection.VOD))
+        assertEquals("http://v/1.mp4", s.mediaStream(film).getOrThrow().url)
+    }
+
+    @Test
+    fun `asking a series for a link is a programmer error`() = runTest {
+        val s = StalkerPortal(config, portal { null }).also { it.open().getOrThrow() }
+        val series = MediaItem(MediaSection.VOD, "1", "S", "", MediaKind.SERIES, MediaQuery(MediaSection.VOD))
+        assertThrows<IllegalArgumentException> { s.mediaStream(series) }
+    }
+
+    @Test
+    fun `account info`() = runTest {
+        val fake = portal { if (it.action == "get_main_info") FakePortal.ok("account_info.json") else null }
+        val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
+        assertEquals("Gold", s.accountInfo().getOrThrow().toMap()["Tariff plan"])
+        assertEquals("account_info", fake.seen.last().query["type"])
+    }
+}

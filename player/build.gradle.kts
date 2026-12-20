@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "io.ipstb.player"
+    namespace = "io.cobalt.player"
     compileSdk = 35
     defaultConfig { minSdk = 25 }
     compileOptions {

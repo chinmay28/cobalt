@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "io.ipstb.profiles"
+    namespace = "io.cobalt.profiles"
     compileSdk = 35
     defaultConfig { minSdk = 25 }
     compileOptions {

@@ -1,9 +1,10 @@
-# ipstb
+# Cobalt
 
 A native Android TV / Fire TV IPTV client for Stalker Middleware portals.
-Enter a portal URL and your registered MAC address, and it streams live TV like a MAG set-top box.
-Built with Kotlin, Media3 (ExoPlayer) and Compose for TV, and dressed in SAND TV's look:
-a navy ground, one amber accent, and focus you can see from the sofa.
+Enter a portal URL and your registered MAC address, and it streams live TV, the video club,
+series, radio, karaoke and the audio club like a MAG set-top box. Built with Kotlin, Media3
+(ExoPlayer) and Compose for TV for the Fire TV remote, in cobalt: the icon's deep navy, cobalt
+blue `#0047AB`, and a bright cobalt focus ring you can see from the sofa.
 
 Use only with an IPTV provider you are subscribed to.
 
@@ -20,7 +21,7 @@ which run the real app under Robolectric against a fake portal.
 1. On the Fire TV: *Settings → My Fire TV → Developer options*, and allow apps from
    unknown sources (for the Downloader app, or ADB debugging for `adb`).
 2. Download the APK from the [latest release](https://github.com/chinmay28/ipstb/releases/latest)
-   (`https://github.com/chinmay28/ipstb/releases/latest/download/ipstb.apk`), or build it (below).
+   (`https://github.com/chinmay28/ipstb/releases/latest/download/cobalt.apk`), or build it (below).
 3. `adb connect <fire-tv-ip> && adb install -r app/build/outputs/apk/release/app-release.apk`,
    or serve the APK on your network and open it in Downloader.
 
@@ -30,17 +31,29 @@ install third-party apps.
 ## Using it
 
 Add a portal: a name, the portal address (`http://host:port/c/` and the other usual shapes
-all work) and the MAC address, keyed in on a hex keypad. ipstb finds the portal's API, logs
+all work) and the MAC address, keyed in on a hex keypad. Cobalt finds the portal's API, logs
 in as a MAG box, and opens the channel list. It opens straight into the last portal next time,
 with the channel you watched last playing in the preview.
 
-| Key | Channel list | Full screen |
-|---|---|---|
-| D-pad | Genres (left), channels | ▲▼ next / previous channel |
-| OK | Watch full screen | Show or hide the channel banner |
-| 0–9 | Jump to that channel number | Jump to that channel number |
-| ◀◀ (or Last / Previous) | Last channel | Last channel |
-| Back | Portals | Banner off, then back to the list (still playing) |
+**Video club** (top of the channel list) opens the portal's other sections: Video club, Series,
+Radio, Karaoke and Audio club, whichever the portal offers. Categories down the left, titles in
+the middle (more load as you scroll), the focused title's poster and details on the right. OK plays
+a film or opens a series into its seasons and episodes; Back goes up a level, then to live TV. A
+film left part-way starts where you left it next time.
+
+On the Fire TV remote:
+
+| Key | Channel list | Live, full screen | Film or episode |
+|---|---|---|---|
+| D-pad | Genres (left), channels | ▲▼ next / previous channel | ◀ back 10 s, ▶ on 30 s, ▲▼ show the bar |
+| Select | Watch full screen | Show or hide the channel banner | Pause / play |
+| ▶❚❚ | Last channel | Last channel | Pause / play |
+| ◀◀ ▶▶ | Previous / next channel | Previous / next channel | Back 10 s / on 30 s |
+| Channel ▲▼ | Next / previous channel | Next / previous channel | |
+| ≡ Menu | Settings | Settings | Show the bar |
+| Guide, Live | | Back to the channel list | |
+| 0–9 (Fire TV Edition) | Jump to that channel number | Jump to that channel number | |
+| Back | Portals | Banner off, then the list (still playing) | Back to the list, remembering where |
 
 ## Build
 
@@ -57,10 +70,10 @@ stream link: the protocol end to end with no TV in the way.
 
 Releases are cut by `.github/workflows/release.yml`: when a push to `main` finds a new
 section on top of [`CHANGELOG.md`](CHANGELOG.md) (`## v0.1.9`, say) that has no release yet,
-it builds the APK and publishes that release with it attached as `ipstb.apk`. Any other
+it builds the APK and publishes that release with it attached as `cobalt.apk`. Any other
 push is skipped.
 A release is signed with the key in `ANDROID_KEYSTORE` / `ANDROID_KEYSTORE_PASSWORD`
-(alias `ipstb`, or `ANDROID_KEY_ALIAS`) when set, and with the debug key otherwise.
+(alias `cobalt`, or `ANDROID_KEY_ALIAS`) when set, and with the debug key otherwise.
 
 ## Layout
 

@@ -1,0 +1,6 @@
+{"js":{"total_items":"42","max_page_items":14,"selected_item":0,"cur_page":0,"data":[
+ {"id":"501","name":"The Long Harbour","o_name":"The Long Harbour","description":"A ferry captain's last crossing.","year":"2019","director":"A. Smith","actors":"B. Jones, C. Wu","genres_str":"Drama, Thriller","rating_imdb":"7.1","time":"112","screenshot_uri":"/stalker_portal/screenshots/501.jpg","cmd":"eyJ0eXBlIjoibW92aWUiLCJpZCI6NTAxfQ==","is_series":0},
+ {"id":"502","name":"Night Shift","is_series":"1","cmd":"","screenshot_uri":"http://img.example.invalid/502.jpg","year":"N/A","rating_imdb":"N/A","time":0},
+ {"id":"503","name":"Old Style Show","series":[1,2,3],"cmd":"/media/503.mpg","year":"0"},
+ {"name":"no id"}
+]}}

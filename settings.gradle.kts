@@ -14,7 +14,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ipstb"
+rootProject.name = "cobalt"
 
 // Dependency direction: app → {catalog, profiles, player} → stalker-client.
 include(":stalker-client")
