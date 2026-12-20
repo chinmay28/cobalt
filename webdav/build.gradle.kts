@@ -1,0 +1,35 @@
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+}
+
+// Pure Kotlin: a WebDAV share that takes a file in parts (SAND Harbor's), as
+// a client sees it. No Android, so its tests run on the plain JVM.
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+kotlin {
+    explicitApi()
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    api(libs.coroutines.core)
+    api(libs.okhttp)
+
+    testImplementation(project(":webdav-fake"))
+    testImplementation(libs.junit5.api)
+    testImplementation(libs.junit5.params)
+    testRuntimeOnly(libs.junit5.engine)
+    testRuntimeOnly(libs.junit5.launcher)
+    testImplementation(libs.coroutines.test)
+    testImplementation(libs.okhttp.mockwebserver)
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
