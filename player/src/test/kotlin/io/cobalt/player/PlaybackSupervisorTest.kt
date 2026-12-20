@@ -56,6 +56,23 @@ class PlaybackSupervisorTest {
     }
 
     @Test
+    fun `reopen plays what is on again, from a fresh link`() = runTest {
+        val s = supervisor()
+        s.play(one); runCurrent(); s.onPlaying()
+        s.reopen(); runCurrent()
+        assertEquals(listOf("http://s/1/1", "http://s/1/2"), sink.loaded)
+        assertEquals(PlaybackState.Opening(one), s.state.value)
+    }
+
+    @Test
+    fun `reopen with nothing playing does nothing`() = runTest {
+        val s = supervisor()
+        s.reopen(); runCurrent()
+        assertEquals(emptyList<String>(), sink.loaded)
+        assertEquals(PlaybackState.Idle, s.state.value)
+    }
+
+    @Test
     fun `a player error re-fetches the link, with backoff`() = runTest {
         val s = supervisor()
         s.play(one); runCurrent()

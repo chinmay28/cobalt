@@ -113,6 +113,14 @@ public class PlaybackSupervisor(
         job = scope.launch { retry(channel, FailReason.Player(message)) }
     }
 
+    /**
+     * Opens what is playing again, from a fresh link: when it moves to another
+     * screen, or back. Nothing if nothing is playing.
+     */
+    public fun reopen() {
+        item?.let(::play)
+    }
+
     public fun stop() {
         job?.cancel()
         job = null

@@ -110,6 +110,9 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.media3.ui)
+    // Casting from a phone (Google Cast); unused, and never started, on a TV.
+    implementation(libs.cast.framework)
+    implementation(libs.mediarouter)
     implementation(libs.coil.compose)
     implementation(libs.coroutines.android)
 

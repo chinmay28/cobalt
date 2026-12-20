@@ -40,4 +40,8 @@ sealed interface Screen {
 
     /** Video over the whole screen: a phone turns sideways and hides its bars for it. */
     val isFullScreen: Boolean get() = this == Player || this is MediaPlayer
+
+    /** Where the floating cast button shows: wherever there is something to play. */
+    val offersCast: Boolean
+        get() = isFullScreen || this == Browse || this is Library || this == Guide || this == Search
 }

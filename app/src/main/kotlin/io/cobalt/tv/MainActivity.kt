@@ -1,5 +1,15 @@
 package io.cobalt.tv
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import io.cobalt.tv.cast.CastManager
+import io.cobalt.tv.ui.components.CastButton
+import io.cobalt.tv.ui.components.LocalCast
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.view.WindowManager
@@ -54,6 +64,9 @@ class MainActivity : ComponentActivity() {
     /** A TV, driven by the remote, or a phone or tablet, driven by touch. */
     internal val formFactor: FormFactor by lazy { FormFactor.of(this) }
 
+    /** Google Cast, once it has started; null on a TV, or a phone without Play services. */
+    private var cast: CastManager? by mutableStateOf(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // A TV is landscape; a phone turns as it is held, until something plays.
@@ -62,11 +75,31 @@ class MainActivity : ComponentActivity() {
         } else {
             ActivityInfo.SCREEN_ORIENTATION_FULL_USER
         }
+        // Cast, on a phone or tablet with Google Play services: never on a TV.
+        if (formFactor == FormFactor.TOUCH) {
+            CastManager.start(this, ContextCompat.getMainExecutor(this)) { manager ->
+                cast = manager
+                lifecycleScope.launch { snapshotFlow { vm.player }.collect(manager::follow) }
+            }
+        }
+
         setContent {
             CobaltTheme {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val layout = Layout.of(formFactor, maxWidth, maxHeight)
-                    CompositionLocalProvider(LocalLayout provides layout) { AppRoot(vm) }
+                    CompositionLocalProvider(LocalLayout provides layout, LocalCast provides cast) {
+                        AppRoot(vm)
+                        // Floating, where there is something to play; over a
+                        // full-screen player, out of the way of its controls.
+                        val screen = vm.screen
+                        if (screen.offersCast) {
+                            CastButton(
+                                Modifier
+                                    .align(if (screen.isFullScreen) Alignment.TopEnd else Alignment.BottomEnd)
+                                    .padding(16.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
