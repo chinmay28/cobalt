@@ -5,6 +5,17 @@ publishes: when a push to `main` finds a section on top whose version has no
 release yet, `.github/workflows/release.yml` builds the APK and publishes that
 release with it attached. To cut a release, add a section above the others.
 
+## v0.1.11
+
+### "Registered to another box"
+
+A portal that knows the MAC but has it tied to another box's serial number or
+device ID ("Device conflict - device_id mismatch") no longer shows as an
+unregistered MAC. The app says the MAC belongs to another box, quotes the
+portal, and points to the fields to fill in: the serial number, device IDs and
+signature of the box or app that works (in STBEmu, *Settings → Profiles → STB
+Configuration*).
+
 ## v0.1.10
 
 ### Diagnostics on the TV

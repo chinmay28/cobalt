@@ -22,9 +22,17 @@ internal object Parse {
         val o = js.obj() ?: fail(PortalError.MacNotRegistered)
         val status = o.int("status") ?: 0
         if (status != 0) {
-            val message = listOfNotNull(o.text("block_msg"), o.text("msg"), o.text("status_msg"))
+            val msg = o.text("msg")
+            val message = listOfNotNull(o.text("block_msg"), msg, o.text("status_msg"))
                 .joinToString(" ").lowercase()
-            fail(if ("expir" in message) PortalError.AccountExpired else PortalError.MacNotRegistered)
+            fail(
+                when {
+                    "expir" in message -> PortalError.AccountExpired
+                    DEVICE_MISMATCH.containsMatchIn(message) ->
+                        PortalError.DeviceMismatch(msg ?: o.text("status_msg") ?: "device mismatch")
+                    else -> PortalError.MacNotRegistered
+                },
+            )
         }
         val timeout = o.int("watchdog_timeout")?.takeIf { it > 0 } ?: DEFAULT_WATCHDOG_SECONDS
         return AccountInfo(endpoint = endpoint, accountId = o.text("id"), watchdogTimeoutSeconds = timeout)
@@ -107,4 +115,7 @@ internal object Parse {
     }
 
     const val DEFAULT_WATCHDOG_SECONDS = 60
+
+    /** How portals word "this MAC belongs to another box": a device id, serial or signature that does not match. */
+    private val DEVICE_MISMATCH = Regex("(device|serial|signature|\\bsn\\b)[^.]*(mismatch|conflict|not match|invalid)|device conflict")
 }

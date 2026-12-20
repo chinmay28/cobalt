@@ -22,11 +22,12 @@ public class RetryPolicy(
     }
 
     /**
-     * Whether a portal error is worth another try. A refused MAC, an expired
+     * Whether a portal error is worth another try. A refused MAC or device, an expired
      * account or the stream limit will say the same again.
      */
     public fun isTransient(error: PortalError): Boolean = when (error) {
         PortalError.MacNotRegistered, PortalError.AccountExpired, PortalError.TooManyConnections -> false
+        is PortalError.DeviceMismatch -> false
         else -> true
     }
 }

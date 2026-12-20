@@ -72,6 +72,10 @@ class ParseTest {
         assertEquals(120, Parse.profile(js("profile_ok.json"), "e").watchdogTimeoutSeconds)
         assertEquals(PortalError.MacNotRegistered, errorOf { Parse.profile(js("profile_blocked.json"), "e") })
         assertEquals(PortalError.AccountExpired, errorOf { Parse.profile(js("profile_expired.json"), "e") })
+        assertEquals(
+            PortalError.DeviceMismatch("Device conflict - device_id mismatch"),
+            errorOf { Parse.profile(js("profile_device_mismatch.json"), "e") },
+        )
         assertEquals(PortalError.MacNotRegistered, errorOf { Parse.profile(Json.parseToJsonElement("null"), "e") })
     }
 

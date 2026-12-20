@@ -59,7 +59,7 @@ fun LoginFailedScreen(vm: AppViewModel, profile: Profile, error: PortalError) {
         Logo(64.dp)
         Text(message.title, style = Sand.H1, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
         Lede(message.body)
-        if (error == PortalError.MacNotRegistered || error == PortalError.AccountExpired) {
+        if (error == PortalError.MacNotRegistered || error == PortalError.AccountExpired || error is PortalError.DeviceMismatch) {
             MacBoxes(MacEntry.boxes(MacEntry.digitsOf(profile.mac)), small = true)
             Text("Sent as a ${profile.model}", style = Sand.Small, modifier = Modifier.padding(top = 8.dp, bottom = 10.dp))
         }

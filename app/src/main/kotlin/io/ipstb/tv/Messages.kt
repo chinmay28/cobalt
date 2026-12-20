@@ -25,6 +25,12 @@ object Messages {
             "Your subscription has expired",
             "The portal says this account has expired. Renew it with your provider, then try again.",
         )
+        is PortalError.DeviceMismatch -> Message(
+            "This MAC is registered to another box",
+            "The portal knows this MAC but not this box's IDs (it said: \u201c${error.message.take(80)}\u201d). " +
+                "Enter the serial number, device IDs and signature it was registered with, from the box or " +
+                "app that works. In STBEmu: Settings \u2192 Profiles \u2192 STB Configuration.",
+        )
         PortalError.TooManyConnections -> Message(
             "Too many screens",
             "This account is already streaming on as many devices as it allows. Stop playback on " +

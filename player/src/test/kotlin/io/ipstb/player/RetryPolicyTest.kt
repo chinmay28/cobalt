@@ -19,6 +19,7 @@ class RetryPolicyTest {
         assertTrue(p.isTransient(PortalError.Http(502)))
         assertTrue(p.isTransient(PortalError.Network(java.io.IOException())))
         assertFalse(p.isTransient(PortalError.TooManyConnections))
+        assertFalse(p.isTransient(PortalError.DeviceMismatch("Device conflict - device_id mismatch")))
         assertFalse(p.isTransient(PortalError.MacNotRegistered))
     }
 
