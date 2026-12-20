@@ -34,7 +34,12 @@ import io.cobalt.tv.browse.CategoryBook
 import io.cobalt.tv.browse.CategoryEntry
 import io.cobalt.tv.browse.CategoryPrefs
 import io.cobalt.tv.browse.CategoryShelf
+import io.cobalt.tv.browse.EpisodeOrder
+import io.cobalt.tv.browse.Left
+import io.cobalt.tv.browse.Neighbours
 import io.cobalt.tv.browse.RecentChannels
+import io.cobalt.tv.browse.Resume
+import io.cobalt.tv.browse.ResumeBook
 import io.cobalt.tv.save.DownloadPlan
 import io.cobalt.tv.save.DownloadPlanner
 import io.cobalt.tv.save.PlanTarget
@@ -98,6 +103,14 @@ sealed interface CategoryList {
     data object Live : CategoryList
     data class Media(val section: MediaSection) : CategoryList
 }
+
+/** What the film player knows of what it is playing, besides the picture. */
+data class MediaContext(
+    /** What it belongs to: "Harbour Lights · Season 1"; empty for a film. */
+    val under: String = "",
+    /** The episodes before and after it, once they are known. */
+    val neighbours: Neighbours = Neighbours(),
+)
 
 /** Whether the channel list is being fetched, and how the last fetch went. */
 sealed interface CatalogStatus {
@@ -219,8 +232,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var previousChannel: Channel? = null
     private var resumeOnForeground: Playable? = null
 
-    /** Where each film or episode was left, by id, to start there next time. */
+    /**
+     * Where a catch-up programme, a song or a track was left, by id, to start
+     * there next time, for as long as the portal is open. Films and episodes
+     * are kept on the device instead ([resume]).
+     */
     private val positions = HashMap<String, Long>()
+
+    /** The films and episodes left part-way on the open portal, the one left last first. */
+    val resume: StateFlow<List<Resume>> =
+        snapshotFlow { session }
+            .flatMapLatest { s -> s?.let { graph.resume.entries(it.profile.id) } ?: flowOf(emptyList()) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    init {
+        // The list of what was left part-way, when it is the one on show, follows what is left.
+        viewModelScope.launch { resume.collect { followResume() } }
+        // Played to its end: next time it starts from the top, and it is no longer part-way.
+        viewModelScope.launch {
+            snapshotFlow { player }.flatMapLatest { it.state }.collect { state ->
+                val done = (state as? PlaybackState.Ended)?.item ?: return@collect
+                positions.remove(done.id)
+                session?.let { graph.resume.drop(it.profile.id, done.id) }
+            }
+        }
+    }
 
     init {
         // Open where the user left off, as a set-top box does.
@@ -260,6 +296,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             graph.catalog.clear(profile.id)
             graph.categories.forget(profile.id)
             graph.recents.forget(profile.id)
+            graph.resume.forget(profile.id)
             showToast("Removed ${profile.name}")
         }
     }
@@ -369,7 +406,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         session = null
         library = null
         guide = null
+        grid = null
         search = null
+        neighboursJob?.cancel()
+        mediaContext = MediaContext()
         account = null
         positions.clear()
         catalogStatus = CatalogStatus.Idle
@@ -424,6 +464,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleHidden(list: CategoryList, id: String, title: String) {
         val scope = scopeOf(list) ?: return
         showToast(if (graph.categories.toggleHidden(scope, id)) "$title hidden" else "$title shown again")
+    }
+
+    /** A pinned category one place up ([by] below 0) or down among the pinned ones on show. */
+    fun movePinned(list: CategoryList, id: String, by: Int) {
+        val scope = scopeOf(list) ?: return
+        val onShow = when (list) {
+            CategoryList.Live -> liveShelf.value.pinned.map { it.id }
+            is CategoryList.Media -> library?.ui?.value?.takeIf { it.section == list.section }?.categories?.map { it.id }.orEmpty()
+        }.toSet()
+        graph.categories.move(scope, id, by) { it in onShow }
+    }
+
+    /**
+     * ≡ Menu: the categories of the list on show, to pick from and to set
+     * out; pressed again, puts them away. Settings where there are none.
+     */
+    fun menu() {
+        val here = screen
+        when {
+            categorySheet != null -> closeCategories()
+            dialog != null || here is Screen.Settings -> Unit
+            here == Screen.Browse || here == Screen.Player -> editCategories(CategoryList.Live)
+            here is Screen.Library && here.section.hasCategories -> editCategories(CategoryList.Media(here.section))
+            else -> openSettings()
+        }
     }
 
     private fun scopeOf(list: CategoryList): String? {
@@ -544,37 +609,129 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.Browse
     }
 
-    /** OK on something in a media list: plays it, or opens it. */
-    fun activateMedia(item: MediaItem) {
-        val toPlay = library?.activate(item) ?: return
-        playMedia(toPlay)
+    /**
+     * A category of the section on show: one of the portal's, or what was
+     * left part-way in the section ([ResumeBook.CATEGORY_ID]).
+     */
+    fun selectMediaCategory(id: String) {
+        val browser = library ?: return
+        val section = browser.ui.value?.section ?: return
+        if (id == ResumeBook.CATEGORY_ID) {
+            browser.showLocal(id, ResumeBook.CATEGORY_TITLE, leftPartWay(section))
+        } else {
+            browser.selectCategory(id)
+        }
     }
 
-    fun playMedia(item: MediaItem) = playFullScreen(item)
+    private fun leftPartWay(section: MediaSection): List<MediaItem> = resume.value.filter { it.item.section == section }.map { it.item }
+
+    /** Keeps the list of what was left part-way up to date while it is the one on show; empty, it gives way. */
+    private fun followResume() {
+        val browser = library ?: return
+        val ui = browser.ui.value ?: return
+        if (ui.categoryId != ResumeBook.CATEGORY_ID) return
+        val items = leftPartWay(ui.section)
+        if (items.isEmpty()) {
+            ui.categories.firstOrNull()?.let { browser.selectCategory(it.id) }
+        } else {
+            browser.showLocal(ResumeBook.CATEGORY_ID, ResumeBook.CATEGORY_TITLE, items)
+        }
+    }
+
+    /** OK on something in a media list: plays it, or opens it. */
+    fun activateMedia(item: MediaItem) {
+        val browser = library ?: return
+        val before = browser.ui.value
+        val toPlay = browser.activate(item) ?: return
+        // What it belongs to: the titles opened to reach it, not the category or a search.
+        val opened = before?.stack?.drop(1)?.filterNot { it.found }?.joinToString(" · ") { it.title }.orEmpty()
+        val kept = resume.value.firstOrNull { it.item.id == toPlay.id }
+        playMedia(toPlay, under = opened.ifEmpty { kept?.under.orEmpty() }, shown = before?.top)
+    }
+
+    /** Plays [item] full screen. [shown] is the list it was picked from, where its neighbours are looked for first. */
+    fun playMedia(item: MediaItem, under: String = "", shown: Level? = null) {
+        playFullScreen(item, under)
+        findNeighbours(item, shown)
+    }
+
+    /** What the film player is playing belongs to, and what plays before and after it. */
+    var mediaContext: MediaContext by mutableStateOf(MediaContext())
+        private set
+
+    private var neighboursJob: Job? = null
+
+    private fun findNeighbours(item: MediaItem, shown: Level?) {
+        neighboursJob?.cancel()
+        val s = session ?: return
+        if (!EpisodeOrder.inRun(item)) return
+        neighboursJob = viewModelScope.launch {
+            val found = EpisodeOrder(s.portal).around(item, shown?.items.orEmpty(), shown?.done == true)
+            if (player.state.value.item?.id == item.id) mediaContext = mediaContext.copy(neighbours = found)
+        }
+    }
+
+    /**
+     * The episode after the one in the film player ([step] above 0), or the
+     * one before it, in its place. False where there is none.
+     */
+    fun stepEpisode(step: Int): Boolean {
+        if (screen !is Screen.MediaPlayer) return false
+        val to = (if (step > 0) mediaContext.neighbours.next else mediaContext.neighbours.previous) ?: return false
+        rememberPosition()
+        mediaContext = MediaContext(mediaContext.under)
+        start(to, again = true)
+        findNeighbours(to, library?.ui?.value?.top)
+        return true
+    }
 
     /** Plays a film, episode or catch-up programme full screen, from where it was left. */
-    private fun playFullScreen(item: Playable) {
+    private fun playFullScreen(item: Playable, under: String = "") {
         val from = screen.takeUnless { it is Screen.MediaPlayer } ?: return
-        if (player.item?.id != item.id || player.state.value is PlaybackState.Failed || player.state.value is PlaybackState.Ended) {
-            player.play(item)
-            positions[item.id]?.let { resumeAt(item, it) }
-        }
+        start(item)
+        mediaContext = MediaContext(under)
         screen = Screen.MediaPlayer(from)
+    }
+
+    /** Opens [item] from where it was left, unless it is what is playing already and [again] is not asked. */
+    private fun start(item: Playable, again: Boolean = false) {
+        val state = player.state.value
+        if (!again && player.item?.id == item.id && state !is PlaybackState.Failed && state !is PlaybackState.Ended) return
+        player.play(item)
+        leftAt(item)?.let { resumeAt(item, it) }
     }
 
     /** Back from the film player: remembers where it was left, and stops it. */
     fun closeMediaPlayer(from: Screen.MediaPlayer) {
         rememberPosition()
+        neighboursJob?.cancel()
         player.stopPlayback()
         screen = from.returnTo
+    }
+
+    /** Whether where [item] is left is kept on the device: a film or an episode. */
+    private fun kept(item: Playable): Boolean = item is MediaItem && item.section in ResumeBook.SECTIONS
+
+    private fun leftAt(item: Playable): Long? {
+        val s = session ?: return null
+        return if (kept(item)) graph.resume.position(s.profile.id, item.id) else positions[item.id]
     }
 
     private fun rememberPosition() {
         val item = player.item ?: return
         if (item.isLive) return
         val (at, length) = player.position()
-        // Near the end counts as watched: next time starts from the top.
-        if (length > 0 && at > length - 60_000) positions.remove(item.id) else if (at > 10_000) positions[item.id] = at
+        val s = session
+        if (item is MediaItem && kept(item) && s != null) {
+            graph.resume.left(s.profile.id, item, at, length, mediaContext.under, System.currentTimeMillis())
+            return
+        }
+        when (Left.of(at, length)) {
+            // At the end counts as watched: next time starts from the top.
+            Left.FINISHED -> positions.remove(item.id)
+            Left.PART_WAY -> positions[item.id] = at
+            Left.BARELY_STARTED -> Unit
+        }
     }
 
     /** Seeks to [at] once [item] is playing, unless something else is by then. */
@@ -611,10 +768,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var guide: GuideBrowser? by mutableStateOf(null)
         private set
 
+    /** Every channel's next few hours at once, for the guide as a grid. */
+    var grid: GridGuide? by mutableStateOf(null)
+        private set
+
+    /**
+     * The guide as every channel against the clock (true) or one channel's
+     * day (false), as last chosen; null until it is, when the screen shows
+     * what suits it.
+     */
+    var guideGrid: Boolean? by mutableStateOf(graph.views.guideGrid)
+        private set
+
+    fun showGuideGrid(on: Boolean) {
+        guideGrid = on
+        graph.views.guideGrid = on
+    }
+
+    /** One channel's day, from its row of the grid. */
+    fun showChannelDay(channel: Channel) {
+        guide?.show(channel)
+        showGuideGrid(false)
+    }
+
+    /** The library's titles as a wall of posters or a list, as last chosen; null until it is. */
+    var posterWall: Boolean? by mutableStateOf(graph.views.posterWall)
+        private set
+
+    fun showPosterWall(on: Boolean) {
+        posterWall = on
+        graph.views.posterWall = on
+    }
+
     /** The guide, at [channel], or at the channel playing, or the first in the list. */
     fun openGuide(channel: Channel? = null) {
         val s = session ?: return
         val browser = guide ?: GuideBrowser(s.portal, viewModelScope).also { guide = it }
+        if (grid == null) grid = GridGuide(s.portal, viewModelScope)
         val at = channel ?: player.channel ?: guide?.ui?.value?.channel ?: channelsInGenre.value.firstOrNull() ?: allChannels.value.firstOrNull() ?: return
         browser.show(at)
         screen = Screen.Guide
@@ -661,7 +851,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** OK on a film found: plays it. On a series: opens it in the series section. */
     fun openFound(item: MediaItem) {
         val s = session ?: return
-        if (item.playable) return playFullScreen(item)
+        if (item.playable) return playMedia(item)
         val browser = library ?: LibraryBrowser(s.portal, viewModelScope).also { library = it }
         browser.search(item.section, search?.ui?.value?.query ?: item.title)
         browser.activate(item)
@@ -868,7 +1058,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         resumeOnForeground = null
         if (session == null) return
         player.play(item)
-        if (!item.isLive) positions[item.id]?.let { resumeAt(item, it) }
+        if (!item.isLive) leftAt(item)?.let { resumeAt(item, it) }
     }
 
     // ----------------------------------------------------------------------

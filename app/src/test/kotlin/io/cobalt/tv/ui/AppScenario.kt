@@ -127,6 +127,31 @@ abstract class AppScenario {
         rule.waitUntil(8_000) { vm.toast == null }
     }
 
+    /**
+     * A key of the remote sent the way the device sends it, through the
+     * window: what the screen does not take reaches the activity, where
+     * ≡ Menu, the Guide key and the digits are.
+     */
+    protected fun remote(keyCode: Int) {
+        rule.runOnUiThread {
+            rule.activity.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, keyCode))
+            rule.activity.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, keyCode))
+        }
+        rule.waitForIdle()
+    }
+
+    /** Time for what arrives off the main thread, a picture read and drawn, to be on the screen. */
+    protected fun settle(millis: Long = 1_500) {
+        val until = System.currentTimeMillis() + millis
+        while (System.currentTimeMillis() < until) {
+            Thread.sleep(100)
+            rule.waitForIdle()
+        }
+    }
+
+    /** The app's long-lived pieces: for a scenario to put something in place before the screen shows it. */
+    protected val graph get() = ApplicationProvider.getApplicationContext<CobaltApp>().graph
+
     /** The remote's Back. */
     protected fun back() {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }

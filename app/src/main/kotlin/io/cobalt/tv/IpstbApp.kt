@@ -21,6 +21,8 @@ import io.cobalt.tv.browse.CategoryBook
 import io.cobalt.tv.browse.KeyValue
 import io.cobalt.tv.browse.PrefsKeyValue
 import io.cobalt.tv.browse.RecentChannels
+import io.cobalt.tv.browse.ResumeBook
+import io.cobalt.tv.browse.ViewChoices
 import io.cobalt.transfers.SourceProbe
 import io.cobalt.transfers.TransferManager
 import io.cobalt.tv.save.KeystoreSecrets
@@ -70,6 +72,12 @@ class AppGraph(context: Context) {
 
     /** The channels watched last on each portal, and the list it was left on. */
     val recents = RecentChannels(places)
+
+    /** The films and episodes left part-way on each portal, and where. */
+    val resume = ResumeBook(places)
+
+    /** Which of two ways the guide and the library were last looked at. */
+    val views = ViewChoices(places)
 
     // --- Saving to SAND: films, folders and recordings, sent as they are read.
 

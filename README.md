@@ -12,7 +12,9 @@ Use only with an IPTV provider you are subscribed to.
 | | |
 |---|---|
 | ![Channels](docs/screenshots/7-browse-playing.png) | ![Player](docs/screenshots/6-player.png) |
-| ![Categories, pinned and hidden](docs/screenshots/24-category-sheet.png) | ![The library, searched from inside a category](docs/screenshots/25-video-club-search.png) |
+| ![The guide, every channel against the clock](docs/screenshots/26-guide-grid.png) | ![Categories: pinned, put in order, hidden](docs/screenshots/24-category-sheet.png) |
+| ![The library as a wall of posters](docs/screenshots/11-video-club.png) | ![Continue watching](docs/screenshots/27-continue-watching.png) |
+| ![An episode, with the ones either side of it](docs/screenshots/28-next-episode.png) | ![The library, searched from inside a category](docs/screenshots/25-video-club-search.png) |
 | ![MAC keypad](docs/screenshots/3-mac-keypad.png) | ![MAC not registered](docs/screenshots/9-mac-not-registered.png) |
 
 On a phone, the same app lays itself out for a finger:
@@ -20,6 +22,7 @@ On a phone, the same app lays itself out for a finger:
 | | | | |
 |---|---|---|---|
 | ![Channels on a phone](docs/screenshots/p2-browse.png) | ![Categories on a phone](docs/screenshots/p11-categories.png) | ![Guide on a phone](docs/screenshots/p3-guide.png) | ![The library on a phone](docs/screenshots/p4-video-club.png) |
+| ![Live TV full screen on a phone](docs/screenshots/p12-player.png) | ![A film on a phone](docs/screenshots/p14-film-player.png) | ![The grid guide on a phone](docs/screenshots/p13-guide-grid.png) | ![Search on a phone](docs/screenshots/p5-search.png) |
 
 Films, whole series and live recordings can be **saved straight to
 [SAND Harbor](https://github.com/chinmay28/SandHarbor)** on your network, in the background:
@@ -68,7 +71,9 @@ gets touch:
   previous channel, pause and next channel in the middle of the picture, the way back at the top
   left, and Favourite, Record, Last, Guide and Stop under the banner. Swipe up or down for the
   next or previous channel.
-- **A film or episode**: tap for the bar; tap or drag along it to seek, or use ⟲ 10 s and 30 s ⟳.
+- **A film or episode**: tap for the controls, the same round ones as live TV: back 10 seconds,
+  pause and on 30 seconds in the middle of the picture, the way back at the top left. Tap or drag
+  along the bar to seek. An episode has the one before and the one after as buttons under the bar.
 - **Cast** to a Chromecast or Google TV with the floating cast button (phones and tablets with Google
   Play services). What is playing moves to the TV, and channels and films you choose then play there;
   Stop casting brings it back to the phone. The TV fetches the stream itself, without the MAG headers
@@ -86,8 +91,9 @@ with the channel you watched last playing in the preview.
 phone), with Settings and what is being saved beside them, so each is one step from any other.
 
 **Categories** can be many. Hold OK on one (long-press on a phone) to **pin** it to the top of the
-list; *Pin & hide…* under the list (the *Categories* chip on a phone) opens all of them, to find
-one by name, pin it, or **hide** it. A hidden live category's channels leave *All* too; search and
+list; **≡ Menu** on the remote, or *Pin & hide…* under the list (the *Categories* chip on a phone),
+opens all of them, to find one by name, pin it, move a pinned one **up or down** (▲ ▼ beside it), or
+**hide** it. ≡ Menu opens the same list over the picture while a channel plays full screen. A hidden live category's channels leave *All* too; search and
 channel numbers still find them. Each category says how many channels it has. **Recent** lists the
 channels you watched last, and the portal reopens on the list you left it on. Left from the
 channels goes back to the category you chose, Right to the channel you were on. Pins and hidden
@@ -95,15 +101,33 @@ categories are kept per portal, for live TV and for each section of the library.
 
 **Library** opens the portal's other sections: Video club, Series, Radio, Karaoke and Audio club,
 whichever the portal offers. Categories down the left, titles in the middle (more load as you
-scroll), the focused title's poster and details on the right. OK plays a film or opens a series into
+scroll), the focused title's details on the right. On a TV, where the portal has posters for at
+least half of what is listed, the titles are a **wall of posters**; *List* and *Posters* beside the
+search switch between the two, and the choice is remembered. OK plays a film or opens a series into
 its seasons and episodes; Back goes up a level, then to live TV. **Search Video club** (or whichever
 section is open) is beside the list at every level, inside a category or a series: it looks through
-the whole section, and Back returns to where you were. A film left part-way starts where you left
-it next time.
+the whole section, and Back returns to where you were.
 
-**Guide** shows a channel's whole day, back as far as the portal keeps it for catch-up (⟲) and on
-to tomorrow. OK on a programme on now watches the channel; on one that has ended, plays it back from
-the portal's archive; hold OK on the one on now to start it from the beginning.
+A film or episode left part-way is remembered **on the device, with the app closed too**, and starts
+there next time. **Continue watching** is the first category of the Video club and of Series once
+there is something in it, the last left first, each with how much is left; a title left part-way
+has the same mark wherever it is listed. One watched to its end (the last minute or so) leaves the
+list. The last thirty are kept per portal, and go with the portal when it is deleted.
+
+**Episodes follow on.** While an episode plays, ▼ goes to the one before and the one after, by
+name, under the bar, and Channel ▲▼ steps to them without it. When an episode ends, *Next:* and
+its name is the first thing offered, one press away; nothing starts by itself. The episodes are the
+season's own, in the portal's order, and stop at the season's end.
+
+**Guide** on a TV is a **grid**: the channels of the list you were on down the side, the next three
+hours across, each programme as wide as it is long and what is on now filled as far as now. OK on a
+programme on now watches the channel; hold OK for that channel's whole day. *One channel* (the
+default on a phone, where *All channels* is a tap away) shows a channel's day, back as far as the
+portal keeps it for catch-up (⟲) and on to tomorrow: OK on a programme on now watches the channel;
+on one that has ended, plays it back from the portal's archive; hold OK on the one on now to start
+it from the beginning. The view last chosen is remembered. The grid asks the portal for every
+channel's guide at once; where a portal does not answer that, or has more than 1500 channels, each
+row shows its channel's now and next instead.
 
 Hold OK on a channel to make it a **favourite** (★). Favourites are kept on the portal, so every box
 on the account shares them; **★ Favourites** under *All* lists them.
@@ -157,13 +181,13 @@ On the Fire TV remote:
 
 | Key | Channel list | Live, full screen | Film or episode |
 |---|---|---|---|
-| D-pad | Categories (left), channels; ▲ from the top of a list for Live TV · Guide · Library · Search | ▲▼ next / previous channel | ◀ back 10 s, ▶ on 30 s, ▲▼ show the bar |
+| D-pad | Categories (left), channels; ▲ from the top of a list for Live TV · Guide · Library · Search | ▲▼ next / previous channel | ◀ back 10 s, ▶ on 30 s, ▲ show the bar, ▼ the episodes either side |
 | Select | Watch full screen | Show or hide the channel banner | Pause / play |
 | Hold Select | On a channel: favourite, or not. On a category: pin, or unpin | Record the channel | |
 | ▶❚❚ | Last channel | Last channel | Pause / play |
 | ◀◀ ▶▶ | Previous / next channel | Previous / next channel | Back 10 s / on 30 s |
-| Channel ▲▼ | Next / previous channel | Next / previous channel | |
-| ≡ Menu | Settings | Settings | Show the bar |
+| Channel ▲▼ | Next / previous channel | Next / previous channel | Next / previous episode |
+| ≡ Menu | Categories: find, pin, order, hide (in the library too) | Categories, over the picture | Show the bar |
 | Guide | The guide | The guide | |
 | Live | | Back to the channel list | |
 | 0–9 (Fire TV Edition) | Jump to that channel number | Jump to that channel number | |

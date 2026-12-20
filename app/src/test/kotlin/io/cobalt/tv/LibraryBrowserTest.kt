@@ -259,4 +259,49 @@ class LibraryBrowserTest {
         assertEquals(listOf("“lights”"), b.ui.value!!.path)
         assertFalse(b.back())
     }
+
+    @Test
+    fun `a list of the app's own is shown whole, and nothing is asked for it`() = runTest {
+        val (b, lib) = browser()
+        b.open(MediaSection.VOD)
+        runCurrent()
+        val asked = lib.asked.size
+        val left = b.ui.value!!.top.items.take(2)
+
+        b.showLocal("cobalt:continue", "Continue watching", left)
+        runCurrent()
+        val ui = b.ui.value!!
+        assertEquals("cobalt:continue", ui.categoryId)
+        assertEquals(listOf("Continue watching"), ui.path)
+        assertEquals(left, ui.top.items)
+        assertTrue(ui.top.done)
+        b.loadMore(); runCurrent()
+        assertEquals(asked, lib.asked.size)
+
+        // A portal's category takes over as any other would.
+        b.selectCategory("5")
+        runCurrent()
+        assertEquals("5", b.ui.value!!.categoryId)
+        assertEquals(3, b.ui.value!!.top.items.size)
+    }
+
+    @Test
+    fun `the app's own list changing leaves what was opened from it open`() = runTest {
+        val (b, _) = browser()
+        b.open(MediaSection.VOD)
+        runCurrent()
+        val series = MediaItem(MediaSection.VOD, "9", "Night Shift", null, MediaKind.SERIES, MediaQuery(MediaSection.VOD, categoryId = "*"))
+        val film = b.ui.value!!.top.items[0]
+        b.showLocal("cobalt:continue", "Continue watching", listOf(series, film))
+        assertNull(b.activate(series))
+        runCurrent()
+        assertEquals(listOf("Continue watching", "Night Shift"), b.ui.value!!.path)
+
+        // One fewer left part-way, while the series is open.
+        b.showLocal("cobalt:continue", "Continue watching", listOf(series))
+        assertEquals(listOf("Continue watching", "Night Shift"), b.ui.value!!.path)
+        assertEquals(listOf("Season 1", "Season 2"), b.ui.value!!.top.items.map { it.title })
+        assertTrue(b.back())
+        assertEquals(listOf(series), b.ui.value!!.top.items)
+    }
 }

@@ -76,8 +76,9 @@ private val time = TimeText()
 
 /**
  * Full screen. Up and Down change channel; OK shows the channel's banner
- * (and hides it); Back hides the banner, then returns to the list with the
- * channel still playing.
+ * (and hides it); ≡ Menu opens the categories, to change which list Up and
+ * Down step through; Back hides the banner, then returns to the list with
+ * the channel still playing.
  *
  * Under a finger a tap shows the controls instead: previous, pause and next
  * in the middle of the picture, the way back at its top, and the rest under
@@ -99,7 +100,7 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
     val jobs by vm.transfers.collectAsState()
     val recording = vm.recordingOf(channel, jobs)
     // The record dialog takes the remote's focus; closing it hands it back.
-    val asking = vm.dialog != null
+    val asking = vm.dialog != null || vm.categorySheet != null
     LaunchedEffect(asking) {
         if (asking) return@LaunchedEffect
         // The key that opened the dialog was let go inside it.
@@ -158,9 +159,6 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
                         // Held: record this channel. The banner is for the press that is let go.
                         e.nativeKeyEvent.repeatCount == 1 && pressed -> { held = true; vm.askRecord(); true }
                         else -> true
-                    }
-                    Key.Menu -> {
-                        if (failed) false else { if (banner) banner = false else showBanner(); true }
                     }
                     Key.DirectionLeft, Key.DirectionRight -> !failed
                     else -> false
@@ -339,7 +337,7 @@ private fun Banner(
                 Spacer(Modifier.weight(1f))
             }
             if (touchControls == null) {
-                Text("▲▼ Channel    OK Hide    Hold OK Record    ▶❚❚ Last channel    ≡ Settings    Back List", style = Cobalt.Small.copy(color = Cobalt.Faint))
+                Text("▲▼ Channel    OK Hide    Hold OK Record    ▶❚❚ Last channel    ≡ Categories    Back List", style = Cobalt.Small.copy(color = Cobalt.Faint))
             }
         }
         touchControls?.invoke()
@@ -375,9 +373,9 @@ private fun Transport(paused: Boolean, onPrevious: () -> Unit, onPause: () -> Un
     }
 }
 
-/** A round button over the picture, with a drawn sign rather than a word. */
+/** A round button over the picture, with a drawn sign rather than a word; [caption] is a few characters under the sign. */
 @Composable
-internal fun RoundButton(glyph: Glyph, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 58.dp) {
+internal fun RoundButton(glyph: Glyph, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 58.dp, caption: String? = null) {
     CobaltSurface(
         onClick = onClick,
         modifier = modifier.semantics { contentDescription = label },
@@ -387,7 +385,16 @@ internal fun RoundButton(glyph: Glyph, label: String, onClick: () -> Unit, modif
         border = Color(0x55FFFFFF),
         focusedScale = 1.05f,
     ) {
-        Box(Modifier.size(size), contentAlignment = Alignment.Center) { Icon(glyph, size = size * 0.42f, tint = Cobalt.Text) }
+        Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+            if (caption == null) {
+                Icon(glyph, size = size * 0.42f, tint = Cobalt.Text)
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(glyph, size = size * 0.34f, tint = Cobalt.Text)
+                    Text(caption, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                }
+            }
+        }
     }
 }
 

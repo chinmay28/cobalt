@@ -1,6 +1,7 @@
 package io.cobalt.tv.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.isFocused
 import io.cobalt.player.item
 import io.cobalt.profiles.ProfileDraft
 import io.cobalt.stalker.Catchup
@@ -14,7 +15,7 @@ import android.os.Looper
 import org.robolectric.Shadows.shadowOf
 import java.time.Duration
 
-/** Favourites kept on the portal, the full guide with catch-up, and search. */
+/** Favourites kept on the portal, the guide as a grid and as a channel's day with catch-up, and search. */
 @OptIn(ExperimentalTestApi::class)
 class GuideAndSearchTest : AppScenario() {
 
@@ -32,16 +33,31 @@ class GuideAndSearchTest : AppScenario() {
         val news = vm.channelsInGenre.value.first { it.name == "Harbour News 24" }
         rule.runOnUiThread { vm.toggleFavourite(news) }
         rule.waitUntil(10_000) { portal.favourites == listOf("201", "101") }
-        rule.runOnUiThread { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4)) }
-        rule.waitUntil(5_000) { vm.toast == null }
+        // The note that says so comes once the portal has answered; then it is waited out.
+        rule.waitUntil(10_000) { vm.toast != null }
+        quiet()
         press("★ Favourites")
         rule.waitUntil(10_000) { vm.channelsInGenre.value.map { it.name } == listOf("Harbour News 24", "Sport One") }
         assertEquals(FavouritesBook.GENRE_ID, vm.selectedGenreId)
         shot("13-favourites")
 
-        // The guide opens at a channel's day; the news channels keep three days.
+        // On a TV the guide opens as a grid: the list's channels down the side, the next hours across.
+        press("All")
+        rule.waitUntil(10_000) { vm.selectedGenreId == "*" }
         press("Guide")
         rule.waitUntil(10_000) { vm.screen == Screen.Guide }
+        rule.waitUntil(10_000) { vm.grid?.ui?.value?.programmes != null }
+        assertEquals(null, vm.guideGrid)
+        waitForText("Match of the Week")
+        waitForText("The Lighthouse Keeper")
+        waitForText("Goals Round-up")
+        quiet()
+        shot("26-guide-grid")
+
+        // Hold OK on a programme is its channel's whole day; the news channels keep three days.
+        rule.waitUntil(10_000) { rule.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
+        holdOk()
+        rule.waitUntil(10_000) { vm.guideGrid == false }
         waitForText("Catch-up: 3 days")
         waitForText("Morning Bulletin")
         quiet()

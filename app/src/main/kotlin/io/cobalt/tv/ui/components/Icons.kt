@@ -21,7 +21,7 @@ import androidx.tv.material3.LocalContentColor
  * strokes on a square, so it is sharp at any size and takes the colour of
  * the text beside it.
  */
-enum class Glyph { TV, GUIDE, LIBRARY, SEARCH, SETTINGS, LIST, PIN, PREVIOUS, NEXT, PLAY, PAUSE, STOP, BACK }
+enum class Glyph { TV, GUIDE, LIBRARY, SEARCH, SETTINGS, LIST, PIN, PREVIOUS, NEXT, PLAY, PAUSE, STOP, BACK, REWIND, FORWARD, UP, DOWN, GRID }
 
 @Composable
 fun Icon(glyph: Glyph, modifier: Modifier = Modifier, size: Dp = 22.dp, tint: Color = LocalContentColor.current) {
@@ -89,6 +89,27 @@ private fun DrawScope.draw(glyph: Glyph, tint: Color) {
         Glyph.BACK -> {
             stroke(0.62f, 0.2f, 0.32f, 0.5f)
             stroke(0.32f, 0.5f, 0.62f, 0.8f)
+        }
+        Glyph.REWIND -> {
+            fill(0.5f, 0.22f, 0.5f, 0.78f, 0.1f, 0.5f)
+            fill(0.9f, 0.22f, 0.9f, 0.78f, 0.5f, 0.5f)
+        }
+        Glyph.FORWARD -> {
+            fill(0.1f, 0.22f, 0.1f, 0.78f, 0.5f, 0.5f)
+            fill(0.5f, 0.22f, 0.5f, 0.78f, 0.9f, 0.5f)
+        }
+        Glyph.UP -> {
+            stroke(0.2f, 0.62f, 0.5f, 0.32f)
+            stroke(0.5f, 0.32f, 0.8f, 0.62f)
+        }
+        Glyph.DOWN -> {
+            stroke(0.2f, 0.38f, 0.5f, 0.68f)
+            stroke(0.5f, 0.68f, 0.8f, 0.38f)
+        }
+        Glyph.GRID -> listOf(0.14f, 0.56f).forEach { y ->
+            listOf(0.14f, 0.56f).forEach { x ->
+                drawRoundRect(tint, at(x, y), Size(0.3f * s, 0.3f * s), CornerRadius(s * 0.05f))
+            }
         }
     }
 }

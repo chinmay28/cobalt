@@ -326,7 +326,8 @@ The modules, contracts and rules above are what the code does. Where it differs:
 - **Categories** (`browse/`). Three small pieces, each tested on its own:
   `CategoryPrefs` / `CategoryShelf` are pure: what is pinned and hidden, and `arrange`, which
   sets a portal's categories out as *fixed* (All, Favourites, Recent), *pinned* in the order
-  they were pinned, the *rest* in the portal's order, and *hidden*. `CategoryBook` keeps the
+  they were pinned or since moved into (`CategoryPrefs.moved` swaps one past its nearest pinned
+  neighbour that the portal still has), the *rest* in the portal's order, and *hidden*. `CategoryBook` keeps the
   prefs per scope (`categories/<profile>/itv`, `…/vod`, …) in a `KeyValue` store (shared
   preferences; a map in tests) and publishes each scope as a `StateFlow`. `RecentChannels`
   keeps the last twenty channels watched, newest first, and the list the portal was left on.
@@ -345,13 +346,47 @@ The modules, contracts and rules above are what the code does. Where it differs:
   asked with `series=<number>`; without it those portals play the first episode whichever was
   picked. The fallbacks that ask for a link by film id or by file are for films only: an
   episode whose link is refused says so rather than being asked for as a film.
+- **Continue watching** (`browse/ResumeBook.kt`). `Left.of(position, length)` is the one rule
+  for what leaving a title means: barely started (the first ten seconds), part-way, or finished
+  (within the last minute, or the last thirtieth of a long one). `ResumeBook` keeps what was
+  left part-way per profile in the `KeyValue` store as JSON, newest first, thirty at most, with
+  the item itself (so it can be played again without the list it came from) and what it was
+  opened from ("Harbour Lights · Season 1"). Only films and episodes are kept on the device;
+  catch-up and songs keep their place for the session, as before. The view model writes on
+  leaving the player and on the app going to the background, and drops a title when the player
+  reports it ended. The library shows the book as a first category of its own
+  (`LibraryBrowser.showLocal`: a list given whole, never fetched), always as a list.
+- **Next episode** (`browse/EpisodeOrder.kt`). `EpisodeOrder.around(item, shown, shownComplete)`
+  answers `Neighbours(previous, next)`: from the list the episode was picked from when that is
+  its own season and settles it, otherwise by reading the season's pages until the next turns
+  up. A list of other things (a search, Continue watching) is never taken for a season, and the
+  order stops at the season's end. The player offers them: buttons under the bar, Channel ▲▼,
+  and *Next:* first on the panel when an episode ends. Nothing plays on by itself.
+- **The grid guide** (`GuideGrid.kt`). `GridWindow` is pure: three hours from the half hour
+  before now, `ticks()` for the header and `cells(programmes)`, which clips a channel's
+  programmes to the window and fills what is not listed with empty cells (gaps under two
+  minutes are absorbed). `GridGuide` asks `Guide.guide(hours)` (`itv/get_epg_info`) for every
+  channel at once, one question at a time, again as the window moves on or after fifteen
+  minutes, and not at all above 1500 channels; a row the whole guide has nothing for falls back
+  to that channel's now and next. A grid on a TV, one channel's day on a phone, until chosen
+  otherwise (`browse/ViewChoices`, which also keeps list or posters for the library).
+- **≡ Menu** is the categories wherever there are some: on the channel list, over live TV full
+  screen and in the library (`AppViewModel.menu()`); Settings elsewhere. The film player keeps
+  it for showing the bar.
+- **A held OK that changes the screen** leaves its release to land on whatever now has focus.
+  `PressGate` / `Modifier.freshPresses` (`ui/components`) drop the repeats and the release of a
+  press that began before the receiver was there; `Overlay` and the guide's one-channel view
+  (reached by holding OK on the grid) use it.
 - **Saving to SAND.** Recording and downloading were non-goals of v1; they are built, as
   section 16 sets out.
 - **App tests.** Robolectric walkthroughs run the real app against a fake portal
   on MockWebServer: profile validation, the MAC keypad, login, browsing by genre,
-  watching, channel up, focus returning to the playing channel, pinning and hiding
-  categories, and searching the library from inside a category. They also draw
-  `docs/screenshots`.
+  watching, channel up, focus returning to the playing channel, pinning, ordering and hiding
+  categories, ≡ Menu, the poster wall, searching the library from inside a category, stepping
+  between episodes, Continue watching, and the guide as a grid and as a day. They also draw
+  `docs/screenshots`. The test player has no decoders, so nothing reaches a position or an
+  end: what Continue watching lists is put in the book by the test, and the rules for it are
+  tested in `ResumeBookTest`.
 
 
 
@@ -421,7 +456,7 @@ which outlives the request; the caller asks again until `Stored`. Every failure 
   from the store and the share.
 - **Dialogs** are drawn in the app's window (`Overlay`), not a `Dialog`'s: focus is held inside
   with `focusProperties { exit = Cancel }`, and the release of the held OK that opened one is
-  not taken as a press of what it focused.
+  not taken as a press of what it focused (`freshPresses`).
 
 ### 16.4 Limits
 

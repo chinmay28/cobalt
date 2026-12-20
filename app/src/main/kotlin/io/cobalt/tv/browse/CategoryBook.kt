@@ -29,6 +29,15 @@ class CategoryBook(private val store: KeyValue) {
     /** Hides [id] if it is shown, shows it if it is hidden. @return whether it is now hidden. */
     fun toggleHidden(scope: String, id: String): Boolean = change(scope) { it.withHidden(id, !it.isHidden(id)) }.isHidden(id)
 
+    /**
+     * Moves the pinned [id] up ([by] below 0) or down among the pinned ones
+     * that [present] says are on show. @return whether it moved.
+     */
+    fun move(scope: String, id: String, by: Int, present: (String) -> Boolean = { true }): Boolean {
+        val before = prefs(scope).value
+        return change(scope) { it.moved(id, by, present) } != before
+    }
+
     /** Forgets what was kept for [profileId]: the portal has been removed. */
     fun forget(profileId: String) {
         val prefix = "$PREFIX$profileId/"

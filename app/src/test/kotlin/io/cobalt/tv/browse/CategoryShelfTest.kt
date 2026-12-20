@@ -113,4 +113,26 @@ class CategoryShelfTest {
         assertEquals(listOf(films), shelf.matching("fil").hidden)
         assertTrue(shelf.matching("nothing like it").isEmpty)
     }
+
+    @Test
+    fun `a pin moves up and down among the pinned, and stops at the ends`() {
+        val prefs = CategoryPrefs(pinned = listOf("a", "b", "c"))
+        assertEquals(listOf("b", "a", "c"), prefs.moved("b", -1).pinned)
+        assertEquals(listOf("a", "c", "b"), prefs.moved("b", +1).pinned)
+        assertEquals(prefs, prefs.moved("a", -1))
+        assertEquals(prefs, prefs.moved("c", +1))
+        assertEquals(prefs, prefs.moved("b", 0))
+        assertEquals(prefs, prefs.moved("not pinned", -1))
+    }
+
+    @Test
+    fun `a move steps over pins the portal no longer sends`() {
+        val prefs = CategoryPrefs(pinned = listOf("a", "gone", "b", "c"))
+        val present = { id: String -> id != "gone" }
+        assertEquals(listOf("b", "a", "gone", "c"), prefs.moved("b", -1, present).pinned)
+        assertEquals(listOf("gone", "b", "a", "c"), prefs.moved("a", +1, present).pinned)
+        // Nothing on show above it: it stays.
+        val top = CategoryPrefs(pinned = listOf("gone", "a"))
+        assertEquals(top, top.moved("a", -1, present))
+    }
 }

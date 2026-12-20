@@ -85,4 +85,13 @@ class CategoryBookTest {
         book.forget("p1")
         assertEquals(listOf("8"), book.prefs(longer).value.pinned)
     }
+
+    @Test
+    fun `a pin is moved, kept, and says whether it moved`() {
+        val book = CategoryBook(store)
+        listOf("a", "b", "c").forEach { book.togglePin(live, it) }
+        assertTrue(book.move(live, "c", -1))
+        assertFalse(book.move(live, "a", -1))
+        assertEquals(listOf("a", "c", "b"), CategoryBook(store).prefs(live).value.pinned)
+    }
 }

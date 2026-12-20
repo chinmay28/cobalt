@@ -1,6 +1,7 @@
 package io.cobalt.tv.ui
 
 import android.graphics.Bitmap
+import android.view.KeyEvent
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyDescendant
@@ -17,6 +18,7 @@ import androidx.lifecycle.ViewModelProvider
 import io.cobalt.profiles.ProfileDraft
 import androidx.test.core.app.ApplicationProvider
 import io.cobalt.tv.AppViewModel
+import io.cobalt.tv.CategoryList
 import io.cobalt.tv.CobaltApp
 import io.cobalt.tv.MainActivity
 import io.cobalt.tv.Screen
@@ -77,14 +79,19 @@ class WalkthroughTest : AppScenario() {
         quiet()
         shot("23-categories-pinned")
 
-        // The whole list, to find one by name, pin it or hide it. A hidden category's channels leave All too.
-        press("Pin & hide…")
+        // ≡ Menu opens the whole list, to find one by name, pin it or hide it. A hidden category's channels leave All too.
+        remote(KeyEvent.KEYCODE_MENU)
         waitForText("Live TV categories")
         pressLabelled("Hide Kids")
         rule.waitUntil(10_000) { vm.liveShelf.value.hidden.map { it.title } == listOf("Kids") }
+        // Pinned categories keep the order they are put in.
+        pressLabelled("Pin News")
+        rule.waitUntil(10_000) { vm.liveShelf.value.pinned.map { it.title } == listOf("Sports", "News") }
+        pressLabelled("Move News up")
+        rule.waitUntil(10_000) { vm.liveShelf.value.pinned.map { it.title } == listOf("News", "Sports") }
         quiet()
         shot("24-category-sheet")
-        press("Done")
+        remote(KeyEvent.KEYCODE_MENU)
         rule.waitUntil(10_000) { vm.categorySheet == null }
         press("All")
         rule.waitUntil(10_000) { vm.selectedGenreId == "*" && vm.channelsInGenre.value.size > 3 && vm.channelsInGenre.value.none { it.genreId == "4" } }
@@ -97,6 +104,14 @@ class WalkthroughTest : AppScenario() {
         rule.waitUntil(10_000) { vm.screen == Screen.Player }
         assertEquals("World Report", vm.player.channel?.name)
         shot("6-player")
+
+        // ≡ Menu is the categories here too, over the picture; again, and it is gone.
+        remote(KeyEvent.KEYCODE_MENU)
+        rule.waitUntil(10_000) { vm.categorySheet == CategoryList.Live }
+        waitForText("Live TV categories")
+        remote(KeyEvent.KEYCODE_MENU)
+        rule.waitUntil(10_000) { vm.categorySheet == null }
+        assertEquals(Screen.Player, vm.screen)
 
         // Up is the next channel in the genre.
         key(Key.DirectionUp)
