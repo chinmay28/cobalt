@@ -28,6 +28,15 @@ import io.cobalt.stalker.PortalException
 import io.cobalt.stalker.PortalUrl
 import io.cobalt.stalker.StalkerPortal
 import io.cobalt.stalker.portalError
+import io.cobalt.transfers.Origin
+import io.cobalt.transfers.TransferJob
+import io.cobalt.tv.save.DownloadPlan
+import io.cobalt.tv.save.DownloadPlanner
+import io.cobalt.tv.save.PlanTarget
+import io.cobalt.tv.save.SaveTo
+import io.cobalt.tv.save.Sizes
+import io.cobalt.tv.save.recordingJob
+import io.cobalt.webdav.DavException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -40,6 +49,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.ZoneId
 import java.util.TimeZone
 import java.util.UUID
 
@@ -54,6 +64,28 @@ class ActiveSession(
 ) {
     val host: String = PortalUrl.normalize(profile.portalUrl)?.substringAfter("://") ?: profile.portalUrl
     val cleartext: Boolean = endpoint.startsWith("http://")
+}
+
+/** What is asked over whatever screen is showing, before something is saved. */
+sealed interface SaveDialog {
+    /** A download's preview: how many files, how much. The plan is [AppViewModel.downloadPlan]. */
+    data object Download : SaveDialog
+
+    /** How long to record [channel] for. */
+    data class Record(val channel: Channel) : SaveDialog
+
+    /** There is nowhere to save to yet. */
+    data object NoShare : SaveDialog
+}
+
+/** How asking the share about itself went. */
+sealed interface ShareTest {
+    data object Idle : ShareTest
+    data object Testing : ShareTest
+
+    /** It answered, the password opened it, and it takes files in parts of up to [maxPartSize]. */
+    data class Ok(val maxPartSize: Long) : ShareTest
+    data class Failed(val message: String) : ShareTest
 }
 
 /** Whether the channel list is being fetched, and how the last fetch went. */
@@ -210,6 +242,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 endpoint = account.endpoint,
             )
             session = s
+            // What is being saved from this portal goes through this session from now on.
+            graph.portals.lend(profile.id, portal)
             selectedGenreId = Genre.ALL
             screen = Screen.Browse
             val firstFetch = viewModelScope.launch { refreshCatalog(s, force = true) }
@@ -279,6 +313,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         account = null
         positions.clear()
         catalogStatus = CatalogStatus.Idle
+        dismissDialog()
+        // Transfers from this portal carry on, on a session of their own.
+        graph.portals.takeBack(s.portal)
         viewModelScope.launch { s.portal.close() }
     }
 
@@ -519,6 +556,140 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun loadAccount() {
         val s = session ?: return
         viewModelScope.launch { account = s.portal.accountInfo().getOrNull() ?: emptyList() }
+    }
+
+    // --- Saving to SAND -------------------------------------------------
+
+    /** Everything being saved, waiting, and done, newest last. */
+    val transfers: StateFlow<List<TransferJob>> = graph.transfers.jobs
+
+    /** Where files are saved, as set in Settings. */
+    val saveTo: StateFlow<SaveTo> = graph.saveTo.current
+
+    /** What is asked over the screen: a download's preview, how long to record. Null for nothing. */
+    var dialog: SaveDialog? by mutableStateOf(null)
+        private set
+
+    private val planner = DownloadPlanner(
+        probe = { stream -> runCatching { graph.probe.probe(stream) }.getOrNull() },
+        scope = viewModelScope,
+    )
+
+    /** The download being previewed, filling in as its files are found and sized. */
+    val downloadPlan: StateFlow<DownloadPlan?> = planner.plan
+
+    /** How the last test of the save-to address went. */
+    var shareTest: ShareTest by mutableStateOf(ShareTest.Idle)
+        private set
+
+    private var shareTestJob: Job? = null
+
+    /** Hold OK on a title: a film or episode, or a series, season or album and all it holds. */
+    fun planDownload(item: MediaItem) {
+        if (item.section.live) return showToast("${item.section.title} is live: there is no file to save")
+        // From a list in the library, under what was opened to reach it; from search, on its own.
+        val path = library?.ui?.value?.takeIf { screen is Screen.Library }?.path.orEmpty()
+        plan(PlanTarget.Item(item, DownloadPlanner.under(path)), item.section)
+    }
+
+    /** Everything in the list on show: a category, a series' seasons, a season's episodes. */
+    fun planDownloadAll() {
+        val ui = library?.ui?.value ?: return
+        if (ui.section.live) return showToast("${ui.section.title} is live: there is no file to save")
+        val level = ui.top
+        val under = DownloadPlanner.under(ui.path)
+        plan(
+            if (level.local) PlanTarget.Items(level.title, level.items, under) else PlanTarget.Listing(level.title, level.query, under),
+            ui.section,
+        )
+    }
+
+    private fun plan(target: PlanTarget, section: MediaSection) {
+        val s = session ?: return
+        if (graph.saveTo.share() == null) {
+            dialog = SaveDialog.NoShare
+            return
+        }
+        planner.start(s.portal, target, section)
+        dialog = SaveDialog.Download
+    }
+
+    /** Download, on the preview: queues every file found. */
+    fun confirmDownload() {
+        val s = session ?: return
+        val plan = downloadPlan.value?.takeIf { it.ready } ?: return
+        val jobs = plan.jobs(s.profile.id, System.currentTimeMillis()) { UUID.randomUUID().toString() }
+        graph.transfers.enqueue(jobs)
+        dismissDialog()
+        showToast(if (jobs.size == 1) "Saving ${jobs.first().title} to SAND" else "Saving ${jobs.size} files to SAND")
+    }
+
+    /** Record, in the player: asks for how long. */
+    fun askRecord(channel: Channel? = player.channel) {
+        channel ?: return
+        dialog = if (graph.saveTo.share() == null) SaveDialog.NoShare else SaveDialog.Record(channel)
+    }
+
+    /** Records [channel] from now for [minutes], whatever the app is doing meanwhile. */
+    fun record(channel: Channel, minutes: Int) {
+        val s = session ?: return
+        val job = recordingJob(channel, s.profile.id, minutes, System.currentTimeMillis(), ZoneId.systemDefault(), UUID.randomUUID().toString())
+        graph.transfers.enqueue(listOf(job))
+        dismissDialog()
+        showToast("● Recording ${channel.name} for ${Sizes.minutes(minutes)}")
+    }
+
+    /** The recording of [channel] under way, if there is one. */
+    fun recordingOf(channel: Channel?, jobs: List<TransferJob>): TransferJob? =
+        jobs.firstOrNull { it.active && (it.origin as? Origin.Live)?.channelId == channel?.id && it.profileId == session?.profile?.id }
+
+    fun dismissDialog() {
+        planner.cancel()
+        dialog = null
+    }
+
+    fun openTransfers() {
+        dismissDialog()
+        val here = screen
+        screen = Screen.Transfers(returnTo = if (here is Screen.Transfers) here.returnTo else here)
+    }
+
+    fun closeTransfers(from: Screen.Transfers) {
+        screen = from.returnTo
+    }
+
+    /** Gives a transfer up: what the share holds of it is dropped. */
+    fun cancelTransfer(job: TransferJob) = graph.transfers.cancel(job.id)
+
+    /** Ends a recording now, keeping what has been recorded. */
+    fun stopRecording(job: TransferJob) = graph.transfers.stop(job.id)
+
+    fun retryTransfer(job: TransferJob) = graph.transfers.retry(job.id)
+
+    fun removeTransfer(job: TransferJob) = graph.transfers.remove(job.id)
+
+    fun clearFinishedTransfers() = graph.transfers.clearFinished()
+
+    /** Keeps the address and password, and asks the share whether they are right. */
+    fun setSaveTo(url: String, password: String) {
+        graph.saveTo.set(url, password)
+        testSaveTo()
+    }
+
+    fun testSaveTo() {
+        shareTestJob?.cancel()
+        val share = graph.saveTo.share() ?: run {
+            shareTest = if (saveTo.value.url.isBlank()) ShareTest.Idle else ShareTest.Failed("That is not an address. It looks like http://192.168.1.20:8123/dav/")
+            return
+        }
+        shareTest = ShareTest.Testing
+        shareTestJob = viewModelScope.launch {
+            val result = graph.testShare(share)
+            shareTest = result.fold(
+                onSuccess = { ShareTest.Ok(it.maxPartSize) },
+                onFailure = { e -> ShareTest.Failed((e as? DavException)?.error?.message(share.folder) ?: (e.message ?: "The test failed")) },
+            )
+        }
     }
 
     // --- Settings ---------------------------------------------------------

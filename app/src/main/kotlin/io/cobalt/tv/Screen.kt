@@ -14,7 +14,8 @@ import io.cobalt.stalker.PortalError
  *        │  │          └──► Search ──► MediaPlayer, Library, Player
  *        └── Editor, Connecting, LoginFailed
  *
- * Diagnostics opens over any of them and Back returns there.
+ * Diagnostics and Transfers (what is being saved to SAND) open over any of
+ * them and Back returns there.
  */
 sealed interface Screen {
     data object Profiles : Screen
@@ -37,6 +38,9 @@ sealed interface Screen {
     /** Channels, films and series, by name. */
     data object Search : Screen
     data class Diagnostics(val returnTo: Screen) : Screen
+
+    /** What is being saved to SAND, and what has been. Opens over any screen; Back returns there. */
+    data class Transfers(val returnTo: Screen) : Screen
 
     /** Video over the whole screen: a phone turns sideways and hides its bars for it. */
     val isFullScreen: Boolean get() = this == Player || this is MediaPlayer

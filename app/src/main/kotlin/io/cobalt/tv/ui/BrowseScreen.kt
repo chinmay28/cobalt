@@ -223,6 +223,8 @@ private fun CompactBrowse(
             item { CobaltButton("Search", onClick = vm::openSearch, compact = true) }
             item { CobaltButton("Video club", onClick = { vm.openLibrary(io.cobalt.stalker.MediaSection.VOD) }, compact = true) }
             item { CobaltButton("Settings", onClick = vm::openSettings, style = ButtonStyle.Ghost, compact = true) }
+            // A swipe along: the four before it are all an upright phone has room for.
+            item { CobaltButton("Downloads", onClick = vm::openTransfers, compact = true) }
         }
         if (playing != null) {
             NowPlaying(vm, session, playback, playing, now, Modifier.padding(top = 8.dp))
@@ -294,6 +296,8 @@ private fun NowPlaying(vm: AppViewModel, session: ActiveSession, playback: Playb
 
 @Composable
 private fun TopBar(vm: AppViewModel, session: ActiveSession, genre: String, now: Long) {
+    val jobs by vm.transfers.collectAsState()
+    val saving = jobs.count { it.active }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Brand()
         // The portal over the genre, so both fit beside the buttons.
@@ -322,6 +326,9 @@ private fun TopBar(vm: AppViewModel, session: ActiveSession, genre: String, now:
         CobaltButton("Guide", onClick = { vm.openGuide() }, compact = true)
         CobaltButton("Search", onClick = vm::openSearch, compact = true)
         CobaltButton("Video club", onClick = { vm.openLibrary(io.cobalt.stalker.MediaSection.VOD) }, compact = true)
+        // Only while something is being saved, and short, so the portal's name keeps its room.
+        // Downloads is always in the video club and in Settings.
+        if (saving > 0) CobaltButton("↓ $saving", onClick = vm::openTransfers, compact = true)
         CobaltButton("Settings", onClick = vm::openSettings, style = ButtonStyle.Ghost, compact = true)
         Text(time.clock(now), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
         // `.devmark-rule`: hung off the header on a hairline, as in SAND TV.

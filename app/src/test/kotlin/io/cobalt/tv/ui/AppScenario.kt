@@ -92,6 +92,33 @@ abstract class AppScenario {
         rule.waitForIdle()
     }
 
+    /** OK held down on the control showing [text], long enough to be a long press. */
+    protected fun hold(text: String) {
+        rule.onNode(hasText(text) and hasClickAction()).performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        holdOk()
+    }
+
+    /** OK held down on whatever has focus. */
+    protected fun holdOk() {
+        rule.onRoot().performKeyInput {
+            keyDown(Key.DirectionCenter)
+            advanceEventTime(900)
+            keyUp(Key.DirectionCenter)
+        }
+        rule.waitForIdle()
+    }
+
+    /** Waits for the toast to go, so a picture is of the screen and not of the note over it. */
+    protected fun quiet() {
+        if (vm.toast == null) return
+        // The toast clears on the main looper's clock, which stands still here until it is moved on.
+        rule.runOnUiThread {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(3_100))
+        }
+        rule.waitUntil(8_000) { vm.toast == null }
+    }
+
     /** The remote's Back. */
     protected fun back() {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }

@@ -20,6 +20,14 @@ On a phone, the same app lays itself out for a finger:
 |---|---|---|---|
 | ![Channels on a phone](docs/screenshots/p2-browse.png) | ![Guide on a phone](docs/screenshots/p3-guide.png) | ![Video club on a phone](docs/screenshots/p4-video-club.png) | ![Search on a phone](docs/screenshots/p5-search.png) |
 
+Films, whole series and live recordings can be **saved straight to
+[SAND Harbor](https://github.com/chinmay28/SandHarbor)** on your network, in the background:
+
+| | |
+|---|---|
+| ![A download's preview](docs/screenshots/18-download-preview.png) | ![Downloads](docs/screenshots/20-downloads.png) |
+| ![How long to record](docs/screenshots/21-record.png) | ![Save to SAND in Settings](docs/screenshots/17-save-to-sand.png) |
+
 The screenshots are drawn by the app's own walkthrough tests (`app/src/test/.../ui`),
 which run the real app under Robolectric against a fake portal.
 
@@ -86,6 +94,45 @@ on the account shares them; **★ Favourites** under *All* lists them.
 
 **Search** finds channels by name or number, and the video club's films and series by title.
 
+### Saving to SAND
+
+Cobalt can save what the portal plays to [SAND Harbor](https://github.com/chinmay28/SandHarbor)'s
+WebDAV share (`sand serve --webdav`), without keeping anything on the TV stick or phone on the way.
+
+1. **Settings → Save to SAND**: the share's address (`http://192.168.1.20:8123/dav/`, or
+   `…/sub/<name>/` for a sub vault) and the password that opens it. *Save and test* asks the share
+   whether both are right. A sub vault's address and password keep the main vault's password off
+   the device.
+2. **Hold OK** (long-press on a phone) on a film, a series, a season or an album in the video club,
+   or choose **↓ Download all** for the whole list on show. A preview counts the files and adds up
+   their sizes, as the portal reports them, before anything is sent; *Download* queues them.
+3. **Hold OK while watching a channel** (● Record on a phone) to record it: 30 minutes to 12 hours,
+   or to the end of the programme on now. Recordings land in `Recordings/` as MPEG-TS.
+4. **Downloads** (video club and Settings; the channel list shows **↓** and a count while
+   something is being saved) shows what is under way, waiting and done, and how fast each active
+   download is going, with Cancel, Try again and Remove; a recording can be stopped early and kept.
+
+Files are read from the portal's stream server and sent on as they arrive, **in parts**: each part
+is held in memory, sent, and confirmed by SAND before the next. If the network drops, the app is
+killed or the device restarts, the transfer asks SAND how far the file got and carries on from the
+last whole part; the part that was cut off is discarded and sent again. The part size follows the
+link (about eight seconds of it, between 1 and 16 MiB), so a slow link repeats little and a fast one
+wastes no round trips. A file SAND already holds at the same path and size is not sent again, so
+saving a folder twice only fetches what is new.
+
+Saving carries on **with the app closed**: a foreground service keeps the process, the CPU and the
+Wi-Fi up, shows progress in a notification, and keeps the portal session alive. Films go one at a
+time; a recording runs alongside. Things to know:
+
+- SAND Harbor must be a version whose WebDAV share takes a file in parts (it says so when asked;
+  *Save and test* tells you if it does not). Other WebDAV servers are not supported.
+- A recording is a second stream. On an account that allows one stream at a time, the channel on
+  screen may stop while one records, or the recording may be refused.
+- Sizes come from the stream server. An HLS stream has no size until it has been read, and is saved
+  as the MPEG-TS it is made of.
+- The share's password is kept on the device, sealed with a key from the Android Keystore where
+  the device has one.
+
 The version (`v2026.12.17`: the commit's year and month, then the commit count) is on the portal list
 beside the developer badge; OK on the badge shows it large.
 
@@ -95,7 +142,7 @@ On the Fire TV remote:
 |---|---|---|---|
 | D-pad | Genres (left), channels | ▲▼ next / previous channel | ◀ back 10 s, ▶ on 30 s, ▲▼ show the bar |
 | Select | Watch full screen | Show or hide the channel banner | Pause / play |
-| Hold Select | Favourite, or not | | |
+| Hold Select | Favourite, or not | Record the channel | |
 | ▶❚❚ | Last channel | Last channel | Pause / play |
 | ◀◀ ▶▶ | Previous / next channel | Previous / next channel | Back 10 s / on 30 s |
 | Channel ▲▼ | Next / previous channel | Next / previous channel | |
@@ -138,8 +185,12 @@ stalker-cli/     a terminal smoke test on top of it
 profiles/        Profile model, editor validation, DataStore persistence
 catalog/         channel cache in Room (12 h), now/next cache (15 min, paced)
 player/          retry rules (PlaybackSupervisor) and the Media3 wrapper
-app/             Compose for TV screens, navigation, wiring
+webdav/          pure Kotlin/JVM: a WebDAV share that takes a file in parts (SAND Harbor's)
+webdav-fake/     that share on MockWebServer, to test against
+transfers/       pure Kotlin/JVM: the queue of files and recordings on their way to the share
+app/             Compose for TV screens, navigation, wiring, the background service
 ```
 
-Dependencies point one way: `app → {catalog, profiles, player} → stalker-client`.
+Dependencies point one way: `app → {catalog, profiles, player, transfers} → stalker-client`,
+and `transfers → webdav`.
 The design is in [docs/DESIGN.md](docs/DESIGN.md).

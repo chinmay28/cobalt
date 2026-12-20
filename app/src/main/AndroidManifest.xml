@@ -4,6 +4,14 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Saving to SAND carries on with the app closed: a foreground service
+         holds the process, the CPU and the Wi-Fi up, and says so in a
+         notification. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- One app for a TV (no touchscreen; a Fire TV is not leanback) and for a
          phone or tablet: it works out which it is on at start (FormFactor). -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -36,5 +44,11 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Films and recordings on their way to SAND. -->
+        <service
+            android:name=".save.TransferService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

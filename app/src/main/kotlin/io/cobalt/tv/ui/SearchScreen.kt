@@ -92,9 +92,9 @@ fun SearchScreen(vm: AppViewModel, model: SearchModel) {
                     )
                 }
                 heading("Video club", ui.films.size)
-                items(ui.films, key = { "f" + it.id }) { MediaRow(it, Modifier, onClick = { vm.openFound(it) }) }
+                items(ui.films, key = { "f" + it.id }) { MediaRow(it, Modifier, onLongClick = { vm.planDownload(it) }, onClick = { vm.openFound(it) }) }
                 heading("Series", ui.series.size)
-                items(ui.series, key = { "s" + it.id }) { MediaRow(it, Modifier, onClick = { vm.openFound(it) }) }
+                items(ui.series, key = { "s" + it.id }) { MediaRow(it, Modifier, onLongClick = { vm.planDownload(it) }, onClick = { vm.openFound(it) }) }
             }
             return@Column
         }
@@ -110,10 +110,10 @@ fun SearchScreen(vm: AppViewModel, model: SearchModel) {
                 }
             }
             Results("Video club", ui.films.size, Modifier.weight(1f)) {
-                items(ui.films, key = { "f" + it.id }) { MediaRow(it, Modifier, onClick = { vm.openFound(it) }) }
+                items(ui.films, key = { "f" + it.id }) { MediaRow(it, Modifier, onLongClick = { vm.planDownload(it) }, onClick = { vm.openFound(it) }) }
             }
             Results("Series", ui.series.size, Modifier.weight(1f)) {
-                items(ui.series, key = { "s" + it.id }) { MediaRow(it, Modifier, onClick = { vm.openFound(it) }) }
+                items(ui.series, key = { "s" + it.id }) { MediaRow(it, Modifier, onLongClick = { vm.planDownload(it) }, onClick = { vm.openFound(it) }) }
             }
         }
         RemoteHint("OK  Type / open     Hold OK on a channel  Favourite     Back  Live TV")

@@ -25,6 +25,10 @@ class FakePortalServer : AutoCloseable {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val u = request.requestUrl!!
+                if (serveStreams && u.encodedPath.startsWith("/vod/")) return file(request, u.encodedPath)
+                // The player asks for a stream's titles as it opens one (Icy-MetaData), and
+                // in a test it has no decoders to play it with: it is left tuning, as ever.
+                if (serveStreams && u.encodedPath == "/live/stream.ts" && request.getHeader("Icy-MetaData") == null) return broadcast()
                 if (u.encodedPath != "/stalker_portal/server/load.php") return MockResponse().setResponseCode(404)
                 val blocked = request.getHeader("Cookie")?.contains(BLOCKED_MAC.replace(":", "%3A")) == true
                 val type = u.queryParameter("type")
@@ -55,11 +59,57 @@ class FakePortalServer : AutoCloseable {
 
     override fun close() = server.shutdown()
 
+    /**
+     * Whether the stream server behind the portal answers too: films as files
+     * that can be read from any byte, a channel as a transport stream that
+     * goes on. Off, links lead nowhere, which is all playing in a test needs.
+     */
+    @Volatile
+    var serveStreams: Boolean = false
+
+    /** How fast a film is served, in bytes a second; null for as fast as it will go. */
+    @Volatile
+    var filmBytesPerSecond: Long? = null
+
+    /** What create_link was asked about, as a file name: "film11", "ep3-90-1". */
+    private fun fileName(u: okhttp3.HttpUrl): String {
+        val cmd = u.queryParameter("cmd").orEmpty().substringAfterLast('/').filter { it.isLetterOrDigit() }
+        val series = u.queryParameter("series")?.takeIf { it.isNotBlank() && it != "0" }
+        return (cmd.ifEmpty { "film" } + (series?.let { "-$it" } ?: ""))
+    }
+
+    /** A film: its length from its name, any range of it on request. */
+    private fun file(request: RecordedRequest, path: String): MockResponse {
+        val size = fileSize(path)
+        val range = Regex("""bytes=(\d+)-(\d*)""").find(request.getHeader("Range").orEmpty())
+        val from = range?.groupValues?.get(1)?.toLong() ?: 0
+        val to = range?.groupValues?.get(2)?.toLongOrNull()?.coerceAtMost(size - 1) ?: (size - 1)
+        if (from >= size) return MockResponse().setResponseCode(416).setHeader("Content-Range", "bytes */$size")
+        val response = MockResponse()
+            .setHeader("Content-Type", "video/mp4")
+            .setHeader("Accept-Ranges", "bytes")
+        if (range != null) response.setResponseCode(206).setHeader("Content-Range", "bytes $from-$to/$size")
+        if (request.method == "HEAD") return response.setHeader("Content-Length", to - from + 1)
+        response.setBody(okio.Buffer().write(fileBytes(path, from, to)))
+        filmBytesPerSecond?.let { response.throttleBody(it / 10, 100, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        return response
+    }
+
+    /** A channel on the air: a transport stream that trickles out for a while. */
+    private fun broadcast(): MockResponse = MockResponse()
+        .setHeader("Content-Type", "video/mp2t")
+        .setBody(okio.Buffer().write(ByteArray(188 * 4000) { if (it % 188 == 0) 0x47 else (it % 251).toByte() }))
+        .throttleBody(188L * 400, 100, java.util.concurrent.TimeUnit.MILLISECONDS)
+
     /** A video club: two categories, films in one, and a series with seasons and episodes. */
     private fun vod(u: okhttp3.HttpUrl): String {
         val action = u.queryParameter("action")
         if (action == "get_categories") return """{"js":[{"id":"*","title":"All"},{"id":"7","title":"Drama"},{"id":"8","title":"Comedy"}]}"""
-        if (action == "create_link") return """{"js":{"cmd":"ffmpeg ${server.url("/vod/film.mp4")}"}}"""
+        if (action == "create_link") {
+            // With streams served, each title is a file of its own, of its own length.
+            val name = if (serveStreams) fileName(u) else "film"
+            return """{"js":{"cmd":"ffmpeg ${server.url("/vod/$name.mp4")}"}}"""
+        }
         val page = u.queryParameter("p")?.toIntOrNull() ?: 1
         val movie = u.queryParameter("movie_id")?.takeIf { it != "0" }
         val search = u.queryParameter("search")?.lowercase()
@@ -129,6 +179,19 @@ class FakePortalServer : AutoCloseable {
 
     companion object {
         const val BLOCKED_MAC = "00:1A:79:00:00:99"
+
+        /** How long the file at [path] is: a film tens of megabytes, an episode a few. */
+        fun fileSize(path: String): Long {
+            val name = path.substringAfterLast('/')
+            val seed = name.sumOf { it.code }
+            return if (name.startsWith("ep")) (3L shl 20) + seed % 7 * 300_000L else (18L shl 20) + seed % 11 * 2_300_000L
+        }
+
+        /** Bytes [from] to [to] of the file at [path]: each byte is a function of where it is. */
+        fun fileBytes(path: String, from: Long, to: Long): ByteArray {
+            val salt = path.hashCode()
+            return ByteArray((to - from + 1).toInt()) { i -> ((from + i) * 31 + salt).toByte() }
+        }
 
         val DAY = listOf(
             "Morning Bulletin" to "The night's news, and the weather on the coast.",
