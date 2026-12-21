@@ -1,0 +1,64 @@
+name: Server
+
+# The Go server in server/ and the web app inside it: Go tests with the race
+# detector, the app's own modules under node, and the app driven in a real
+# browser against the server's demo portal.
+
+on:
+  pull_request:
+    paths:
+      - "server/**"
+      - "stalker-client/src/test/resources/fixtures/**"
+      - "scripts/version.sh"
+      - ".github/workflows/server.yml"
+  push:
+    branches: [main]
+    paths:
+      - "server/**"
+      - "stalker-client/src/test/resources/fixtures/**"
+      - "scripts/version.sh"
+      - ".github/workflows/server.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test, and build for a Raspberry Pi
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The version is the commit count; a shallow clone would undercount.
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Go and web app tests
+        run: make -C server test
+
+      # The demo portal's streams are H.264 and AAC, which Playwright's own
+      # Chromium is not built to decode everywhere; the runner's Chrome is.
+      - name: The app in a browser
+        env:
+          COBALT_E2E_CHANNEL: chrome
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: |
+          (cd server/e2e && npm install --no-audit --no-fund)
+          make -C server e2e
+
+      - name: Binaries for arm64, armv6 and amd64
+        run: make -C server dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cobalt-server
+          path: server/dist/

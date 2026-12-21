@@ -1,7 +1,7 @@
 name: Release
 
-# Builds the APK and publishes a GitHub release with it attached, the way SAND
-# Harbor's release does.
+# Builds the APK and the server (server/, for a Raspberry Pi) and publishes a
+# GitHub release with them attached, the way SAND Harbor's release does.
 #
 # The tag is computed, not typed: scripts/version.sh renders vYEAR.MONTH.PATCH
 # with PATCH = the commit count, so the full history matters (fetch-depth: 0 —
@@ -124,9 +124,26 @@ jobs:
             unzip -l dist/cobalt.apk | grep -q "lib/$abi/libffmpegJNI.so" || { echo "no libffmpegJNI.so for $abi" >&2; exit 1; }
           done
 
+      # The server for a Raspberry Pi (server/), stamped with the same version:
+      # cobalt-linux-arm64, cobalt-linux-armv6, cobalt-linux-amd64. Names that
+      # never change, as cobalt.apk's does not, so server/deploy/install.sh can
+      # fetch .../releases/latest/download/cobalt-linux-arm64.
+      - uses: actions/setup-go@v5
+        if: steps.notes.outputs.release == 'true'
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.mod
+
+      - name: Build the server
+        if: steps.notes.outputs.release == 'true'
+        run: |
+          make -C server dist VERSION="${{ steps.version.outputs.version }}"
+          cp server/dist/cobalt-linux-* dist/
+
+      # One list for everything attached: install.sh checks the server against it.
       - name: Checksums
         if: steps.notes.outputs.release == 'true'
-        run: (cd dist && sha256sum cobalt.apk > SHA256SUMS)
+        run: (cd dist && sha256sum cobalt.apk cobalt-linux-* > SHA256SUMS)
 
       - name: Publish release
         if: steps.notes.outputs.release == 'true'
@@ -140,6 +157,9 @@ jobs:
           fi
           gh release create "${VERSION}" \
             dist/cobalt.apk \
+            dist/cobalt-linux-arm64 \
+            dist/cobalt-linux-armv6 \
+            dist/cobalt-linux-amd64 \
             dist/SHA256SUMS \
             --target "${GITHUB_SHA}" \
             --title "${VERSION}" \

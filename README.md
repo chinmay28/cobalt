@@ -35,6 +35,15 @@ Films, whole series and live recordings can be **saved straight to
 The screenshots are drawn by the app's own walkthrough tests (`app/src/test/.../ui`),
 which run the real app under Robolectric against a fake portal.
 
+There is also **Cobalt TV for a Raspberry Pi**: the same app as a web app, with the small
+server it needs, in one Go binary. The Pi plugged into the television opens it full screen
+for a remote; every phone and laptop on the network gets it in a browser. See
+[`server/`](server/README.md).
+
+| | |
+|---|---|
+| ![Channels in a browser](docs/screenshots/web-1-live-tv.png) | ![A film in a browser](docs/screenshots/web-5-film.png) |
+
 ## Install on a Fire TV
 
 1. On the Fire TV: *Settings → My Fire TV → Developer options*, and allow apps from
@@ -230,8 +239,12 @@ webdav/          pure Kotlin/JVM: a WebDAV share that takes a file in parts (SAN
 webdav-fake/     that share on MockWebServer, to test against
 transfers/       pure Kotlin/JVM: the queue of files and recordings on their way to the share
 app/             Compose for TV screens, navigation, wiring, the background service
+server/          Go: the portal protocol again, a stream relay and the web app, for a Raspberry Pi
 ```
 
 Dependencies point one way: `app → {catalog, profiles, player, transfers} → stalker-client`,
 and `transfers → webdav`.
+`server/` stands apart: a Go module of its own that shares nothing with the Gradle build but
+the portal's recorded answers (`stalker-client/src/test/resources/fixtures`), which both
+implementations of the protocol are tested against.
 The design is in [docs/DESIGN.md](docs/DESIGN.md).
