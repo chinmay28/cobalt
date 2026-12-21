@@ -282,6 +282,8 @@ Library, Search): see section 15.
 - Should a Go companion service (portal → JSON/M3U/XMLTV proxy on a home server)
   be an optional backend, so the TV client can stay thin? The `LiveTv`
   interface lets us add a second implementation later without UI changes.
+  *Answered in §17: there is one now, as the backend of a web app rather than
+  of the Android client.*
 - Is full EPG (`get_epg_info`) worth it in v1, or is now/next enough?
 
 ## 15. As built
@@ -473,3 +475,105 @@ which outlives the request; the caller asks again until `Stored`. Every failure 
   the system kills the process the restarted service may run without its notification.
 - HTTPS to a share with a self-signed certificate is not trusted; use http on the LAN, or a
   certificate the device trusts.
+
+## 17. In a browser, on a Raspberry Pi (`server/`)
+
+A second way to run Cobalt TV: a web app, and the Go server it cannot do
+without, in one binary. A Raspberry Pi runs the binary; the Pi's own Chromium,
+full screen, is the television's client, and every other browser on the network
+is another. Installing and using it is in [`server/README.md`](../server/README.md).
+This section is why it is built the way it is.
+
+### 17.1 Why a server
+
+A page cannot be a Stalker client: it may not set `User-Agent` or `Cookie`, the
+portal sends no CORS headers, and an `https` page may not fetch the `http`
+addresses portals and stream servers have. So everything that touches the
+portal happens on the server, and the page talks only to the server it came
+from. That one rule gives the page a strict content security policy
+(`default-src 'self'`) and no mixed content.
+
+The shape is SAND Vault's (SandHarbor `sandvault/`), on purpose: one Go binary
+on plain `net/http`, the UI embedded and build-free, D-pad focus by geometry,
+stream tickets, a hardened systemd unit, an install script that checks
+checksums. `server/README.md` has the correspondences side by side.
+
+### 17.2 Packages and their contracts
+
+Each is small, has one job, and is tested by itself.
+
+- **`stalker`**: the protocol, ported from `stalker-client` module for module:
+  `New(cfg, doer)` gives a `Portal` with `Open`, `Channels`, `Genres`,
+  `StreamURL`, `ShortEPG`, `Guide`, `Day`, `CatchupStream`, `Items`,
+  `MediaStream`, `FavouriteIDs`, `SetFavourites`, `AccountInfo`, `KeepAlive`.
+  Failures are an `*Error` with a `Kind` (the Kotlin `PortalError` cases). The
+  transport is a one-method interface (`Doer`), so tests hand it recorded
+  answers. Its tests are the Kotlin suite's, ported, reading the same fixture
+  files in place, so the two implementations cannot drift apart unnoticed.
+- **`relay`**: `Open(ctx, Source{URL, Headers})` fetches a link once, tells
+  what it is from its first kilobyte (HLS by `#EXTM3U`, a transport stream by
+  three sync bytes 188 apart, anything else a file), and returns a `Ticket`
+  `{id, kind, url, seekable, type}`. Links are often good for one connection,
+  so the response that was sniffed is the one handed to the player's first
+  request. HLS playlists are rewritten so every address in them is a token
+  signed for that stream; files pass `Range` through. Streams end after 12
+  idle hours or when the page says so; at most 64 at once.
+- **`hub`**: one login per portal, however many screens are watching: a MAC
+  address logged in twice logs the first out. Kept alive on the portal's
+  watchdog period; dropped after five minutes with nobody asking.
+- **`profiles`**: the portals, in one JSON file written atomically, mode 0600.
+  Validation mirrors `ProfileDraft`: the same fields, the same reasons.
+- **`api`**: the routes, listed at the head of `api.go`. Errors are
+  `{error, code, detail?, status?, fields?}`; a portal's failure is 502 with
+  the kind as the code (`PORTAL_MAC_NOT_REGISTERED`), so the page can word it
+  as `Messages.kt` does. Optional password (a cookie session), a same-origin
+  guard on everything but GET, pictures fetched only from signed addresses.
+- **`fakeportal`**: `FakePortalServer` in Go, with real streams: a test card as
+  a live HLS playlist, as an endless transport stream whose link opens once
+  (clocks and continuity counters restamped each round), and as an MP4. It is
+  what `--demo` serves and what the API and browser tests run against.
+
+### 17.3 The page
+
+Plain ES modules, embedded as they stand; nothing is built. Three vendored
+libraries: Preact with htm for the views, hls.js and mpegts.js for the two
+kinds of stream a browser does not play by itself (each fetched only when a
+stream of its kind is first played).
+
+The rules that were pure Kotlin are pure JavaScript, each a module with no
+DOM in it, tested under `node --test`: `keys.js` (`RemoteAction`),
+`number.js` (`ChannelNumberEntry`), `supervisor.js` (`RetryPolicy` and
+`PlaybackSupervisor`: a fresh link every start, three retries at 1, 2 and 4 s,
+the count reset once the picture moves, a live stream that ends is a drop),
+`resume.js` (`Left` and `ResumeBook`), `messages.js` (`Messages.kt`).
+`spatial.js` moves the focus: from what has it to the nearest thing in the
+direction pressed, by rectangles alone, with one addition (coming into a group,
+the focus lands on the group's chosen member).
+
+Screens stack; the browser's own Back pops one. The player has no focus to
+move: keys act at once.
+
+### 17.4 Testing
+
+Three layers, as SAND Vault has: Go tests beside the code (the protocol
+against the recorded fixtures, the relay against local upstreams, the API
+against `fakeportal` over real HTTP); the page's modules under node; and
+`server/e2e`, which starts the binary with `--demo` and drives the app in
+Chromium by keyboard alone, asserting that frames were decoded and the clock
+moved for HLS, a transport stream and an MP4, that focus lands where a remote
+user expects, and that nothing was logged or blocked by the page's own
+security policy.
+
+### 17.5 Limits
+
+- Nothing is re-encoded. Audio a browser cannot decode (AC-3, E-AC-3, MPEG
+  Layer II) is silent or fails; so is HEVC where the device lacks it. The
+  remedy is the one SAND Vault uses, `ffmpeg` on the server when it is
+  installed; it is not built.
+- No recording or saving to SAND, no grid guide, no category pinning.
+- Recent channels and resume positions are per browser (`localStorage`), not
+  shared between screens; favourites are the portal's, and are.
+- Plain `http` and, by default, no password: a box for a home network.
+- Not run on a Raspberry Pi yet: the binary is cross-compiled and the app is
+  tested in desktop Chromium. HDMI-CEC remotes and the kiosk autostart on
+  Raspberry Pi OS are untried.

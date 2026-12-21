@@ -1,0 +1,204 @@
+// Before a portal is open: the server's password, the portals it knows, and
+// the form that adds or changes one.
+
+import { html, useEffect, useState } from '../view.js'
+import { useApp, useLoad, Button, Problem, Spinner, Header, Notice } from '../ui.js'
+import { problem, fieldProblem } from '../messages.js'
+
+/** The MAC the demo portal is opened with: any but the one it turns away. */
+const DEMO_MAC = '00:1A:79:00:00:01'
+
+const hostOf = (url) => {
+  try {
+    return new URL(url).host
+  } catch {
+    return url
+  }
+}
+
+export function Password() {
+  const { api, nav } = useApp()
+  const [password, setPassword] = useState('')
+  const [state, setState] = useState({ busy: false, error: null })
+  const submit = async (event) => {
+    event.preventDefault()
+    setState({ busy: true, error: null })
+    try {
+      await api.login(password)
+      nav.reset('profiles', { resume: true })
+    } catch (error) {
+      setState({ busy: false, error })
+    }
+  }
+  return html`<form class="panel narrow" onSubmit=${submit}>
+    <img class="mark" src="/icons/icon-192.png" alt="" />
+    <h1>Cobalt TV</h1>
+    <p class="muted">This server asks for its password.</p>
+    <label class="field">
+      <span>Password</span>
+      <input type="password" name="password" autocomplete="current-password" data-focus="first"
+        value=${password} onInput=${(e) => setPassword(e.target.value)} />
+      ${state.error && html`<span class="field-error">${problem(state.error).title}. ${problem(state.error).body}</span>`}
+    </label>
+    <button type="submit" class="button primary" data-focus disabled=${state.busy}>Sign in</button>
+  </form>`
+}
+
+/**
+ * The portals this server knows. With `resume`, and the portal that was open
+ * last still among them, it goes straight there.
+ */
+export function Profiles({ resume, active }) {
+  const { api, nav, info, prefs } = useApp()
+  const { data, error, busy, reload } = useLoad((signal) => api.profiles(signal), [])
+  const [adding, setAdding] = useState(false)
+  const [went, setWent] = useState(false)
+
+  useEffect(() => {
+    if (!data || went || !resume) return
+    setWent(true)
+    const last = data.find((p) => p.id === prefs.profile)
+    if (last) nav.reset('home', { profile: last })
+  }, [data])
+
+  // Portals are the server's, so one added from a phone turns up on the TV:
+  // look again every few seconds while this is the screen showing.
+  useEffect(() => {
+    if (!active) return undefined
+    const timer = setInterval(reload, 5000)
+    return () => clearInterval(timer)
+  }, [active])
+
+  const open = (profile) => {
+    prefs.profile = profile.id
+    nav.reset('home', { profile })
+  }
+  const demo = async () => {
+    setAdding(true)
+    try {
+      open(await api.createProfile({ name: 'Demo portal', portalUrl: info.demo, mac: DEMO_MAC }))
+    } catch (failure) {
+      setAdding(false)
+      nav.toast(problem(failure).title)
+    }
+  }
+
+  if (!data && error) return html`<div class="panel"><${Problem} error=${error} onRetry=${reload} /></div>`
+  if (!data || (resume && !went)) return html`<div class="panel"><${Spinner}>Looking for portals…<//></div>`
+
+  const hasDemo = info.demo && data.some((p) => p.portalUrl === info.demo)
+  return html`<div class="panel">
+    <header class="brand">
+      <img class="mark" src="/icons/icon-192.png" alt="" />
+      <div>
+        <h1>Cobalt TV</h1>
+        <p class="muted">${data.length ? 'Choose a portal' : 'Add the portal your provider gave you'}</p>
+      </div>
+    </header>
+    ${data.length === 0 && html`<p class="hint">
+      A portal is a web address and a MAC address. They are easier to type on a phone or a laptop than with a
+      remote: open <strong>${location.origin}</strong> on one that is on this network, add the portal there,
+      and it will appear here.
+    </p>`}
+    <ul class="profiles">
+      ${data.map((p, i) => html`<li key=${p.id}>
+        <${Button} kind="card" first=${i === 0} onPress=${() => open(p)}>
+          <strong>${p.name || hostOf(p.portalUrl)}</strong>
+          <span class="muted">${hostOf(p.portalUrl)} · ${p.mac}</span>
+        <//>
+        <${Button} kind="quiet" onPress=${() => nav.push('editor', { profile: p, onDone: reload })} label=${`Edit ${p.name}`}>Edit<//>
+      </li>`)}
+    </ul>
+    <div class="row">
+      <${Button} kind=${data.length ? '' : 'primary'} first=${data.length === 0}
+        onPress=${() => nav.push('editor', { onDone: reload })}>Add a portal<//>
+      ${info.demo && !hasDemo && html`<${Button} onPress=${demo} disabled=${adding}>Try the demo portal<//>`}
+    </div>
+    ${info.demo && html`<p class="muted small">This server was started with <code>--demo</code>: it carries a pretend portal of its own, with test-card channels and films, for trying things out.</p>`}
+  </div>`
+}
+
+const FIELDS = [
+  { name: 'name', label: 'Name', hint: 'What to call it here', placeholder: 'Living room' },
+  { name: 'portalUrl', label: 'Portal address', hint: 'As your provider gave it; it usually ends in /c/', placeholder: 'http://portal.example.com/c/', type: 'url' },
+  { name: 'mac', label: 'MAC address', hint: 'The one registered with your provider', placeholder: '00:1A:79:12:34:56' },
+]
+const MORE = [
+  { name: 'model', label: 'Box model', hint: 'What the portal is told this is', placeholder: 'MAG250' },
+  { name: 'serial', label: 'Serial number', hint: 'Only if your provider checks it' },
+  { name: 'deviceId', label: 'Device ID', hint: 'Only if your provider checks it' },
+  { name: 'deviceId2', label: 'Device ID 2', hint: 'Only if your provider checks it' },
+  { name: 'signature', label: 'Signature', hint: 'Only if your provider checks it' },
+]
+
+/** Adds a portal, or changes or removes `profile`. `onDone()` when anything was saved. */
+export function Editor({ profile, onDone, onRemoved }) {
+  const { api, nav, prefs, book } = useApp()
+  const [draft, setDraft] = useState(() => {
+    const from = profile || {}
+    const d = {}
+    for (const f of [...FIELDS, ...MORE]) d[f.name] = from[f.name] || ''
+    return d
+  })
+  const [more, setMore] = useState(() => !!profile && MORE.some((f) => f.name !== 'model' && profile[f.name]))
+  const [state, setState] = useState({ busy: false, error: null })
+  const [sure, setSure] = useState(false)
+  const fields = (state.error && state.error.fields) || {}
+
+  const save = async (event) => {
+    event.preventDefault()
+    setState({ busy: true, error: null })
+    try {
+      const saved = profile ? await api.updateProfile(profile.id, draft) : await api.createProfile(draft)
+      if (onDone) onDone(saved)
+      nav.back()
+    } catch (error) {
+      setState({ busy: false, error })
+    }
+  }
+  const remove = async () => {
+    if (!sure) return setSure(true)
+    setState({ busy: true, error: null })
+    try {
+      await api.deleteProfile(profile.id)
+      prefs.forget(profile.id)
+      book.clear(profile.id)
+      if (onRemoved) return onRemoved()
+      if (onDone) onDone(null)
+      nav.back()
+    } catch (error) {
+      setState({ busy: false, error })
+    }
+    return undefined
+  }
+
+  const field = (f, first) => html`<label class="field" key=${f.name}>
+    <span>${f.label}</span>
+    <input type=${f.type || 'text'} name=${f.name} data-focus=${first ? 'first' : ''} placeholder=${f.placeholder || ''}
+      autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck=${false}
+      aria-invalid=${fields[f.name] ? 'true' : undefined}
+      value=${draft[f.name]} onInput=${(e) => setDraft({ ...draft, [f.name]: e.target.value })} />
+    ${fields[f.name]
+      ? html`<span class="field-error">${fieldProblem(fields[f.name])}</span>`
+      : html`<span class="field-hint">${f.hint}</span>`}
+  </label>`
+
+  const other = state.error && state.error.code !== 'INVALID_PROFILE' ? problem(state.error) : null
+  return html`<div class="page">
+    <${Header} title=${profile ? 'Edit portal' : 'Add a portal'} />
+    <form class="panel form" onSubmit=${save} novalidate>
+      ${FIELDS.map((f, i) => field(f, i === 0))}
+      ${more
+        ? MORE.map((f) => field(f, false))
+        : html`<${Button} kind="quiet" onPress=${() => setMore(true)}>More: box model, serial number, device IDs…<//>`}
+      ${other && html`<${Notice} title=${other.title} body=${other.body} tone="bad" />`}
+      <div class="row">
+        <button type="submit" class="button primary" data-focus disabled=${state.busy}>Save</button>
+        <${Button} onPress=${nav.back}>Cancel<//>
+        ${profile && html`<${Button} kind="danger" onPress=${remove} disabled=${state.busy}>
+          ${sure ? 'Really remove it?' : 'Remove this portal'}
+        <//>`}
+      </div>
+    </form>
+  </div>`
+}

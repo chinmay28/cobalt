@@ -1,0 +1,12 @@
+{
+  "name": "cobalt-e2e",
+  "private": true,
+  "description": "Cobalt TV driven in a real browser, by keyboard as a remote drives it, against the server's own demo portal.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 \"*.test.mjs\""
+  },
+  "devDependencies": {
+    "playwright": "^1.49.0"
+  }
+}

@@ -6,3 +6,8 @@ local.properties
 .DS_Store
 captures/
 .kotlin/
+
+# The server (server/): its binary, release builds, and what npm fetches.
+/server/cobalt
+/server/dist/
+node_modules/

@@ -1,0 +1,9 @@
+{
+  "name": "cobalt-webui",
+  "private": true,
+  "description": "Tests for the page's own modules. The page itself is the files in app/, as they stand: there is nothing to build.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  }
+}

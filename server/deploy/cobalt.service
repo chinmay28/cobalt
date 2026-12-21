@@ -1,0 +1,49 @@
+# Cobalt TV, as a service: /etc/systemd/system/cobalt.service
+#
+# install.sh puts this in place. By hand:
+#   sudo useradd --system --home /var/lib/cobalt --shell /usr/sbin/nologin cobalt
+#   sudo install -m 0755 cobalt /usr/local/bin/cobalt
+#   sudo install -m 0644 cobalt.service /etc/systemd/system/cobalt.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now cobalt
+
+[Unit]
+Description=Cobalt TV
+Documentation=https://github.com/chinmay28/cobalt/tree/main/server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=cobalt
+Group=cobalt
+# Port, address, time zone and password, if any are wanted: see cobalt.env.
+EnvironmentFile=-/etc/cobalt/cobalt.env
+Environment=COBALT_DATA=/var/lib/cobalt
+ExecStart=/usr/local/bin/cobalt serve
+Restart=on-failure
+RestartSec=3
+
+# It needs the network and one directory, and is given nothing else.
+StateDirectory=cobalt
+StateDirectoryMode=0700
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+# A stream passes through in pieces; it is never held whole. This is a
+# ceiling against a fault, not a size the service grows to.
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target
