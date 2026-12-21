@@ -61,6 +61,7 @@ Media Source Extensions taken away, as on an iPhone. Add to those walks when you
 make -C server test     # gofmt, go vet, go test -race, and the page's modules under node
 make -C server e2e      # the page in a real browser against the demo portal
 ./gradlew test          # the Android modules (needs the Android SDK)
+scripts/quickstart_test.sh   # the installer, run for real into a stand-in for / (when scripts/ or server/deploy/ change)
 ```
 
 ## Releases

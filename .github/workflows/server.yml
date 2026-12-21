@@ -10,6 +10,8 @@ on:
       - "server/**"
       - "stalker-client/src/test/resources/fixtures/**"
       - "scripts/version.sh"
+      - "scripts/quickstart.sh"
+      - "scripts/quickstart_test.sh"
       - ".github/workflows/server.yml"
   push:
     branches: [main]
@@ -17,6 +19,8 @@ on:
       - "server/**"
       - "stalker-client/src/test/resources/fixtures/**"
       - "scripts/version.sh"
+      - "scripts/quickstart.sh"
+      - "scripts/quickstart_test.sh"
       - ".github/workflows/server.yml"
   workflow_dispatch:
 
@@ -44,6 +48,15 @@ jobs:
 
       - name: Go and web app tests
         run: make -C server test
+
+      # The installer, run for real into a directory standing in for /, with
+      # systemctl stood in for: a first install, a re-run, a release checked
+      # against SHA256SUMS, an upgrade that fails and is undone, a clone, and
+      # an uninstall that keeps the data.
+      - name: The quick start
+        run: |
+          shellcheck scripts/quickstart.sh scripts/quickstart_test.sh server/deploy/install.sh server/deploy/kiosk.sh
+          scripts/quickstart_test.sh
 
       # The demo portal's streams are H.264 and AAC, which Playwright's own
       # Chromium is not built to decode everywhere; the runner's Chrome is.

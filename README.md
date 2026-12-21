@@ -40,6 +40,15 @@ server it needs, in one Go binary. The Pi plugged into the television opens it f
 for a remote; every phone and laptop on the network gets it in a browser, and an iPhone gets
 it as a home-screen app, laid out for a thumb. See [`server/`](server/README.md).
 
+On the Pi, one command installs it as a service, and the same command upgrades it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/chinmay28/cobalt/main/scripts/quickstart.sh | sudo bash
+```
+
+(`… | sudo bash -s -- --kiosk` for the Pi behind the television, `--uninstall` to take it away;
+[the rest](server/README.md#install-on-a-raspberry-pi).)
+
 The two apps do the same things. [`docs/FEATURES.md`](docs/FEATURES.md) lists them side by
 side, with the reason beside every difference, and CI fails a change that lets them drift.
 

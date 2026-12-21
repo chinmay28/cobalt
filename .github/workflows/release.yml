@@ -126,8 +126,10 @@ jobs:
 
       # The server for a Raspberry Pi (server/), stamped with the same version:
       # cobalt-linux-arm64, cobalt-linux-armv6, cobalt-linux-amd64. Names that
-      # never change, as cobalt.apk's does not, so server/deploy/install.sh can
-      # fetch .../releases/latest/download/cobalt-linux-arm64.
+      # never change, as cobalt.apk's does not, so scripts/quickstart.sh can
+      # fetch .../releases/latest/download/cobalt-linux-arm64. Beside them,
+      # the unit and settings file of the same commit, which it installs too.
+      # The names are the contract between the two: rename one, rename both.
       - uses: actions/setup-go@v5
         if: steps.notes.outputs.release == 'true'
         with:
@@ -139,11 +141,12 @@ jobs:
         run: |
           make -C server dist VERSION="${{ steps.version.outputs.version }}"
           cp server/dist/cobalt-linux-* dist/
+          cp server/deploy/cobalt.service server/deploy/cobalt.env server/deploy/kiosk.sh dist/
 
-      # One list for everything attached: install.sh checks the server against it.
+      # One list for everything attached: quickstart.sh checks what it fetches against it.
       - name: Checksums
         if: steps.notes.outputs.release == 'true'
-        run: (cd dist && sha256sum cobalt.apk cobalt-linux-* > SHA256SUMS)
+        run: (cd dist && sha256sum cobalt.apk cobalt-linux-* cobalt.service cobalt.env kiosk.sh > SHA256SUMS)
 
       - name: Publish release
         if: steps.notes.outputs.release == 'true'
@@ -160,6 +163,9 @@ jobs:
             dist/cobalt-linux-arm64 \
             dist/cobalt-linux-armv6 \
             dist/cobalt-linux-amd64 \
+            dist/cobalt.service \
+            dist/cobalt.env \
+            dist/kiosk.sh \
             dist/SHA256SUMS \
             --target "${GITHUB_SHA}" \
             --title "${VERSION}" \
