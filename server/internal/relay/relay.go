@@ -393,8 +393,26 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 func (r *Relay) serve(w http.ResponseWriter, req *http.Request, s *session, address string, entry bool) {
 	rng := req.Header.Get("Range")
 	var up *upstream
-	if entry && req.Method == http.MethodGet && (rng == "" || rng == "bytes=0-") {
-		up = s.take()
+	// limit is how much of Open's answer this request asked for, when it
+	// asked for less than all of it; -1 otherwise.
+	limit := int64(-1)
+	if entry && req.Method == http.MethodGet {
+		switch last, fromStart := firstBytes(rng, s.size); {
+		case rng == "" || rng == "bytes=0-":
+			up = s.take()
+		case fromStart:
+			// An iPhone asks for a file's first two bytes, to learn how long
+			// it is and that it may ask for parts, and then for all of it by
+			// its length. Neither is a reason to open the link a second time:
+			// the two bytes are in hand, and the rest is Open's answer.
+			if head := s.peek(last + 1); head != nil {
+				r.answerPart(w, s, head, last)
+				return
+			}
+			if up = s.take(); up != nil {
+				limit = last + 1
+			}
+		}
 	}
 	if up == nil {
 		var err error
@@ -468,6 +486,10 @@ func (r *Relay) serve(w http.ResponseWriter, req *http.Request, s *session, addr
 			status = http.StatusPartialContent
 			h.Set("Content-Range", fmt.Sprintf("bytes 0-%d/%d", s.size-1, s.size))
 		}
+		if limit >= 0 {
+			status, length = http.StatusPartialContent, limit
+			h.Set("Content-Range", fmt.Sprintf("bytes 0-%d/%d", limit-1, s.size))
+		}
 	}
 	if length >= 0 {
 		h.Set("Content-Length", strconv.FormatInt(length, 10))
@@ -476,7 +498,54 @@ func (r *Relay) serve(w http.ResponseWriter, req *http.Request, s *session, addr
 	if req.Method == http.MethodHead {
 		return
 	}
+	if limit >= 0 {
+		copyFlushing(w, io.LimitReader(up.body(), limit))
+		return
+	}
 	copyFlushing(w, up.body())
+}
+
+// firstBytes reads a Range that starts at a file's first byte, "bytes=0-N",
+// for a file of size bytes: the last byte it asks for, no further than the
+// file's own. It is false for any other Range, and for a stream of no known
+// size.
+func firstBytes(rng string, size int64) (last int64, ok bool) {
+	n, found := strings.CutPrefix(rng, "bytes=0-")
+	if !found || n == "" || size <= 0 {
+		return 0, false
+	}
+	last, err := strconv.ParseInt(n, 10, 64)
+	if err != nil || last < 0 {
+		return 0, false
+	}
+	return min(last, size-1), true
+}
+
+// peek is the first n bytes of the stream, if Open's answer is still waiting
+// and that much of it was read: the answer stays where it is.
+func (s *session) peek(n int64) []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.first == nil || int64(len(s.first.head)) < n {
+		return nil
+	}
+	return append([]byte(nil), s.first.head[:n]...)
+}
+
+// answerPart answers a request for the first bytes of a file with bytes in
+// hand: head, which ends at the file's byte last.
+func (r *Relay) answerPart(w http.ResponseWriter, s *session, head []byte, last int64) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	if s.mime != "" {
+		h.Set("Content-Type", s.mime)
+	}
+	h.Set("Accept-Ranges", "bytes")
+	h.Set("Content-Range", fmt.Sprintf("bytes 0-%d/%d", last, s.size))
+	h.Set("Content-Length", strconv.Itoa(len(head)))
+	w.WriteHeader(http.StatusPartialContent)
+	w.Write(head)
 }
 
 // copyFlushing passes a stream on as it arrives: a broadcast trickles, and a
