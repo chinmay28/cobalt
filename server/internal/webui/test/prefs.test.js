@@ -22,15 +22,15 @@ test('channels watched lately, the latest first, each once', () => {
   assert.deepEqual(prefs.recent('other'), [])
 })
 
-test('only the last dozen', () => {
+test('only the last twenty', () => {
   const storage = memory()
   const prefs = new Prefs(storage)
-  for (let n = 1; n <= 15; n++) prefs.watched('p', String(n))
-  assert.equal(prefs.recent('p').length, 12)
-  // Not only shown as a dozen: no more than that is kept.
-  assert.equal(JSON.parse(storage.getItem('cobalt.recent.p')).length, 12)
-  assert.equal(prefs.recent('p')[0], '15')
-  assert.equal(prefs.recent('p')[11], '4')
+  for (let n = 1; n <= 25; n++) prefs.watched('p', String(n))
+  assert.equal(prefs.recent('p').length, 20)
+  // Not only shown as twenty: no more than that is kept.
+  assert.equal(JSON.parse(storage.getItem('cobalt.recent.p')).length, 20)
+  assert.equal(prefs.recent('p')[0], '25')
+  assert.equal(prefs.recent('p')[19], '6')
 })
 
 test('the last channel is the one before the one on now', () => {
@@ -69,4 +69,45 @@ test('what cannot be read back, or kept, counts as nothing', () => {
   assert.deepEqual(prefs.recent('p'), ['1', '3'])
   storage.refuse()
   assert.doesNotThrow(() => prefs.watched('p', '9'))
+})
+
+test('the list of channels a portal was left on', () => {
+  const prefs = new Prefs(memory())
+  assert.equal(prefs.lastList('p'), null)
+  prefs.setLastList('p', 'g:3')
+  assert.equal(prefs.lastList('p'), 'g:3')
+  assert.equal(prefs.lastList('other'), null)
+  prefs.forget('p')
+  assert.equal(prefs.lastList('p'), null)
+})
+
+test('pins and hidden categories, per portal and per list, and everyone is told', () => {
+  const storage = memory()
+  const prefs = new Prefs(storage)
+  let told = 0
+  const stop = prefs.subscribe(() => told++)
+  assert.deepEqual(prefs.categories('p', 'itv').pinned, [])
+  prefs.setCategories('p', 'itv', prefs.categories('p', 'itv').withPinned('3', true).withHidden('9', true))
+  assert.deepEqual(prefs.categories('p', 'itv').pinned, ['3'])
+  assert.deepEqual(prefs.categories('p', 'itv').hidden, ['9'])
+  assert.deepEqual(prefs.categories('p', 'vod').pinned, [], 'the library keeps its own')
+  assert.deepEqual(prefs.categories('q', 'itv').pinned, [], 'another portal keeps its own')
+  assert.equal(told, 1)
+  // Nothing pinned and nothing hidden is nothing kept.
+  prefs.setCategories('p', 'itv', prefs.categories('p', 'itv').withPinned('3', false).withHidden('9', false))
+  assert.equal(storage.getItem('cobalt.cats-itv.p'), null)
+  stop()
+  prefs.setCategories('p', 'itv', prefs.categories('p', 'itv').withPinned('1', true))
+  assert.equal(told, 2, 'no longer told once stopped')
+})
+
+test('how the guide and the library were last looked at', () => {
+  const prefs = new Prefs(memory())
+  assert.equal(prefs.view('guide'), null)
+  prefs.setView('guide', 'grid')
+  prefs.setView('library', 'list')
+  assert.equal(prefs.view('guide'), 'grid')
+  assert.equal(prefs.view('library'), 'list')
+  prefs.setView('guide', null)
+  assert.equal(prefs.view('guide'), null)
 })

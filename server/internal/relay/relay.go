@@ -23,6 +23,9 @@ import (
 type Source struct {
 	URL     string
 	Headers map[string]string
+	// CutToHLS asks that a transport stream be handed out as HLS, for a
+	// browser that can play nothing else that goes on for ever.
+	CutToHLS bool
 }
 
 // Ticket is a stream as the page is to play it.
@@ -74,6 +77,9 @@ type Relay struct {
 	Max int
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
+	// CutIdle is how long a stream that is being cut into HLS is read with
+	// nobody asking for it; thirty seconds when zero.
+	CutIdle time.Duration
 
 	once     sync.Once
 	signer   *signed.Signer
@@ -92,6 +98,17 @@ type session struct {
 	mu sync.Mutex
 	// first is the answer Open got, waiting for the player's first request.
 	first *upstream
+	// cutter is set, once and before the stream is known to anyone, when it
+	// is a transport stream handed out as HLS.
+	cutter *cutter
+}
+
+// end hangs up on whatever the stream still holds open.
+func (s *session) end() {
+	s.take().closeIfAny()
+	if s.cutter != nil {
+		s.cutter.stop()
+	}
 }
 
 // upstream is an open answer from a stream server.
@@ -195,10 +212,16 @@ func (r *Relay) Open(ctx context.Context, src Source) (Ticket, error) {
 	// later requests go there, as a player following the redirect would.
 	s.src.URL = up.final.String()
 
+	if src.CutToHLS && s.kind == MPEGTS {
+		r.cut(s, s.take())
+	}
 	r.mu.Lock()
 	r.sessions[s.id] = s
 	r.sweep()
 	r.mu.Unlock()
+	if s.cutter != nil {
+		return Ticket{ID: s.id, Kind: HLS, URL: r.Prefix + "/" + s.id + "/" + cutEntry, Type: "application/vnd.apple.mpegurl"}, nil
+	}
 	time.AfterFunc(claimWithin, func() { s.take().closeIfAny() })
 
 	return Ticket{ID: s.id, Kind: s.kind, URL: r.Prefix + "/" + s.id + "/" + entryName(s.kind), Seekable: s.size > 0, Type: s.mime}, nil
@@ -223,7 +246,7 @@ func (r *Relay) Close(id string) {
 	delete(r.sessions, id)
 	r.mu.Unlock()
 	if s != nil {
-		s.take().closeIfAny()
+		s.end()
 	}
 }
 
@@ -250,7 +273,7 @@ func (r *Relay) sweep() {
 	for id, s := range r.sessions {
 		if now.Sub(s.lastUsed) > ttl {
 			delete(r.sessions, id)
-			go s.take().closeIfAny()
+			go s.end()
 			continue
 		}
 		live = append(live, s)
@@ -261,7 +284,7 @@ func (r *Relay) sweep() {
 	sort.Slice(live, func(i, j int) bool { return live[i].lastUsed.Before(live[j].lastUsed) })
 	for _, s := range live[:len(live)-limit] {
 		delete(r.sessions, s.id)
-		go s.take().closeIfAny()
+		go s.end()
 	}
 }
 
@@ -349,6 +372,8 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	switch {
+	case s.cutter != nil:
+		r.serveCut(w, req, s, what)
 	case what == entryName(s.kind):
 		r.serve(w, req, s, s.src.URL, true)
 	case strings.HasPrefix(what, "x/"):

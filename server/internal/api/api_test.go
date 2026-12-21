@@ -12,8 +12,10 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/chinmay28/cobalt/server/internal/diag"
 	"github.com/chinmay28/cobalt/server/internal/fakeportal"
 	"github.com/chinmay28/cobalt/server/internal/hub"
+	"github.com/chinmay28/cobalt/server/internal/keep"
 	"github.com/chinmay28/cobalt/server/internal/profiles"
 	"github.com/chinmay28/cobalt/server/internal/relay"
 	"github.com/chinmay28/cobalt/server/internal/stalker"
@@ -441,8 +443,14 @@ func TestThePassword(t *testing.T) {
 	if !info.Password || info.SignedIn {
 		t.Errorf("before signing in: %+v", info)
 	}
-	for _, path := range []string{"/api/profiles", "/stream/anything/file", "/api/image/x.y"} {
+	for _, path := range []string{"/api/profiles", "/api/diagnostics", "/api/image/x.y"} {
 		r.wantFailure(r.do("GET", path, nil, nil), http.StatusUnauthorized, "PASSWORD_REQUIRED")
+	}
+	// A stream is not behind the password: its address is its own key, which
+	// only someone signed in is ever given, and a television it is sent to by
+	// AirPlay has no way to sign in. A guess at one finds nothing.
+	if res := r.do("GET", "/stream/anything/file", nil, nil); res.StatusCode != http.StatusGone {
+		t.Errorf("a stream nobody opened: %d, want 410", res.StatusCode)
 	}
 	// The page itself is not a secret: it is what asks for the password.
 	if res := r.do("GET", "/", nil, nil); res.StatusCode != 200 {
@@ -518,4 +526,101 @@ func TestThePage(t *testing.T) {
 	}
 	r.wantFailure(r.do("GET", "/api/nonsense", nil, nil), http.StatusNotFound, "NOT_FOUND")
 	r.wantFailure(r.do("POST", "/", nil, nil), http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED")
+}
+
+func TestWhatThePageRemembersIsKeptForEveryScreen(t *testing.T) {
+	dir := t.TempDir()
+	r := newRig(t, func(s *Server) { s.Keep = &keep.Store{Dir: dir} })
+	id := r.profile("00:1A:79:00:00:01")
+	raw := func(method, key, body string) *http.Response {
+		req, _ := http.NewRequest(method, r.url+"/api/profiles/"+id+"/kept/"+key, strings.NewReader(body))
+		res, err := r.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { res.Body.Close() })
+		return res
+	}
+	if res := raw("PUT", "resume", `[{"item":{"id":"7"},"positionMs":61000}]`); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("keeping: status %d", res.StatusCode)
+	}
+	if res := raw("PUT", "recent", `["3","1"]`); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("keeping: status %d", res.StatusCode)
+	}
+	if res := raw("DELETE", "recent", ""); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("forgetting: status %d", res.StatusCode)
+	}
+	var opened struct {
+		Keeps bool                       `json:"keeps"`
+		Kept  map[string]json.RawMessage `json:"kept"`
+	}
+	r.do("POST", "/api/profiles/"+id+"/open", struct{}{}, &opened)
+	if !opened.Keeps || len(opened.Kept) != 1 || string(opened.Kept["resume"]) != `[{"item":{"id":"7"},"positionMs":61000}]` {
+		t.Fatalf("opened with %s", opened.Kept)
+	}
+
+	r.wantFailure(raw("PUT", "resume", `{not json`), http.StatusBadRequest, "BAD_REQUEST")
+	r.wantFailure(raw("PUT", "Not_A_Key", `1`), http.StatusBadRequest, "BAD_REQUEST")
+	r.wantFailure(raw("PUT", "big", `"`+strings.Repeat("x", keep.MaxValue)+`"`), http.StatusRequestEntityTooLarge, "TOO_LARGE")
+	req, _ := http.NewRequest("PUT", r.url+"/api/profiles/nobody/kept/resume", strings.NewReader(`1`))
+	res, _ := r.client.Do(req)
+	r.wantFailure(res, http.StatusNotFound, "NO_SUCH_PROFILE")
+
+	// It goes with the profile.
+	r.do("DELETE", "/api/profiles/"+id, nil, nil)
+	if all, _ := (&keep.Store{Dir: dir}).All(id); len(all) != 0 {
+		t.Fatalf("kept after the profile went: %s", all)
+	}
+}
+
+func TestAServerThatKeepsNothingSaysSo(t *testing.T) {
+	r := newRig(t)
+	id := r.profile("00:1A:79:00:00:01")
+	var opened struct {
+		Keeps bool                       `json:"keeps"`
+		Kept  map[string]json.RawMessage `json:"kept"`
+	}
+	r.do("POST", "/api/profiles/"+id+"/open", struct{}{}, &opened)
+	if opened.Keeps || opened.Kept == nil || len(opened.Kept) != 0 {
+		t.Fatalf("got %+v", opened)
+	}
+	req, _ := http.NewRequest("PUT", r.url+"/api/profiles/"+id+"/kept/resume", strings.NewReader(`1`))
+	res, _ := r.client.Do(req)
+	r.wantFailure(res, http.StatusNotFound, "NOT_KEPT")
+}
+
+func TestDiagnosticsShowWhatWasSaidToThePortal(t *testing.T) {
+	said := &diag.Log{}
+	r := newRig(t, func(s *Server) {
+		s.Diag = said
+		s.Hub.HTTP = diag.Recorder{Next: s.Hub.HTTP, Log: said}
+	})
+	id := r.profile("00:1A:79:00:00:01")
+	r.do("POST", "/api/profiles/"+id+"/open", struct{}{}, nil)
+	var got struct {
+		Version string       `json:"version"`
+		System  string       `json:"system"`
+		Entries []diag.Entry `json:"entries"`
+	}
+	r.do("GET", "/api/diagnostics", nil, &got)
+	if got.Version != "v-test" || got.System == "" {
+		t.Fatalf("got %+v", got)
+	}
+	actions := map[string]bool{}
+	for _, e := range got.Entries {
+		actions[e.Action] = true
+		if auth := e.Headers["Authorization"]; len(auth) > 40 {
+			t.Errorf("a whole token is shown: %q", auth)
+		}
+	}
+	if !actions["handshake"] || !actions["get_profile"] {
+		t.Fatalf("the login is not there: %v", actions)
+	}
+	if res := r.do("DELETE", "/api/diagnostics", nil, nil); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("clearing: status %d", res.StatusCode)
+	}
+	r.do("GET", "/api/diagnostics", nil, &got)
+	if len(got.Entries) != 0 {
+		t.Fatalf("%d entries after clearing", len(got.Entries))
+	}
 }

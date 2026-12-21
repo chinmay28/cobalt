@@ -30,6 +30,20 @@ export function problem(error, host) {
         title: 'This MAC is registered to another box',
         body: `The portal knows this MAC but not this box\u2019s IDs (it said: \u201c${cut(error.detail, 80)}\u201d). Enter the serial number, device IDs and signature it was registered with, from the box or app that works. In STBEmu: Settings \u2192 Profiles \u2192 STB Configuration.`,
       }
+    case 'SAND_NOT_SET':
+      return { title: 'Nowhere to save to yet', body: 'Give Cobalt TV the address of your SAND share in Settings first.' }
+    case 'SAND_UNREACHABLE':
+      return { title: 'Can\u2019t reach the share', body: 'The Cobalt server could not get through to that address. Check it, and that SAND is on and on the same network as the server.' }
+    case 'SAND_AUTH':
+      return { title: 'The share turned the password away', body: 'Check the user name and the password of the share.' }
+    case 'SAND_FORBIDDEN':
+      return { title: 'The share won\u2019t allow that', body: 'This user may read the share but not write to that folder. Choose another folder, or change what the user may do on SAND.' }
+    case 'SAND_NOT_DAV':
+      return { title: 'That is not a WebDAV share', body: 'Something answered at that address, but not as a share. On SAND the address looks like http://sand.local:8080/dav/.' }
+    case 'SAND_FULL':
+      return { title: 'The share is full', body: 'There is no room left on it. Make some, then try again.' }
+    case 'SAND_FAILED':
+      return { title: 'The share answered with an error', body: `It said: ${cut(error.detail || error.message || '', 120)}` }
     case 'PORTAL_NOT_OFFERED':
       return { title: 'Nothing here on this portal', body: 'The portal took this box but sent nothing back for this.' }
     case 'PORTAL_NO_STREAM':

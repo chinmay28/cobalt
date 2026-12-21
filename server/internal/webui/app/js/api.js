@@ -32,15 +32,20 @@ export class Api {
     this.fetcher = fetcher
   }
 
-  async call(method, path, body, signal) {
+  /**
+   * One request. `body` is sent as JSON; `raw`, in its place, is JSON text
+   * already, sent as it is.
+   */
+  async call(method, path, body, signal, raw) {
+    const text = raw !== undefined ? raw : body === undefined ? undefined : JSON.stringify(body)
     let response
     try {
       response = await this.fetcher(path, {
         method,
         signal,
         credentials: 'same-origin',
-        headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: text === undefined ? {} : { 'Content-Type': 'application/json' },
+        body: text,
       })
     } catch (cause) {
       if (signal && signal.aborted) throw new ApiError('ABORTED', 'stopped waiting')
@@ -71,6 +76,17 @@ export class Api {
 
   /** Logs in to the profile's portal: `{ account: [{name, value}], cleartext }`. */
   open(id, signal) { return this.call('POST', `/api/profiles/${enc(id)}/open`, {}, signal) }
+  /**
+   * Keeps a value for the profile on the server, under `name`: `json` is
+   * JSON text, or null to forget it.
+   */
+  keep(id, name, json) {
+    const path = `/api/profiles/${enc(id)}/kept/${enc(name)}`
+    return json === null ? this.call('DELETE', path) : this.call('PUT', path, undefined, undefined, json)
+  }
+  /** What was said between the server and the portals: `{ version, system, now, entries }`. */
+  diagnostics(signal) { return this.call('GET', '/api/diagnostics', undefined, signal) }
+  clearDiagnostics() { return this.call('DELETE', '/api/diagnostics') }
   /** Says the profile is still in use, so the server keeps its login. */
   ping(id) { return this.call('POST', `/api/profiles/${enc(id)}/ping`, {}) }
 
@@ -107,6 +123,41 @@ export class Api {
    * `{ id, kind: 'hls'|'mpegts'|'file', url, seekable, type }`.
    */
   play(id, what, signal) { return this.call('POST', `/api/profiles/${enc(id)}/play`, what, signal) }
+  // --- saving to SAND ---
+
+  /** Where things are saved: `{ url, user, hasPassword }`, with an empty `url` when nowhere yet. */
+  sand(signal) { return this.call('GET', '/api/sand', undefined, signal) }
+  /** Asks the share whether `{ url, user, password }` are right, and keeps them if so. */
+  saveSand(share) { return this.call('PUT', '/api/sand', share) }
+  forgetSand() { return this.call('DELETE', '/api/sand') }
+
+  /** What is being saved, waiting and done: `{ jobs, share }`, oldest first. */
+  transfers(signal) { return this.call('GET', '/api/transfers', undefined, signal) }
+  /** `action` is 'cancel', 'stop' (a recording: keep what there is) or 'retry'. */
+  transferAction(id, action) { return this.call('POST', `/api/transfers/${enc(id)}/${enc(action)}`, {}) }
+  removeTransfer(id) { return this.call('DELETE', `/api/transfers/${enc(id)}`) }
+  clearTransfers() { return this.call('POST', '/api/transfers/clear', {}) }
+
+  /** Records a channel for `minutes` from now. Resolves with the job. */
+  record(id, channel, minutes) { return this.call('POST', `/api/profiles/${enc(id)}/record`, { channel, minutes }) }
+  /**
+   * Starts working out what saving `what` would send: `{ item, under }` for
+   * a title and what it holds, or `{ query, title, under }` for a whole list.
+   * Resolves with `{ id }`, to ask `plan(id)` about.
+   */
+  startPlan(id, what) { return this.call('POST', `/api/profiles/${enc(id)}/plans`, what) }
+  /** `{ files, bytes, sized, unknown, listing, measuring, truncated, error, folder }`. */
+  plan(planId, signal) { return this.call('GET', `/api/plans/${enc(planId)}`, undefined, signal) }
+  /** Queues what the plan found. Resolves with `{ queued }`. */
+  queuePlan(planId) { return this.call('POST', `/api/plans/${enc(planId)}/queue`, {}) }
+  async dropPlan(planId) {
+    try {
+      await this.call('DELETE', `/api/plans/${enc(planId)}`)
+    } catch {
+      // It lapses by itself.
+    }
+  }
+
   /** Says a stream is finished with. Never rejects: it is only a courtesy. */
   async release(streamId) {
     try {

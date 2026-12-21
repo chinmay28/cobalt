@@ -4,6 +4,7 @@
 import { html, useEffect, useState } from '../view.js'
 import { useApp, useLoad, Button, Problem, Spinner, Header, Notice } from '../ui.js'
 import { problem, fieldProblem } from '../messages.js'
+import { formatMac, pushHex, rubOut, MAG_PREFIX } from '../mac.js'
 
 /** The MAC the demo portal is opened with: any but the one it turns away. */
 const DEMO_MAC = '00:1A:79:00:00:01'
@@ -58,7 +59,7 @@ export function Profiles({ resume, active }) {
     if (!data || went || !resume) return
     setWent(true)
     const last = data.find((p) => p.id === prefs.profile)
-    if (last) nav.reset('home', { profile: last })
+    if (last) nav.reset('home', { profile: last, resumed: true })
   }, [data])
 
   // Portals are the server's, so one added from a phone turns up on the TV:
@@ -114,6 +115,7 @@ export function Profiles({ resume, active }) {
         onPress=${() => nav.push('editor', { onDone: reload })}>Add a portal<//>
       ${info.demo && !hasDemo && html`<${Button} onPress=${demo} disabled=${adding}>Try the demo portal<//>`}
     </div>
+    <p class="faint small version">Cobalt TV ${info.version}</p>
     ${info.demo && html`<p class="muted small">This server was started with <code>--demo</code>: it carries a pretend portal of its own, with test-card channels and films, for trying things out.</p>`}
   </div>`
 }
@@ -172,16 +174,29 @@ export function Editor({ profile, onDone, onRemoved }) {
     return undefined
   }
 
+  const put = (name, value) => setDraft((d) => ({ ...d, [name]: value }))
+  // A colon that was rubbed out would be put straight back: the digit before it goes instead.
+  const typeMac = (value) => setDraft((d) => {
+    const next = formatMac(value)
+    return { ...d, mac: value.length < d.mac.length && next === d.mac ? rubOut(d.mac) : next }
+  })
   const field = (f, first) => html`<label class="field" key=${f.name}>
     <span>${f.label}</span>
     <input type=${f.type || 'text'} name=${f.name} data-focus=${first ? 'first' : ''} placeholder=${f.placeholder || ''}
-      autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck=${false}
+      autocomplete="off" autocapitalize=${f.name === 'name' ? 'words' : f.name === 'mac' ? 'characters' : 'off'} autocorrect="off" spellcheck=${false}
+      inputmode=${f.type === 'url' ? 'url' : undefined}
       aria-invalid=${fields[f.name] ? 'true' : undefined}
-      value=${draft[f.name]} onInput=${(e) => setDraft({ ...draft, [f.name]: e.target.value })} />
+      value=${draft[f.name]} onInput=${(e) => (f.name === 'mac' ? typeMac(e.target.value) : put(f.name, e.target.value))} />
     ${fields[f.name]
       ? html`<span class="field-error">${fieldProblem(fields[f.name])}</span>`
       : html`<span class="field-hint">${f.hint}</span>`}
-  </label>`
+  </label>
+  ${f.name === 'mac' && html`<div class="hexpad" role="group" aria-label="Keys for the MAC address" data-focus-group>
+    ${'0123456789ABCDEF'.split('').map((k) => html`<button type="button" class="button hex" key=${k} data-focus
+      onClick=${() => put('mac', pushHex(draft.mac, k))}>${k}</button>`)}
+    <button type="button" class="button hex wide" data-focus aria-label="Rub out" onClick=${() => put('mac', rubOut(draft.mac))}>⌫</button>
+    <button type="button" class="button hex wide" data-focus onClick=${() => put('mac', MAG_PREFIX)}>00:1A:79:…</button>
+  </div>`}`
 
   const other = state.error && state.error.code !== 'INVALID_PROFILE' ? problem(state.error) : null
   return html`<div class="page">
