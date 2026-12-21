@@ -49,6 +49,8 @@ public sealed interface Origin {
  * - [cursor] is the source's own note of where [sent] falls in it, for
  *   sources that cannot be found again by a byte count.
  * - [endsAt] is when a recording stops, by the clock.
+ * - [retryable] is false once it has failed in a way that trying again
+ *   cannot mend ([Unobtainable]): all there is to do with it is remove it.
  */
 @Serializable
 public data class TransferJob(
@@ -68,6 +70,7 @@ public data class TransferJob(
     val createdAt: Long,
     val endsAt: Long? = null,
     val finishedAt: Long? = null,
+    val retryable: Boolean = true,
 ) {
     /** Waiting or under way: something the app must stay alive for. */
     val active: Boolean get() = state == State.QUEUED || state == State.RUNNING || state == State.STORING
@@ -76,8 +79,18 @@ public data class TransferJob(
 /**
  * Asks the portal for a link to what a job saves. Called every time the
  * stream is opened, since the last link may have expired. Throws if the
- * portal gives none.
+ * portal gives none: [Unobtainable] if asking again would change nothing,
+ * anything else if the next try may fare better.
  */
 public fun interface LinkSource {
     public suspend fun link(job: TransferJob): Stream
 }
+
+/**
+ * What a job saves cannot be asked for at all, and [message] is why, in
+ * words for the person who queued it. A [LinkSource] throws it where trying
+ * again is no use: the job fails at once, saying this, and is no longer
+ * [TransferJob.retryable]; any other failure is taken for the portal's and
+ * tried again.
+ */
+public class Unobtainable(override val message: String) : Exception(message)

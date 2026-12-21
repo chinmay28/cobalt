@@ -423,7 +423,10 @@ which outlives the request; the caller asks again until `Stored`. Every failure 
 `TransferStore` (a JSON file) as it changes, so a new process carries on where the last stopped.
 
 - **A job keeps what it takes to ask again, never a link.** Links last minutes; `LinkSource`
-  is asked for a fresh one every time a stream is opened.
+  is asked for a fresh one every time a stream is opened. A failure to give one is taken for
+  the portal's and tried again, ten times with a longer wait each time; `Unobtainable` says
+  there is no asking at all: the job fails at once in the words it carries, is no longer
+  `retryable`, and goes with *Clear finished*, where other failures stay to be tried again.
 - **Files go one at a time**, oldest first; a recording starts at once, alongside.
 - **Resume is the share's to say.** A job starts by asking the share how far the file has got
   (`ask`) and reads the source from there: a `Range` request for a file, the segment after the
@@ -448,7 +451,10 @@ which outlives the request; the caller asks again until `Stored`. Every failure 
   episodes, an older portal's numbered episodes), then asks each file's link for its length,
   two at a time. The plan is published as it fills: file count, bytes so far, how many are
   sized. It stops at 500 files and says so. Paths are `<Section>/<folders opened>/<Title>
-  (<Year>).<ext>`, without the category, so a title lands in one place however it was reached.
+  (<Year>).<ext>`, without the category or a search (`LibraryUi.opened`), so a title lands in
+  one place however it was reached. Only what `create_link` can be asked about is queued: a
+  title that lists episode numbers and gives no `cmd` has nothing to ask for them through, so
+  it is opened like any season (`Parse.mediaItem`), and a job with no `cmd` is `Unobtainable`.
 - **`TransferService`.** A foreground service (`dataSync`) that exists only to hold the process,
   a partial wake lock and a Wi-Fi lock while something is active, show progress, and run the
   portals' keepalive, which the activity runs only while on screen. It stops itself when

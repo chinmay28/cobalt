@@ -236,6 +236,51 @@ class LibraryBrowserTest {
     }
 
     @Test
+    fun `what was opened is the titles below the category or the search, and neither of those`() = runTest {
+        val (b, _) = browser()
+        b.open(MediaSection.VOD)
+        runCurrent()
+        b.selectCategory("5")
+        runCurrent()
+        assertEquals(emptyList<String>(), b.ui.value!!.opened)
+
+        fun series() = MediaItem(MediaSection.VOD, "9", "Harbour Lights", null, MediaKind.SERIES, b.ui.value!!.top.query)
+        b.activate(series())
+        runCurrent()
+        b.activate(b.ui.value!!.top.items.first())
+        runCurrent()
+        assertEquals(listOf("Drama", "Harbour Lights", "Season 1"), b.ui.value!!.path)
+        assertEquals(listOf("Harbour Lights", "Season 1"), b.ui.value!!.opened)
+
+        // Found from in there, the series is as deep as it was from the category: the search is no folder.
+        b.find("harbour")
+        runCurrent()
+        assertEquals(emptyList<String>(), b.ui.value!!.opened)
+        b.activate(series())
+        runCurrent()
+        assertEquals(listOf("Drama", "Harbour Lights", "Season 1", "“harbour”", "Harbour Lights"), b.ui.value!!.path)
+        assertEquals(listOf("Harbour Lights"), b.ui.value!!.opened)
+
+        // And the same from a search that is the whole of what is open.
+        b.search(MediaSection.VOD, "harbour")
+        runCurrent()
+        assertEquals(emptyList<String>(), b.ui.value!!.opened)
+        b.activate(series())
+        runCurrent()
+        assertEquals(listOf("Harbour Lights"), b.ui.value!!.opened)
+    }
+
+    @Test
+    fun `a series found by searching is opened by itself, not by the search`() = runTest {
+        val (b, lib) = browser()
+        b.search(MediaSection.VOD, "harbour")
+        runCurrent()
+        b.activate(MediaItem(MediaSection.VOD, "9", "Harbour Lights", null, MediaKind.SERIES, b.ui.value!!.top.query))
+        runCurrent()
+        assertEquals(MediaQuery(MediaSection.VOD, movieId = "9"), lib.asked.last().first)
+    }
+
+    @Test
     fun `finding nothing to look for changes nothing`() = runTest {
         val (b, lib) = browser()
         assertFalse(b.find("night"))

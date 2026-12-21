@@ -162,10 +162,14 @@ public class TransferManager internal constructor(
         recorder?.wake?.invoke()
     }
 
-    /** Queues a job that failed or was cancelled again. It carries on from what the share still holds. */
+    /**
+     * Queues a job that failed or was cancelled again. It carries on from what
+     * the share still holds. One that is not [TransferJob.retryable] is left
+     * as it is: it would only fail the same way.
+     */
     public fun retry(id: String) {
         edit(id) {
-            if (it.state != State.FAILED && it.state != State.CANCELLED) return@edit null
+            if (it.state != State.FAILED && it.state != State.CANCELLED || !it.retryable) return@edit null
             it.copy(state = State.QUEUED, error = null, finishedAt = null, bytesPerSecond = 0)
         }
         schedule()
@@ -176,9 +180,13 @@ public class TransferManager internal constructor(
         change { now -> now.filterNot { it.id == id && !it.active } }
     }
 
-    /** Takes the jobs that are done or were cancelled off the list. Failed ones stay, to be tried again or removed. */
+    /**
+     * Takes the jobs that are done or were cancelled off the list, and those
+     * that failed and are not [TransferJob.retryable]. Other failed ones
+     * stay, to be tried again or removed.
+     */
     public fun clearFinished() {
-        change { now -> now.filterNot { it.state == State.DONE || it.state == State.CANCELLED } }
+        change { now -> now.filterNot { it.state == State.DONE || it.state == State.CANCELLED || it.state == State.FAILED && !it.retryable } }
     }
 
     // ---------------------------------------------------------------------
@@ -267,7 +275,7 @@ public class TransferManager internal constructor(
             }
             throw e
         } catch (e: TransferFailed) {
-            end(id) { it.copy(state = State.FAILED, error = e.message) }
+            end(id) { it.copy(state = State.FAILED, error = e.message, retryable = e.again) }
         } catch (e: DavException) {
             end(id) { it.copy(state = State.FAILED, error = e.error.message(to?.url.orEmpty())) }
         } catch (e: Throwable) {

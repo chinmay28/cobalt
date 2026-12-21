@@ -897,8 +897,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun planDownload(item: MediaItem) {
         if (item.section.live) return showToast("${item.section.title} is live: there is no file to save")
         // From a list in the library, under what was opened to reach it; from search, on its own.
-        val path = library?.ui?.value?.takeIf { screen is Screen.Library }?.path.orEmpty()
-        plan(PlanTarget.Item(item, DownloadPlanner.under(path)), item.section)
+        val under = library?.ui?.value?.takeIf { screen is Screen.Library }?.opened.orEmpty()
+        plan(PlanTarget.Item(item, under), item.section)
     }
 
     /** Everything in the list on show: a category, a series' seasons, a season's episodes. */
@@ -906,7 +906,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val ui = library?.ui?.value ?: return
         if (ui.section.live) return showToast("${ui.section.title} is live: there is no file to save")
         val level = ui.top
-        val under = DownloadPlanner.under(ui.path)
+        val under = ui.opened
         plan(
             if (level.local) PlanTarget.Items(level.title, level.items, under) else PlanTarget.Listing(level.title, level.query, under),
             ui.section,

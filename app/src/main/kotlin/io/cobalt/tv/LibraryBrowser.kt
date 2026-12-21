@@ -207,6 +207,17 @@ data class LibraryUi(
 
     /** Category, then each title opened: "Action › Night Shift › Season 1". */
     val path: List<String> get() = stack.map { it.title }
+
+    /**
+     * The titles opened to reach the list on show, outermost first: "Night
+     * Shift", "Season 1". The category they were opened from is left out, and
+     * so is a search and whatever lay under it, so a title is the same
+     * folders deep however it was reached. These are the folders a download
+     * from here goes under, and a folder saved twice finds what is already
+     * there.
+     */
+    val opened: List<String>
+        get() = stack.drop(maxOf(1, stack.indexOfLast { it.found } + 1)).map { it.title }
 }
 
 /** One list: what has loaded of it so far. */

@@ -21,6 +21,7 @@ import okhttp3.mockwebserver.MockResponse
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -699,6 +700,39 @@ class TransferManagerTest {
         val manager = manager(links = { throw IllegalStateException("portal says no") })
         manager.enqueue(listOf(film("night")))
         assertEquals("The portal gave no link to this", manager.failed("night").error)
+    }
+
+    @Test
+    fun `a job there is no asking for fails at once, in the words it was given`() {
+        var asked = 0
+        val manager = manager(
+            links = {
+                asked++
+                throw Unobtainable("Queued without a cmd")
+            },
+        )
+        manager.enqueue(listOf(film("night"), film("next", at = 2)))
+        assertEquals("Queued without a cmd", manager.failed("night").error)
+        assertEquals("Queued without a cmd", manager.failed("next").error)
+        // Asked once each: trying again would be told the same.
+        assertEquals(2, asked)
+
+        // So there is no trying again, and they go with whatever else is finished.
+        assertFalse(manager.failed("night").retryable)
+        manager.retry("night")
+        assertEquals(State.FAILED, manager.jobs.value.first { it.id == "night" }.state)
+        assertEquals(2, asked)
+        manager.clearFinished()
+        assertTrue(manager.jobs.value.isEmpty())
+    }
+
+    @Test
+    fun `a job the portal refused can be tried again, and is kept until it is removed`() {
+        val manager = manager(links = { throw IllegalStateException("portal says no") })
+        manager.enqueue(listOf(film("night")))
+        assertTrue(manager.failed("night").retryable)
+        manager.clearFinished()
+        assertEquals(listOf("night"), manager.jobs.value.map { it.id })
     }
 
     @Test

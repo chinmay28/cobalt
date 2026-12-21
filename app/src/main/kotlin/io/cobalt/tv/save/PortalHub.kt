@@ -9,6 +9,7 @@ import io.cobalt.stalker.portalError
 import io.cobalt.transfers.LinkSource
 import io.cobalt.transfers.Origin
 import io.cobalt.transfers.TransferJob
+import io.cobalt.transfers.Unobtainable
 import io.cobalt.tv.Messages
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -109,9 +110,16 @@ class PortalHub(
 /** The portal a transfer was started from is no longer set up in the app. */
 class PortalGone : IOException("The portal this was saved from is no longer set up")
 
-/** Fresh links for transfers, from whichever session the [hub] has for the job's portal. */
+/**
+ * Fresh links for transfers, from whichever session the [hub] has for the
+ * job's portal. A job that names nothing the portal can be asked for (one
+ * queued from a title with no cmd) is [Unobtainable], and the portal is not
+ * troubled with it.
+ */
 class PortalLinks(private val hub: PortalHub) : LinkSource {
     override suspend fun link(job: TransferJob): Stream {
+        val media = (job.origin as? Origin.Media)?.toItem()
+        if (media != null && !media.playable) throw Unobtainable(NOT_ASKABLE)
         var last: Exception? = null
         repeat(2) {
             val portal = try {
@@ -121,7 +129,7 @@ class PortalLinks(private val hub: PortalHub) : LinkSource {
             }
             try {
                 val result = when (val origin = job.origin) {
-                    is Origin.Media -> portal.mediaStream(origin.toItem())
+                    is Origin.Media -> portal.mediaStream(media ?: origin.toItem())
                     is Origin.Live -> portal.streamUrl(origin.toChannel())
                 }
                 result.getOrNull()?.let { return it }
@@ -133,5 +141,10 @@ class PortalLinks(private val hub: PortalHub) : LinkSource {
             }
         }
         throw IOException("The portal session closed", last)
+    }
+
+    companion object {
+        /** What a job says that was queued with nothing to ask the portal for. */
+        const val NOT_ASKABLE = "This was queued in a way the portal cannot be asked for. Remove it, and download it again."
     }
 }

@@ -96,6 +96,66 @@ class MediaParseTest {
         assertEquals(listOf("Song"), page.items.map { it.title })
     }
 
+    @Test
+    fun `a title that lists episode numbers and gives no cmd opens as what it is`() {
+        val found = MediaQuery(MediaSection.VOD, movieId = "40")
+        val items = Parse.mediaPage(
+            parse(
+                """{"js":{"data":[
+                {"id":"41","name":"Season 1","is_season":1,"cmd":"","series":[3,2,1]},
+                {"id":"42","name":"Season 2","is_season":1,"cmd":"c2Vhc29u","series":[2,1]},
+                {"id":"43","name":"Loose Show","series":[1,2]},
+                {"id":"44","name":"Episode 9","is_episode":1,"series":[1]}]}}""",
+            ),
+            found, base,
+        ).items
+
+        // Nothing to ask for its episodes through: the portal lists them, as for any season.
+        val bare = items[0]
+        assertEquals(MediaKind.SEASON, bare.kind)
+        assertEquals(emptyList<Int>(), bare.episodes)
+        assertEquals(emptyList<MediaItem>(), bare.episodeItems())
+        assertEquals(found.copy(seasonId = "41"), bare.children())
+
+        // With a cmd, its numbers are episodes that play through it, as before.
+        val numbered = items[1]
+        assertEquals(listOf(2, 1), numbered.episodes)
+        assertNull(numbered.children())
+        assertTrue(numbered.episodeItems().all { it.playable })
+
+        // Unflagged, it can only be a series; an episode opens into its files.
+        assertEquals(MediaKind.SERIES, items[2].kind)
+        assertEquals(found.copy(movieId = "43"), items[2].children())
+        assertEquals(MediaKind.EPISODE, items[3].kind)
+        assertEquals(found.copy(episodeId = "44"), items[3].children())
+    }
+
+    @Test
+    fun `a numbered episode with nothing to play it through neither plays nor opens`() {
+        // Not something the parser makes: a title put together by hand, or kept from before.
+        val show = MediaItem(MediaSection.VOD, "41", "Season 1", "", MediaKind.SERIES, vod, episodes = listOf(1, 2))
+        val episode = show.episodeItems().first()
+        assertEquals("41:1", episode.id)
+        assertFalse(episode.playable)
+        assertNull(episode.children(), "41:1 is an id made up here: the portal has no such episode to look up")
+    }
+
+    @Test
+    fun `what a found title holds is asked for by the title, not by the search`() {
+        val found = MediaQuery(MediaSection.VOD, search = "night")
+        val series = Parse.mediaPage(js("vod_page.json"), found, base).items[1]
+        assertEquals(found, series.parent)
+
+        val seasons = series.children()!!
+        assertEquals(MediaQuery(MediaSection.VOD, movieId = "502"), seasons)
+        val season = Parse.mediaPage(js("series_seasons.json"), seasons, base).items[0]
+        assertEquals(MediaQuery(MediaSection.VOD, movieId = "502", seasonId = "502:1"), season.children())
+
+        // Reached through a category, the same lists are asked for, category and all.
+        val listed = Parse.mediaPage(js("vod_page.json"), vod, base).items[1]
+        assertEquals(vod.copy(movieId = "502"), listed.children())
+    }
+
     private val season = MediaQuery(MediaSection.SERIES, movieId = "77", seasonId = "77:1")
 
     private fun parse(json: String): JsonElement = (readReply(200, json) as Reply.Payload).js
@@ -214,6 +274,19 @@ class MediaLibraryTest {
         assertEquals("series", q["type"])
         assertEquals("502", q["movie_id"])
         assertEquals("0", q["season_id"])
+    }
+
+    @Test
+    fun `a series found by searching is opened without the search`() = runTest {
+        val fake = portal { if (it.action == "get_ordered_list") FakePortal.ok(if (it.query["movie_id"] == "0") "vod_page.json" else "series_seasons.json") else null }
+        val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
+        val series = s.items(MediaQuery(MediaSection.VOD, search = "night"), 1).getOrThrow().items[1]
+        assertEquals("night", fake.seen.last().query["search"])
+
+        s.items(series.children()!!, 1).getOrThrow()
+        val q = fake.seen.last().query
+        assertEquals("502", q["movie_id"])
+        assertNull(q["search"], "sent both, a portal may answer the search again and not the series")
     }
 
     @Test

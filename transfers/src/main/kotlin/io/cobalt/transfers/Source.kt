@@ -7,8 +7,11 @@ import java.io.IOException
 import kotlin.math.max
 import kotlin.math.min
 
-/** The job cannot go on, and [message] is why, in words for the person who asked for it. */
-internal class TransferFailed(message: String) : Exception(message)
+/**
+ * The job cannot go on, and [message] is why, in words for the person who
+ * asked for it. [again] is whether trying it again could end any other way.
+ */
+internal class TransferFailed(message: String, val again: Boolean = true) : Exception(message)
 
 /** What one read of a source came to. [ended] says there is no more after these. */
 internal class Fill(val count: Int, val ended: Boolean)
@@ -43,11 +46,13 @@ internal interface Source {
 /** The portal gave no link: the trouble is with the portal, not with the stream. */
 internal class NoLink(cause: Exception) : Exception(cause.message, cause)
 
-/** Asks for a link, marking a refusal as what it is. */
+/** Asks for a link, marking a refusal as what it is: the job's end if there is none to be had, else the portal's trouble. */
 internal suspend fun (suspend () -> Stream).fresh(): Stream = try {
     this()
 } catch (e: CancellationException) {
     throw e
+} catch (e: Unobtainable) {
+    throw TransferFailed(e.message, again = false)
 } catch (e: Exception) {
     throw NoLink(e)
 }

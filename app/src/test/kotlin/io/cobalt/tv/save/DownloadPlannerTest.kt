@@ -136,7 +136,7 @@ class DownloadPlannerTest {
         val planner = planner()
         val season = MediaItem(MediaSection.SERIES, "9:2", "Season 2", null, MediaKind.SEASON, MediaQuery(MediaSection.SERIES, movieId = "9"))
         // On show: Drama › Harbour Lights. The category is not a folder.
-        planner.start(FakeLibrary(), PlanTarget.Item(season, DownloadPlanner.under(listOf("Drama", "Harbour Lights"))), MediaSection.SERIES)
+        planner.start(FakeLibrary(), PlanTarget.Item(season, listOf("Harbour Lights")), MediaSection.SERIES)
         advanceUntilIdle()
 
         val jobs = planner.plan.value!!.jobs("p", 0) { "id" }
@@ -166,6 +166,35 @@ class DownloadPlannerTest {
         planner.start(FakeLibrary(), PlanTarget.Items("Old Show", numbered.episodeItems().take(2), listOf("Old Show")), MediaSection.SERIES)
         advanceUntilIdle()
         assertEquals(2, planner.plan.value!!.files.size)
+    }
+
+    @Test
+    fun `numbered episodes with nothing to ask for them through are not queued`() = runTest {
+        val planner = planner()
+        // No cmd: create_link has nothing to be asked about, whatever the number.
+        val bare = MediaItem(MediaSection.VOD, "8", "Season 1", "", MediaKind.SERIES, vod, episodes = listOf(2, 1))
+        val library = FakeLibrary()
+        planner.start(library, PlanTarget.Item(bare), MediaSection.VOD)
+        advanceUntilIdle()
+        val plan = planner.plan.value!!
+        assertTrue(plan.files.isEmpty())
+        assertFalse(plan.ready)
+        assertTrue(library.linked.isEmpty())
+
+        // Nor from the list of them on show, where each is a dead end.
+        planner.start(library, PlanTarget.Items("Season 1", bare.episodeItems(), listOf("Season 1")), MediaSection.VOD)
+        advanceUntilIdle()
+        assertTrue(planner.plan.value!!.files.isEmpty())
+    }
+
+    @Test
+    fun `everything queued can be asked for again`() = runTest {
+        val planner = planner()
+        planner.start(FakeLibrary(), PlanTarget.Listing("Drama", vod, emptyList()), MediaSection.VOD)
+        advanceUntilIdle()
+        val jobs = planner.plan.value!!.jobs("p", 0) { "id" }
+        assertTrue(jobs.isNotEmpty())
+        assertTrue(jobs.all { (it.origin as Origin.Media).toItem().playable })
     }
 
     @Test

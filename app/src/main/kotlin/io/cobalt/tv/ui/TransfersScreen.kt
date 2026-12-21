@@ -225,7 +225,7 @@ private fun Actions(vm: AppViewModel, job: TransferJob) {
             job.active -> CobaltButton("Cancel", onClick = { vm.cancelTransfer(job) }, compact = true)
             job.state == State.DONE -> CobaltButton("Remove", onClick = { vm.removeTransfer(job) }, style = ButtonStyle.Ghost, compact = true)
             else -> {
-                if (job.kind == Kind.FILE) CobaltButton("Try again", onClick = { vm.retryTransfer(job) }, compact = true)
+                if (job.kind == Kind.FILE && job.retryable) CobaltButton("Try again", onClick = { vm.retryTransfer(job) }, compact = true)
                 CobaltButton("Remove", onClick = { vm.removeTransfer(job) }, style = ButtonStyle.Ghost, compact = true)
             }
         }
