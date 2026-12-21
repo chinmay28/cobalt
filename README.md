@@ -37,8 +37,11 @@ which run the real app under Robolectric against a fake portal.
 
 There is also **Cobalt TV for a Raspberry Pi**: the same app as a web app, with the small
 server it needs, in one Go binary. The Pi plugged into the television opens it full screen
-for a remote; every phone and laptop on the network gets it in a browser. See
-[`server/`](server/README.md).
+for a remote; every phone and laptop on the network gets it in a browser, and an iPhone gets
+it as a home-screen app, laid out for a thumb. See [`server/`](server/README.md).
+
+The two apps do the same things. [`docs/FEATURES.md`](docs/FEATURES.md) lists them side by
+side, with the reason beside every difference, and CI fails a change that lets them drift.
 
 | | |
 |---|---|
