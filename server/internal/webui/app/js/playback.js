@@ -6,6 +6,8 @@
 
 /* global Hls, mpegts */
 
+import { capabilities, engineFor } from './engine.js'
+
 const scripts = new Map()
 
 /** Loads a script once; later calls share the first one's outcome. */
@@ -79,12 +81,9 @@ export function attach(video, ticket, { live = false, startAt = 0, onDropped = (
   }
 
   const viaHls = async () => {
-    const native = video.canPlayType('application/vnd.apple.mpegurl')
-    // Where there is no Media Source (an iPhone), the browser plays HLS itself.
-    if (native && !window.MediaSource && !window.ManagedMediaSource) return direct()
     await script('/vendor/hls.min.js')
     if (gone) return
-    if (!Hls.isSupported()) return native ? direct() : dropped('This browser cannot play HLS streams')
+    if (!Hls.isSupported()) return dropped('This browser cannot play HLS streams')
     const hls = new Hls({ startPosition: startAt > 0 ? startAt : -1 })
     engine = () => hls.destroy()
     let mended = false
@@ -137,8 +136,11 @@ export function attach(video, ticket, { live = false, startAt = 0, onDropped = (
     play()
   }
 
-  const start = ticket.kind === 'hls' ? viaHls : ticket.kind === 'mpegts' ? viaMpegts : async () => direct()
-  start().catch(() => dropped('The player could not be loaded'))
+  // Which way depends on the browser: see engine.js.
+  const ways = { native: async () => direct(), direct: async () => direct(), hlsjs: viaHls, mpegts: viaMpegts }
+  const way = ways[engineFor(ticket.kind, capabilities(window, video))]
+  if (way) way().catch(() => dropped('The player could not be loaded'))
+  else Promise.resolve().then(() => dropped('This browser cannot play this kind of stream'))
 
   return {
     detach() {

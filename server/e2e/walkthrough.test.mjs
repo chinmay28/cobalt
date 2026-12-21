@@ -22,8 +22,28 @@ async function shot(page, name) {
   await page.screenshot({ path: join(shots, `${name}.png`) })
 }
 
-const visible = (page, selector) => page.locator(`.screen:not([hidden]) ${selector}`)
+const visible = (page, selector) => page.locator(selector.split(',').map((one) => `.screen:not([hidden]) ${one.trim()}:visible`).join(', '))
 const text = (page, selector) => visible(page, selector).first().innerText()
+/** Waits for the full-screen player to say it is playing `name`. */
+const title = (page, name) => page.waitForFunction((n) => document.querySelector('.deck.full .banner h1')?.textContent.includes(n), name)
+/** Puts the focus on something, as the arrows would, and presses OK. */
+async function ok(page, locator) {
+  await locator.first().focus()
+  await press(page, 'Enter')
+}
+/** Brings up what a tap on the picture brings up, if it is not showing. */
+async function reveal(page) {
+  if (await page.locator('.deck.full.with-banner').count()) return
+  await page.locator('.deck.full').tap({ position: { x: 195, y: 180 } })
+  await page.locator('.deck.full.with-banner').waitFor()
+}
+/** Holds a key down long enough to count as holding. */
+async function hold(page, key) {
+  await page.keyboard.down(key)
+  await page.waitForTimeout(750)
+  await page.keyboard.up(key)
+  await page.waitForTimeout(100)
+}
 
 describe('with a remote, on a television', () => {
   let server
@@ -63,115 +83,154 @@ describe('with a remote, on a television', () => {
     await shot(page, 'live-tv')
   })
 
-  it('plays an HLS channel', async () => {
+  it('plays an HLS channel, the whole screen', async () => {
     await press(page, 'Enter')
     const playing = await moving(page)
     assert.equal(playing.width, 426)
     assert.equal(await nowPlaying(page), 'Harbour News 24')
-    assert.equal(await text(page, '.banner-number'), '101')
-    await visible(page, '.banner-now strong').waitFor()
+    assert.equal(await page.locator('.deck.full .banner-number').innerText(), '101')
+    await page.locator('.deck.full .banner-now strong').waitFor()
   })
 
   it('changes channel with Up, to a raw transport stream', async () => {
     await press(page, 'ArrowUp', 'ArrowUp', 'ArrowUp')
-    await page.waitForFunction(() => document.querySelector('.banner h1')?.textContent.includes('Sport One'))
+    await title(page, 'Sport One')
     const playing = await moving(page)
     assert.equal(playing.width, 426)
     assert.equal(playing.duration, Infinity)
     // It is the demo's one favourite, and says so.
-    await visible(page, '.banner h1 .star.on').waitFor()
+    await page.locator('.deck.full .banner h1 .star.on').waitFor()
     await shot(page, 'player')
   })
 
-  it('goes to a channel by its number', async () => {
+  it('goes to a channel by its number, and back to the last one', async () => {
     await press(page, '3', '0', '2')
-    await visible(page, '.number-entry').waitFor()
-    assert.match(await text(page, '.number-entry'), /^302/)
-    await page.waitForFunction(() => document.querySelector('.banner h1')?.textContent.includes('Premiere Films'))
+    await page.locator('.deck .number-entry').waitFor()
+    await title(page, 'Premiere Films')
     await moving(page)
-  })
-
-  it('goes back to the last channel', async () => {
     await press(page, 'l')
-    await page.waitForFunction(() => document.querySelector('.banner h1')?.textContent.includes('Sport One'))
+    await title(page, 'Sport One')
     await moving(page)
   })
 
-  it('keeps a channel as a favourite from the player', async () => {
-    await press(page, 'ArrowUp')
-    await page.waitForFunction(() => document.querySelector('.banner h1')?.textContent.includes('Sport Two HD'))
-    await press(page, 'm')
-    await visible(page, '.banner h1 .star.on').waitFor()
-    await moving(page)
-  })
-
-  it('closes the player with Back, and remembers what was watched', async () => {
+  it('goes on playing beside the list when Back leaves the picture', async () => {
     await press(page, 'Escape')
-    await visible(page, '.channels').waitFor()
+    await visible(page, '.preview').waitFor()
+    await page.locator('.deck.mini').waitFor()
+    await moving(page)
+    assert.match(await text(page, '.preview-title'), /Sport One/)
+    assert.match(await text(page, '.channel.on'), /Sport One/)
+    // Small, it is where the list left room for it.
+    const [slot, deck] = await Promise.all([visible(page, '.preview .slot').boundingBox(), page.locator('.deck.mini').boundingBox()])
+    assert.ok(Math.abs(slot.x - deck.x) < 3 && Math.abs(slot.width - deck.width) < 3, 'the picture sits in the place left for it')
+    await shot(page, 'live-preview')
+    // OK on the channel that is playing makes it the whole screen again, without starting it again.
+    await ok(page, visible(page, '.channel.on .channel-main'))
+    await page.locator('.deck.full').waitFor()
+    assert.equal(await nowPlaying(page), 'Sport One')
+    await press(page, 'Escape')
+    await page.locator('.deck.mini').waitFor()
+  })
+
+  it('stops when told to, and remembers what was watched', async () => {
+    await ok(page, visible(page, '.preview .button'))
+    await page.locator('.deck.idle').waitFor()
     assert.equal(await video(page), null)
-    // Back where it was opened from.
-    assert.match(await focused(page), /Harbour News 24/)
-    // Left to the groups: the arrows stay in the section; Recent has the four watched.
-    await press(page, 'ArrowLeft')
-    assert.equal(await focused(page), 'All channels')
-    await press(page, 'ArrowDown', 'ArrowDown', 'Enter')
+    await ok(page, visible(page, '.groups .button').filter({ hasText: 'Recent' }))
     assert.equal(await text(page, '.bar-top h1'), 'Recent')
     assert.deepEqual(
       await visible(page, '.channels .channel-text strong').allInnerTexts(),
-      ['Sport Two HD', 'Sport One', 'Premiere Films', 'Harbour News 24'],
+      ['Sport One', 'Premiere Films', 'Harbour News 24'],
     )
-    await press(page, 'ArrowUp', 'Enter')
-    assert.equal(await text(page, '.bar-top h1'), 'Favourites')
-    assert.deepEqual(await visible(page, '.channels .channel-text strong').allInnerTexts(), ['Sport One', 'Sport Two HD'])
   })
 
-  it('shows a day of the guide, and plays a programme the portal kept', async () => {
+  it('keeps a favourite when OK is held on a channel', async () => {
+    await visible(page, '.channels [data-channel="302"]').focus()
+    await hold(page, 'Enter')
+    await page.getByRole('button', { name: 'Remove Premiere Films from favourites' }).waitFor()
+    assert.equal(await video(page), null, 'holding is not choosing')
+    await ok(page, visible(page, '.groups .button').filter({ hasText: 'Favourites' }))
+    assert.deepEqual(await visible(page, '.channels .channel-text strong').allInnerTexts(), ['Sport One', 'Premiere Films'])
+  })
+
+  it('pins a category to the top and hides another', async () => {
+    await press(page, 'm')
+    await visible(page, '.cats').waitFor()
+    const names = await visible(page, '.cat-row .cat-name .grow').allInnerTexts()
+    assert.deepEqual(names.slice(0, 3), ['All', '★ Favourites', 'Recent'])
+    const [first, second] = names.slice(3)
+    await ok(page, visible(page, '.cat-row').filter({ hasText: second }).getByRole('button', { name: 'Pin', exact: true }))
+    await ok(page, visible(page, '.cat-row').filter({ hasText: first }).getByRole('button', { name: 'Hide', exact: true }))
+    assert.match(await text(page, '.cats'), /Pinned[\s\S]*Hidden/)
+    await shot(page, 'categories')
     await press(page, 'Escape')
-    assert.match(await focused(page), /Live TV/)
-    await press(page, 'ArrowDown', 'Enter')
+    await visible(page, '.groups-title').first().waitFor()
+    const shelf = await visible(page, '.groups .button.group .grow').allInnerTexts()
+    assert.equal(shelf[3], `📌 ${second}`, 'the pinned one comes straight after the lists that are always there')
+    assert.ok(!shelf.includes(first), 'the hidden one is gone from the shelf')
+    assert.match(await text(page, '.hidden-count'), /1 hidden/)
+    // What a hidden category holds is not in All either.
+    await ok(page, visible(page, '.groups .button').filter({ hasText: /^All/ }))
+    const left = await visible(page, '.channels .channel').count()
+    assert.ok(left > 0 && left < 10, `All should have lost the hidden category's channels, has ${left}`)
+    // And it is kept by the server, for every screen that opens this portal.
+    const kept = await page.evaluate(async () => {
+      const profiles = await (await fetch('/api/profiles')).json()
+      const opened = await (await fetch(`/api/profiles/${profiles[0].id}/open`, { method: 'POST' })).json()
+      return Object.keys(opened.kept || {})
+    })
+    assert.ok(kept.some((k) => k.startsWith('cats-itv')), `the server keeps the categories, it has ${kept}`)
+  })
+
+  it('shows the guide as a grid, and one channel\'s day', async () => {
+    await ok(page, visible(page, '.rail .tab').filter({ hasText: 'Guide' }))
+    await visible(page, '.guide-grid .grid-row').first().waitFor()
+    await visible(page, '.guide-grid .cell.now').first().waitFor()
+    await shot(page, 'guide-grid')
+    // OK on what is on now watches it.
+    await ok(page, visible(page, '.guide-grid .cell.now'))
+    await page.locator('.deck.full').waitFor()
+    await moving(page)
+    await press(page, 'Escape')
+    await ok(page, visible(page, '.rail-preview .button'))
+    await page.locator('.deck.idle').waitFor()
+    // G is the other way to look at it: one channel, a day at a time.
+    await visible(page, '.guide-grid .grid-channel').first().focus()
+    await press(page, 'g')
     await visible(page, '.programme.now').waitFor()
-    // It opens on the channel watched last. Into the guide: at what is on now.
-    assert.equal(await text(page, '.tab-guide .bar-top h1'), 'Sport Two HD')
-    await press(page, 'ArrowRight')
-    assert.match(await focused(page), /On now/)
-    // Left, to the channels, at the one showing; up to a news channel, which the portal keeps.
-    await press(page, 'ArrowLeft')
-    assert.match(await focused(page), /Sport Two HD/)
-    await press(page, 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'Enter')
+    await ok(page, visible(page, '.tab-guide .groups .button').filter({ hasText: 'Harbour News 24' }))
     await page.waitForFunction(() => document.querySelector('.tab-guide .bar-top h1')?.textContent === 'Harbour News 24')
     await visible(page, '.programme.now').waitFor()
     await shot(page, 'guide')
-    // Right, to the days, at today; yesterday is all in the past, and kept.
-    await press(page, 'ArrowRight')
-    assert.equal(await focused(page), 'Today')
-    await press(page, 'ArrowLeft', 'Enter')
+  })
+
+  it('plays a programme the portal kept, from yesterday', async () => {
+    await ok(page, visible(page, '.tab-guide .chips .button').filter({ hasText: 'Yesterday' }))
     await page.waitForFunction(() => !document.querySelector('.tab-guide .programme.now') && document.querySelector('.tab-guide .programme'))
-    await press(page, 'ArrowDown')
-    assert.match(await focused(page), /Watch again/)
-    await press(page, 'Enter')
+    await ok(page, visible(page, '.tab-guide .programme').filter({ hasText: 'Watch again' }))
     const playing = await moving(page)
     assert.ok(playing.duration > 60 && playing.duration < 600, `a programme has a length, got ${playing.duration}`)
-    await visible(page, '.seek').waitFor()
+    await page.locator('.deck.full .seek').waitFor()
+    // A programme is not left playing in a corner: Back ends it.
     await press(page, 'Escape')
+    await page.locator('.deck.idle').waitFor()
     await visible(page, '.programmes').waitFor()
     assert.match(await focused(page), /Watch again/)
   })
 
   it('plays a film, moves through it, and keeps the place', async () => {
-    await press(page, 'Escape', 'ArrowDown', 'Enter')
+    await ok(page, visible(page, '.rail .tab').filter({ hasText: 'Library' }))
     await visible(page, '.cards .card-item').first().waitFor()
     assert.equal(await visible(page, '.cards .card-item').count(), 5)
-    await press(page, 'ArrowRight')
-    assert.match(await focused(page), /The Long Harbour/)
     // Posters come through the server, and load.
     await visible(page, '.picture.poster.loaded').first().waitFor()
     await shot(page, 'library')
-    await press(page, 'ArrowRight', 'Enter')
+    await ok(page, visible(page, '.cards .card-item').filter({ hasText: 'Salt and Iron' }))
     let playing = await moving(page)
     assert.equal(await nowPlaying(page), 'Salt and Iron')
     assert.equal(Math.round(playing.duration), 120)
     await press(page, 'ArrowRight')
-    await page.waitForFunction(() => document.querySelector('video').currentTime >= 30)
+    await page.waitForFunction(() => document.querySelector('.deck video').currentTime >= 30)
     playing = await moving(page)
     // OK pauses, OK plays.
     await press(page, 'Enter')
@@ -180,33 +239,49 @@ describe('with a remote, on a television', () => {
     assert.equal((await video(page)).paused, false)
     await shot(page, 'film')
     await press(page, 'Escape')
-    await visible(page, '.continue').waitFor()
-    assert.match(await text(page, '.continue'), /Salt and Iron/)
-    assert.match(await text(page, '.continue'), /min left/)
+    await page.locator('.deck.idle').waitFor()
     assert.match(await focused(page), /Salt and Iron/)
+    // It is marked where it was left, and heads a list of its own.
+    assert.match(await text(page, '.cards'), /min left/)
+    await ok(page, visible(page, '.tab-library .groups .button').filter({ hasText: 'Continue watching' }))
+    assert.deepEqual(await visible(page, '.tab-library .item-text strong').allInnerTexts(), ['Salt and Iron'])
   })
 
   it('picks the film up where it was left', async () => {
-    await press(page, 'Enter')
+    await ok(page, visible(page, '.tab-library .card-item, .tab-library .row-item').filter({ hasText: 'Salt and Iron' }))
     const playing = await moving(page)
     assert.ok(playing.time >= 30, `should start where it was left, not at ${playing.time}`)
-    assert.match(await text(page, '.banner'), /Picked up where it was left/)
+    assert.match(await page.locator('.deck .banner').innerText(), /Picked up where it was left/)
     // 0 starts it again; near the end it is finished, and is no longer kept.
     await press(page, '0')
-    await page.waitForFunction(() => document.querySelector('video').currentTime < 5)
+    await page.waitForFunction(() => document.querySelector('.deck video').currentTime < 5)
     await press(page, '9')
-    await page.waitForFunction(() => document.querySelector('video').currentTime >= 108)
+    await page.waitForFunction(() => document.querySelector('.deck video').currentTime >= 108)
     await moving(page)
     await press(page, 'Escape')
-    await visible(page, '.cards').waitFor()
-    assert.equal(await visible(page, '.continue').count(), 0)
+    await page.locator('.deck.idle').waitFor()
+    await visible(page, '.cards .card-item').nth(4).waitFor()
+    assert.equal(await visible(page, '.tab-library .groups .button').filter({ hasText: 'Continue watching' }).count(), 0)
   })
 
-  it('opens a series into seasons and episodes, and one episode follows another', async () => {
-    assert.match(await focused(page), /Salt and Iron/)
-    await press(page, 'ArrowRight', 'ArrowRight', 'ArrowRight')
-    assert.match(await focused(page), /Harbour Lights/)
-    await press(page, 'Enter')
+  it('shows the library as a list instead of posters, and remembers', async () => {
+    await ok(page, page.getByRole('button', { name: 'Show as a list' }))
+    await visible(page, '.tab-library .rows .row-item').first().waitFor()
+    assert.equal(await page.evaluate(() => localStorage.getItem('cobalt.view-library')), '"list"')
+    await ok(page, page.getByRole('button', { name: 'Show as posters' }))
+    await visible(page, '.cards .card-item').first().waitFor()
+  })
+
+  it('finds a film within its section', async () => {
+    await visible(page, '.tab-library input.find').fill('lantern')
+    await page.waitForFunction(() => document.querySelectorAll('.tab-library .card-item').length === 1)
+    assert.match(await text(page, '.tab-library .card-item'), /A Lantern at Sea/)
+    await visible(page, '.tab-library input.find').fill('')
+    await visible(page, '.cards .card-item').nth(4).waitFor()
+  })
+
+  it('opens a series into seasons and episodes, and offers the next one at the end', async () => {
+    await ok(page, visible(page, '.cards .card-item').filter({ hasText: 'Harbour Lights' }))
     await visible(page, '.rows .row-item').first().waitFor()
     assert.deepEqual(await visible(page, '.rows .row-item strong').allInnerTexts(), ['Season 1', 'Season 2'])
     // The list arrived after the screen did; the focus is on it all the same.
@@ -219,64 +294,77 @@ describe('with a remote, on a television', () => {
     await press(page, 'ArrowDown', 'ArrowDown', 'Enter')
     await moving(page)
     assert.equal(await nowPlaying(page), 'Episode 3')
-    assert.equal(await text(page, '.banner-text p'), 'Video club · Harbour Lights · Season 2')
-    // To its end: the next begins by itself.
+    assert.equal(await page.locator('.deck .banner-text p').innerText(), 'Video club · Harbour Lights · Season 2')
+    // Channel up is the next episode.
+    await press(page, 'PageUp')
+    await title(page, 'Episode 4')
+    await moving(page)
+    await press(page, 'PageDown')
+    await title(page, 'Episode 3')
+    await moving(page)
+    // At its end nothing starts by itself: the next is offered, with the focus on it.
     await page.evaluate(() => {
-      const v = document.querySelector('.screen:not([hidden]) video')
+      const v = document.querySelector('.deck video')
       v.currentTime = v.duration - 1
     })
-    await page.waitForFunction(() => document.querySelector('.screen:not([hidden]) .banner h1')?.textContent.includes('Episode 4'), undefined, { timeout: 15_000 })
+    await page.locator('.deck .player-status .button.primary').waitFor({ timeout: 15_000 })
+    assert.equal(await focused(page), 'Next: Episode 4')
+    await shot(page, 'next-episode')
+    await press(page, 'Enter')
+    await title(page, 'Episode 4')
     await moving(page)
     // And after the last, back to the list.
     await page.evaluate(() => {
-      const v = document.querySelector('.screen:not([hidden]) video')
+      const v = document.querySelector('.deck video')
       v.currentTime = v.duration - 1
     })
-    await visible(page, '.rows .row-item').first().waitFor({ timeout: 15_000 })
-    assert.equal(await video(page), null)
-    assert.match(await focused(page), /Episode 3/)
+    await page.locator('.deck.idle').waitFor({ timeout: 15_000 })
+    await visible(page, '.rows .row-item').first().waitFor()
     await press(page, 'Escape', 'Escape')
     await visible(page, '.cards').waitFor()
   })
 
   it('plays a radio station, and shows an empty shelf as one', async () => {
-    assert.match(await focused(page), /Harbour Lights/)
-    await press(page, 'ArrowUp', 'ArrowRight', 'ArrowRight', 'Enter')
-    await page.waitForFunction(() => document.querySelector('.tab-library .chips [aria-current="true"]')?.textContent === 'Radio')
-    await visible(page, '.rows .row-item').first().waitFor()
-    await press(page, 'ArrowDown', 'ArrowDown', 'Enter')
+    await ok(page, visible(page, '.tab-library .chips .button').filter({ hasText: 'Radio' }))
+    await visible(page, '.tab-library .rows .row-item').first().waitFor()
+    await ok(page, visible(page, '.tab-library .rows .row-item').filter({ hasText: 'Harbour Radio' }))
     await moving(page)
     assert.equal(await nowPlaying(page), 'Harbour Radio')
     // Up is the next station, as it is the next channel.
     await press(page, 'ArrowUp')
-    await page.waitForFunction(() => document.querySelector('.screen:not([hidden]) .banner h1')?.textContent.includes('Night Tide Jazz'))
+    await title(page, 'Night Tide Jazz')
     await moving(page)
     await press(page, 'Escape')
-    await press(page, 'ArrowUp', 'ArrowUp', 'ArrowRight', 'Enter')
-    await page.waitForFunction(() => document.querySelector('.tab-library .chips [aria-current="true"]')?.textContent === 'Karaoke')
+    await page.locator('.deck.idle').waitFor()
+    await ok(page, visible(page, '.tab-library .chips .button').filter({ hasText: 'Karaoke' }))
     await visible(page, '.tab-library .empty').waitFor()
     assert.match(await text(page, '.tab-library .empty'), /nothing here/)
   })
 
-  it('finds channels, films and series by name', async () => {
-    await press(page, 'Escape', 'ArrowDown', 'Enter', 'ArrowRight')
-    await page.waitForFunction(() => document.activeElement?.name === 'q')
-    await page.keyboard.type('harbour')
-    await press(page, 'Enter')
-    await visible(page, '.tab-search .cards').first().waitFor()
-    assert.deepEqual(await visible(page, '.tab-search h2').allInnerTexts(), ['Channels', 'Video club', 'Series'])
-    assert.deepEqual(await visible(page, '.tab-search .rows strong').allInnerTexts(), ['Harbour News 24'])
-    assert.deepEqual(await visible(page, '.tab-search .cards strong').allInnerTexts(), ['The Long Harbour', 'Harbour Lights'])
+  it('finds channels by name or number, and films and series by name', async () => {
+    await ok(page, visible(page, '.rail .tab').filter({ hasText: 'Search' }))
+    const box = visible(page, '.tab-search input[type="search"]')
+    await box.fill('202')
+    await page.waitForFunction(() => document.querySelectorAll('.tab-search .rows .row-item').length === 1)
+    assert.deepEqual(await visible(page, '.tab-search .rows .row-item strong').allInnerTexts(), ['Sport Two HD'])
+    await box.fill('harbour')
+    await visible(page, '.tab-search .cards .card-item').first().waitFor()
+    assert.match(await text(page, '.tab-search'), /Harbour News 24[\s\S]*The Long Harbour[\s\S]*Harbour Lights/)
     await shot(page, 'search')
-    // Down out of the field, to the channel found; it plays.
-    await press(page, 'ArrowDown', 'Enter')
-    await moving(page)
-    assert.equal(await nowPlaying(page), 'Harbour News 24')
+  })
+
+  it('shows what was said to the portal, with the token cut short', async () => {
+    await ok(page, visible(page, '.rail .tab').filter({ hasText: 'Settings' }))
+    await ok(page, page.getByRole('button', { name: 'Diagnostics' }))
+    await visible(page, '.diag-entry').first().waitFor()
+    const all = await text(page, '.diag')
+    assert.match(all, /get_ordered_list|get_all_channels|handshake/)
+    assert.doesNotMatch(all, /Bearer [A-Za-z0-9]{20,}/)
     await press(page, 'Escape')
+    await visible(page, '.settings').waitFor()
   })
 
   it('says what the portal says of the account', async () => {
-    await press(page, 'Escape', 'ArrowDown', 'Enter')
     await visible(page, '.settings').waitFor()
     const settings = await text(page, '.settings')
     assert.match(settings, /Demo portal/)
@@ -287,9 +375,7 @@ describe('with a remote, on a television', () => {
   })
 
   it('will not save a portal with a MAC that is not one', async () => {
-    await press(page, 'ArrowRight')
-    assert.equal(await focused(page), 'Edit this portal')
-    await press(page, 'Enter')
+    await ok(page, page.getByRole('button', { name: 'Edit this portal' }))
     await visible(page, 'input[name="mac"]').waitFor()
     await visible(page, 'input[name="mac"]').fill('not a mac')
     expectProblem(/422/)
@@ -338,11 +424,19 @@ describe('on a phone', () => {
     await server?.stop()
   })
 
-  it('adds a portal by typing it in', async () => {
+  it('adds a portal by typing it in, the MAC on keys of its own', async () => {
     await page.getByRole('button', { name: 'Add a portal' }).tap()
     await visible(page, 'input[name="name"]').fill('Demo by hand')
     await visible(page, 'input[name="portalUrl"]').fill(server.demoUrl)
-    await visible(page, 'input[name="mac"]').fill('001a79000002')
+    // Typed or pasted any old way, it is set out as a MAC address.
+    await visible(page, 'input[name="mac"]').fill('001a7900')
+    assert.equal(await visible(page, 'input[name="mac"]').inputValue(), '00:1A:79:00:')
+    for (const key of ['0', '0', '0', 'F', '⌫', '2']) await visible(page, '.hexpad .hex').filter({ hasText: key }).first().tap()
+    assert.equal(await visible(page, 'input[name="mac"]').inputValue(), '00:1A:79:00:00:02')
+    // Nothing a finger is to hit is smaller than a finger.
+    const key = await visible(page, '.hexpad .hex').first().boundingBox()
+    assert.ok(key.height >= 44, `a key is ${key.height}px high`)
+    await shot(page, 'phone-editor')
     await visible(page, 'button[type="submit"]').tap()
     await page.getByRole('button', { name: /Demo by hand/ }).first().tap()
     await visible(page, '.channels .channel').first().waitFor()
@@ -352,6 +446,11 @@ describe('on a phone', () => {
     const rail = await visible(page, '.rail').boundingBox()
     assert.ok(rail.y > 700, `the bar of sections should be at the bottom, not at y=${rail.y}`)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+    // Text that is typed into is big enough that Safari does not zoom in on it.
+    await visible(page, '.rail .tab').filter({ hasText: 'Search' }).tap()
+    const size = await visible(page, '.tab-search input').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+    assert.ok(size >= 16, `the search box's text is ${size}px`)
+    await visible(page, '.rail .tab').filter({ hasText: 'Live TV' }).tap()
     await shot(page, 'phone-live')
   })
 
@@ -359,17 +458,102 @@ describe('on a phone', () => {
     await visible(page, '.channel-main').nth(3).tap()
     await moving(page)
     assert.equal(await nowPlaying(page), 'Sport One')
+    await reveal(page)
     await page.getByRole('button', { name: 'Next channel' }).tap()
-    await page.waitForFunction(() => document.querySelector('.banner h1')?.textContent.includes('Sport Two HD'))
+    await title(page, 'Sport Two HD')
     await moving(page)
+    await reveal(page)
     await shot(page, 'phone-player')
-    await page.getByRole('button', { name: 'Close' }).tap()
-    await visible(page, '.channels').waitFor()
+  })
+
+  it('goes on playing in a strip above the sections, until stopped', async () => {
+    await reveal(page)
+    await page.locator('.player-top').getByRole('button', { name: 'Back' }).tap()
+    await visible(page, '.strip-player').waitFor()
+    await page.locator('.deck.mini').waitFor()
+    await moving(page)
+    assert.match(await text(page, '.strip-player'), /Sport Two HD/)
+    await shot(page, 'phone-strip')
+    // A tap on the strip is the whole screen again.
+    await visible(page, '.strip-main').tap()
+    await page.locator('.deck.full').waitFor()
+    await reveal(page)
+    await page.locator('.player-top').getByRole('button', { name: 'Back' }).tap()
+    await visible(page, '.strip-player').getByRole('button', { name: 'Stop' }).tap()
+    await page.locator('.deck.idle').waitFor()
+    // What was on last is offered there instead.
+    assert.match(await text(page, '.strip-player'), /Sport Two HD/)
   })
 
   it('stars a channel at a tap', async () => {
     await page.getByRole('button', { name: 'Add World Report to favourites' }).tap()
     await page.getByRole('button', { name: 'Remove World Report from favourites' }).waitFor()
+  })
+
+  it('opens the categories from the first chip', async () => {
+    await visible(page, '.groups .button').filter({ hasText: 'Categories' }).tap()
+    await visible(page, '.cats .cat-row').first().waitFor()
+    await shot(page, 'phone-categories')
+    await page.getByRole('button', { name: 'Back' }).tap()
+    await visible(page, '.channels').waitFor()
+  })
+
+  it('never logged an error', () => {
+    assert.deepEqual(problems, [])
+  })
+})
+
+describe('in a browser that cannot be fed a stream, as an iPhone\'s cannot', () => {
+  let server
+  let browser
+  let page
+  let problems
+
+  before(async () => {
+    server = await startServer()
+    browser = await launch()
+    ;({ page, problems } = await openPage(browser, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }))
+    // Safari on an iPhone: no Media Source Extensions, and HLS played by the
+    // browser itself (which this Chromium does too).
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'MediaSource', { value: undefined })
+      Object.defineProperty(window, 'ManagedMediaSource', { value: undefined })
+      Object.defineProperty(navigator, 'vendor', { get: () => 'Apple Computer, Inc.' })
+    })
+    await page.goto(server.url)
+  })
+  after(async () => {
+    await browser?.close()
+    await server?.stop()
+  })
+
+  it('plays a raw transport stream, which the server cuts into HLS for it', async () => {
+    await page.getByRole('button', { name: 'Try the demo portal' }).tap()
+    await visible(page, '.channels .channel').first().waitFor()
+    await visible(page, '.channels [data-channel="201"]').tap()
+    const playing = await moving(page, 30_000)
+    assert.equal(await nowPlaying(page), 'Sport One')
+    assert.equal(playing.width, 426)
+    const src = await page.evaluate(() => document.querySelector('.deck video').currentSrc)
+    assert.match(src, /\/stream\/[^/]+\/index\.m3u8$/, 'the browser is playing a playlist itself')
+    // And it goes on: a second look finds it further along.
+    const then = (await video(page)).time
+    await page.waitForFunction((t) => document.querySelector('.deck video').currentTime > t + 3, then, { timeout: 20_000 })
+  })
+
+  it('plays an HLS channel and a film itself too', async () => {
+    await reveal(page)
+    await page.locator('.deck.full').getByRole('button', { name: '■ Stop' }).tap()
+    await page.locator('.deck.idle').waitFor()
+    await visible(page, '.channels [data-channel="101"]').tap()
+    await moving(page, 30_000)
+    assert.equal(await nowPlaying(page), 'Harbour News 24')
+    await reveal(page)
+    await page.locator('.deck.full').getByRole('button', { name: '■ Stop' }).tap()
+    await visible(page, '.rail .tab').filter({ hasText: 'Library' }).tap()
+    await visible(page, '.cards .card-item').filter({ hasText: 'Salt and Iron' }).tap()
+    const film = await moving(page, 30_000)
+    assert.equal(Math.round(film.duration), 120)
   })
 
   it('never logged an error', () => {

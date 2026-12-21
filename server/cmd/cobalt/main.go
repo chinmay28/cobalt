@@ -21,8 +21,10 @@ import (
 	"time"
 
 	"github.com/chinmay28/cobalt/server/internal/api"
+	"github.com/chinmay28/cobalt/server/internal/diag"
 	"github.com/chinmay28/cobalt/server/internal/fakeportal"
 	"github.com/chinmay28/cobalt/server/internal/hub"
+	"github.com/chinmay28/cobalt/server/internal/keep"
 	"github.com/chinmay28/cobalt/server/internal/profiles"
 	"github.com/chinmay28/cobalt/server/internal/relay"
 	"github.com/chinmay28/cobalt/server/internal/stalker"
@@ -163,12 +165,20 @@ func serve(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	portals := &hub.Hub{Store: store, HTTP: stalker.NewTransport(), Timezone: timezone, Log: say}
+	// What is said to the portals is kept for the diagnostics screen, along
+	// with what the server logs.
+	said := &diag.Log{}
+	say = func(m string) {
+		logger.Print(m)
+		said.Note(m)
+	}
+	portals := &hub.Hub{Store: store, HTTP: diag.Recorder{Next: stalker.NewTransport(), Log: said}, Timezone: timezone, Log: say}
 	go portals.Run(ctx)
 
 	srv := &api.Server{
 		Store: store, Hub: portals, Relay: &relay.Relay{Prefix: "/stream"},
 		UI: webui.Files(), Version: version.Version, Password: password, Log: say,
+		Keep: &keep.Store{Dir: filepath.Join(o.data, "kept")}, Diag: said,
 	}
 	if o.demo {
 		// The pretend portal is a server of its own, on this machine only, as

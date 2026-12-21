@@ -10,11 +10,14 @@ import (
 	"io/fs"
 	"net/http"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/chinmay28/cobalt/server/internal/diag"
 	"github.com/chinmay28/cobalt/server/internal/hub"
+	"github.com/chinmay28/cobalt/server/internal/keep"
 	"github.com/chinmay28/cobalt/server/internal/profiles"
 	"github.com/chinmay28/cobalt/server/internal/relay"
 	"github.com/chinmay28/cobalt/server/internal/signed"
@@ -39,6 +42,13 @@ type Server struct {
 	Password string
 	// Images fetches logos and posters; a client with a timeout when nil.
 	Images *http.Client
+	// Keep holds what the page remembers for each profile, so that every
+	// screen shares it. Nil keeps nothing: the page falls back on what the
+	// browser itself holds.
+	Keep *keep.Store
+	// Diag is what was said between the server and the portals, to show on
+	// the diagnostics screen; nil shows none.
+	Diag *diag.Log
 	// Log takes what there is to say; nothing when nil.
 	Log func(string)
 
@@ -56,6 +66,8 @@ type Server struct {
 //	DELETE /api/profiles/{id}                        forget one
 //	POST   /api/profiles/{id}/open                   log in; the account as the portal describes it
 //	POST   /api/profiles/{id}/ping                   "this profile is on screen": keeps its session
+//	PUT    /api/profiles/{id}/kept/{key}             remember a JSON value for the profile
+//	DELETE /api/profiles/{id}/kept/{key}             forget one
 //	GET    /api/profiles/{id}/live[?refresh=1]       genres, channels, favourite ids
 //	PUT    /api/profiles/{id}/favourites             replace the favourite ids
 //	GET    /api/profiles/{id}/epg/now?ch=            now and next for a channel
@@ -66,6 +78,8 @@ type Server struct {
 //	POST   /api/profiles/{id}/play                   a fresh link, as a stream to play
 //	DELETE /api/streams/{id}                         done with a stream
 //	GET    /api/image/{token}                        a logo or poster the server signed
+//	GET    /api/diagnostics                          what was said to the portals, and what this server is
+//	DELETE /api/diagnostics                          clear it
 //	GET    /stream/{id}/…                            the streams themselves (package relay)
 //	GET    /…                                        the page
 //
@@ -90,6 +104,8 @@ func (s *Server) Handler() http.Handler {
 	guarded("DELETE /api/profiles/{id}", s.deleteProfile)
 	guarded("POST /api/profiles/{id}/open", s.openProfile)
 	guarded("POST /api/profiles/{id}/ping", s.ping)
+	guarded("PUT /api/profiles/{id}/kept/{key}", s.putKept)
+	guarded("DELETE /api/profiles/{id}/kept/{key}", s.removeKept)
 	guarded("GET /api/profiles/{id}/live", s.live)
 	guarded("PUT /api/profiles/{id}/favourites", s.setFavourites)
 	guarded("GET /api/profiles/{id}/epg/now", s.epgNow)
@@ -100,7 +116,12 @@ func (s *Server) Handler() http.Handler {
 	guarded("POST /api/profiles/{id}/play", s.play)
 	guarded("DELETE /api/streams/{id}", s.closeStream)
 	guarded("GET /api/image/{token}", s.image)
-	mux.Handle(s.Relay.Prefix+"/", s.requireLogin(s.Relay.ServeHTTP))
+	guarded("GET /api/diagnostics", s.diagnostics)
+	guarded("DELETE /api/diagnostics", s.clearDiagnostics)
+	// A stream's address is its own key: nobody can guess it, and it is good
+	// only while the stream is. So it is served without the login, which a
+	// television sent the address by AirPlay or Cast does not have.
+	mux.Handle(s.Relay.Prefix+"/", s.Relay)
 	open("/api/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "NOT_FOUND", "no such endpoint")
 	})
@@ -250,6 +271,12 @@ func (s *Server) deleteProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.Forget(id)
+	if s.Keep != nil {
+		// What was remembered for the portal goes with it.
+		if err := s.Keep.Forget(id); err != nil {
+			s.log("what was kept for a deleted profile could not be removed: " + err.Error())
+		}
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -275,10 +302,86 @@ func (s *Server) openProfile(w http.ResponseWriter, r *http.Request) {
 	if err != nil || account == nil {
 		account = []stalker.Field{}
 	}
+	kept := map[string]json.RawMessage{}
+	if s.Keep != nil {
+		if all, err := s.Keep.All(r.PathValue("id")); err == nil {
+			kept = all
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"account":   account,
 		"cleartext": stalker.Cleartext(p.Base()),
+		// Whether the server keeps things at all, and what it has kept.
+		"keeps": s.Keep != nil,
+		"kept":  kept,
 	})
+}
+
+// --- what the page remembers ---
+
+func (s *Server) putKept(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if s.Keep == nil {
+		fail(w, http.StatusNotFound, "NOT_KEPT", "this server keeps nothing for the page")
+		return
+	}
+	if _, err := s.Store.Get(id); err != nil {
+		s.failWith(w, r, err)
+		return
+	}
+	value, err := io.ReadAll(http.MaxBytesReader(w, r.Body, keep.MaxValue+1))
+	if err != nil {
+		fail(w, http.StatusRequestEntityTooLarge, "TOO_LARGE", "that is more than the server will keep")
+		return
+	}
+	switch err := s.Keep.Put(id, r.PathValue("key"), value); {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, keep.ErrKey), errors.Is(err, keep.ErrValue):
+		fail(w, http.StatusBadRequest, "BAD_REQUEST", "that is not something the server can keep")
+	case errors.Is(err, keep.ErrFull):
+		fail(w, http.StatusInsufficientStorage, "TOO_LARGE", "the server is keeping as much as it will for this profile")
+	default:
+		s.failWith(w, r, err)
+	}
+}
+
+func (s *Server) removeKept(w http.ResponseWriter, r *http.Request) {
+	if s.Keep == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	switch err := s.Keep.Remove(r.PathValue("id"), r.PathValue("key")); {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, keep.ErrKey):
+		fail(w, http.StatusBadRequest, "BAD_REQUEST", "that is not something the server keeps")
+	default:
+		s.failWith(w, r, err)
+	}
+}
+
+// --- diagnostics ---
+
+func (s *Server) diagnostics(w http.ResponseWriter, r *http.Request) {
+	entries := []diag.Entry{}
+	if s.Diag != nil {
+		entries = s.Diag.Entries()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"version": s.Version,
+		"system":  runtime.GOOS + "/" + runtime.GOARCH,
+		"go":      runtime.Version(),
+		"now":     time.Now().Format(time.RFC3339),
+		"entries": entries,
+	})
+}
+
+func (s *Server) clearDiagnostics(w http.ResponseWriter, r *http.Request) {
+	if s.Diag != nil {
+		s.Diag.Clear()
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) ping(w http.ResponseWriter, r *http.Request) {
@@ -496,6 +599,9 @@ func (s *Server) play(w http.ResponseWriter, r *http.Request) {
 		Channel string        `json:"channel"`
 		Item    *stalker.Item `json:"item"`
 		Catchup string        `json:"catchup"`
+		// HLS asks that a transport stream be handed out as HLS: the page
+		// says so in a browser that cannot be fed one.
+		HLS bool `json:"hls"`
 	}
 	if !read(w, r, &body) {
 		return
@@ -530,7 +636,7 @@ func (s *Server) play(w http.ResponseWriter, r *http.Request) {
 		s.failWith(w, r, err)
 		return
 	}
-	ticket, err := s.Relay.Open(ctx, relay.Source{URL: link.URL, Headers: link.Headers})
+	ticket, err := s.Relay.Open(ctx, relay.Source{URL: link.URL, Headers: link.Headers, CutToHLS: body.HLS})
 	if err != nil {
 		var refused *relay.UpstreamError
 		if !errors.As(err, &refused) && ctx.Err() == nil {

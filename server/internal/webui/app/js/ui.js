@@ -3,10 +3,12 @@
 import { html, createContext, useContext, useEffect, useRef, useState, useCallback } from './view.js'
 import { problem } from './messages.js'
 import { focus, first } from './spatial.js'
+import { Action } from './keys.js'
 
 /**
- * What every screen can reach: `{ api, info, prefs, book, nav }`, where `nav`
- * is `{ push(name, props), back(), reset(name, props), toast(text) }`.
+ * What every screen can reach: `{ api, info, prefs, book, deck, nav }`, where
+ * `nav` is `{ push(name, props), back(), reset(name, props), toast(text) }`
+ * and `deck` is what is playing (see deck.js).
  */
 export const App = createContext(null)
 export const useApp = () => useContext(App)
@@ -47,15 +49,17 @@ export class Sessions {
 /**
  * Has `handler(action, event)` hear the remote while `active`. It returns
  * true for what it dealt with; anything else falls to the screen below it,
- * and in the end to moving the focus.
+ * and in the end to moving the focus. With `modal`, nothing below it hears
+ * anything: what it leaves alone goes straight to moving the focus.
  */
-export function useActions(active, handler) {
+export function useActions(active, handler, modal = false) {
   const { actions } = useApp()
   const latest = useRef(handler)
   latest.current = handler
   useEffect(() => {
     if (!active) return undefined
     const entry = (action, event) => latest.current(action, event)
+    entry.modal = modal
     actions.push(entry)
     return () => {
       const at = actions.indexOf(entry)
@@ -143,8 +147,22 @@ export function Sentinel({ onSeen }) {
   return html`<div class="sentinel" ref=${ref}></div>`
 }
 
-/** A button the remote can reach. */
-export function Button({ onPress, kind = '', first = false, current = false, disabled = false, label, children, ...rest }) {
+/**
+ * What makes an element answer to being held (see hold.js): spread it into
+ * the element. Nothing for no `onHold`.
+ */
+export function held(onHold) {
+  if (!onHold) return {}
+  return {
+    'data-hold': '',
+    ref: (el) => {
+      if (el) el.onholdpress = onHold
+    },
+  }
+}
+
+/** A button the remote can reach. `onHold` is what holding it does. */
+export function Button({ onPress, onHold, kind = '', first = false, current = false, disabled = false, label, children, ...rest }) {
   return html`<button
     type="button"
     class=${`button ${kind}`}
@@ -153,8 +171,70 @@ export function Button({ onPress, kind = '', first = false, current = false, dis
     aria-label=${label}
     disabled=${disabled}
     onClick=${onPress}
+    ...${held(onHold)}
     ...${rest}
   >${children}</button>`
+}
+
+/** What is playing, and redrawn whenever that changes: the Deck itself. */
+export function useDeck() {
+  const { deck } = useApp()
+  const [, again] = useState(0)
+  useEffect(() => deck.subscribe(() => again((n) => n + 1)), [deck])
+  return deck
+}
+
+/** Redraws whenever what `prefs` keeps of categories or views changes. Returns `prefs`. */
+export function usePrefs() {
+  const { prefs } = useApp()
+  const [, again] = useState(0)
+  useEffect(() => prefs.subscribe(() => again((n) => n + 1)), [prefs])
+  return prefs
+}
+
+/** Whether the window is a phone's: one column, the sections along the bottom. */
+export function useNarrow() {
+  const query = '(max-width: 760px)'
+  const [narrow, setNarrow] = useState(() => matchMedia(query).matches)
+  useEffect(() => {
+    const media = matchMedia(query)
+    const on = () => setNarrow(media.matches)
+    media.addEventListener('change', on)
+    return () => media.removeEventListener('change', on)
+  }, [])
+  return narrow
+}
+
+/**
+ * A panel over whatever is showing, which holds the focus and the remote
+ * until it is closed: Back, or a tap outside it, calls `onClose`.
+ */
+export function Dialog({ title, onClose, children, wide = false }) {
+  useActions(true, ({ action }) => {
+    if (action !== Action.BACK) return false
+    onClose()
+    return true
+  }, true)
+  const box = useRef(null)
+  useEffect(() => {
+    const was = document.activeElement
+    if (box.current && !box.current.contains(was)) focus(first(box.current))
+    return () => {
+      if (was && was.isConnected && was.getClientRects().length) focus(was)
+    }
+  }, [])
+  const outside = (event) => {
+    if (event.target === event.currentTarget) onClose()
+  }
+  return html`<div class="dialog-shade" data-focus-scope onClick=${outside}>
+    <div class=${`dialog ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label=${title} ref=${box}>
+      <header class="dialog-head">
+        <h2>${title}</h2>
+        <${Button} kind="quiet" onPress=${onClose} label="Close">✕<//>
+      </header>
+      ${children}
+    </div>
+  </div>`
 }
 
 export function Spinner({ children }) {

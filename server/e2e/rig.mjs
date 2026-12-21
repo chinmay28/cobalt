@@ -121,7 +121,7 @@ export function focused(page) {
 /** The video as it stands: `{ time, width, paused, duration }`, or null with no player open. */
 export function video(page) {
   return page.evaluate(() => {
-    const v = document.querySelector('.screen:not([hidden]) video')
+    const v = document.querySelector('.deck:not(.idle) video')
     return v ? { time: v.currentTime, width: v.videoWidth, paused: v.paused, duration: v.duration } : null
   })
 }
@@ -132,7 +132,7 @@ export function video(page) {
  */
 export async function moving(page, timeout = 20_000) {
   await page.waitForFunction(() => {
-    const v = document.querySelector('.screen:not([hidden]) video')
+    const v = document.querySelector('.deck:not(.idle) video')
     if (!v || v.videoWidth === 0 || v.paused) return false
     if (v.dataset.seenAt === undefined || Number(v.dataset.seenAt) > v.currentTime) {
       v.dataset.seenAt = String(v.currentTime)
@@ -141,7 +141,7 @@ export async function moving(page, timeout = 20_000) {
     return v.currentTime > Number(v.dataset.seenAt) + 0.3
   }, undefined, { timeout, polling: 200 })
   await page.evaluate(() => {
-    delete document.querySelector('.screen:not([hidden]) video').dataset.seenAt
+    delete document.querySelector('.deck:not(.idle) video').dataset.seenAt
   })
   return video(page)
 }
@@ -149,7 +149,7 @@ export async function moving(page, timeout = 20_000) {
 /** The title on the player's banner. */
 export function nowPlaying(page) {
   return page.evaluate(() => {
-    const h = document.querySelector('.screen:not([hidden]) .banner h1')
+    const h = document.querySelector('.deck.full .banner h1')
     return h ? h.textContent.replace(/\s+/g, ' ').replace('★', '').trim() : null
   })
 }
