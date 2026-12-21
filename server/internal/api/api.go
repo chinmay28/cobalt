@@ -49,6 +49,12 @@ type Server struct {
 	// Diag is what was said between the server and the portals, to show on
 	// the diagnostics screen; nil shows none.
 	Diag *diag.Log
+	// Saving saves films and recordings to a WebDAV share; nil for a server
+	// that does not.
+	Saving *Saving
+	// DemoShare is a pretend share to try saving with, if the server was
+	// started with one; the page offers to fill it in.
+	DemoShare *DemoShare
 	// Log takes what there is to say; nothing when nil.
 	Log func(string)
 
@@ -80,6 +86,7 @@ type Server struct {
 //	GET    /api/image/{token}                        a logo or poster the server signed
 //	GET    /api/diagnostics                          what was said to the portals, and what this server is
 //	DELETE /api/diagnostics                          clear it
+//	…      /api/sand, /api/transfers, /api/plans     saving to a share (Saving.Routes), when Saving is set
 //	GET    /stream/{id}/…                            the streams themselves (package relay)
 //	GET    /…                                        the page
 //
@@ -118,6 +125,9 @@ func (s *Server) Handler() http.Handler {
 	guarded("GET /api/image/{token}", s.image)
 	guarded("GET /api/diagnostics", s.diagnostics)
 	guarded("DELETE /api/diagnostics", s.clearDiagnostics)
+	if s.Saving != nil {
+		s.Saving.Routes(mux, func(h http.HandlerFunc) http.HandlerFunc { return s.requireLogin(h).ServeHTTP })
+	}
 	// A stream's address is its own key: nobody can guess it, and it is good
 	// only while the stream is. So it is served without the login, which a
 	// television sent the address by AirPlay or Cast does not have.
@@ -207,14 +217,28 @@ func read(w http.ResponseWriter, r *http.Request, v any) bool {
 // --- what this server is ---
 
 func (s *Server) info(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
+	signedIn := s.Password == "" || s.sessions.valid(r)
+	out := map[string]any{
 		"name":     "Cobalt TV",
 		"version":  s.Version,
 		"demo":     s.Demo,
 		"password": s.Password != "",
-		"signedIn": s.Password == "" || s.sessions.valid(r),
+		"signedIn": signedIn,
 		"sections": sections(),
-	})
+		"saves":    s.Saving.Available(),
+	}
+	if signedIn && s.DemoShare != nil {
+		// The pretend share's password is no secret: it opens nothing real.
+		out["demoShare"] = s.DemoShare
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// DemoShare is where the pretend share is and what opens it.
+type DemoShare struct {
+	URL      string `json:"url"`
+	User     string `json:"user"`
+	Password string `json:"password"`
 }
 
 type section struct {

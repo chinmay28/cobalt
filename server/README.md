@@ -18,7 +18,7 @@ and CI keeps the two from drifting apart.
 column, the sections along the bottom, what is playing in a strip above them, everything
 within a thumb's reach and big enough to hit. See [On an iPhone](#on-an-iphone).
 
-<img src="../docs/screenshots/web-p1-live-tv.png" width="200" alt="Channels on a phone"> <img src="../docs/screenshots/web-p2-player.png" width="200" alt="A channel on a phone, with its controls"> <img src="../docs/screenshots/web-p3-strip.png" width="200" alt="The channel playing on in a strip above the sections"> <img src="../docs/screenshots/web-p4-categories.png" width="200" alt="All the categories, to find, pin or hide">
+<img src="../docs/screenshots/web-p1-live-tv.png" width="200" alt="Channels on a phone"> <img src="../docs/screenshots/web-p2-player.png" width="200" alt="A channel on a phone, with its controls"> <img src="../docs/screenshots/web-p3-strip.png" width="200" alt="The channel playing on in a strip above the sections"> <img src="../docs/screenshots/web-p4-categories.png" width="200" alt="All the categories, to find, pin or hide"> <img src="../docs/screenshots/web-p6-save.png" width="200" alt="A film, long-pressed, about to be saved to SAND">
 
 | | |
 |---|---|
@@ -86,7 +86,7 @@ series, a guide, catch-up).
 |---|---|---|---|
 | `COBALT_PORT` | `--port` | `8027` | the port to serve on |
 | `COBALT_BIND` | `--bind` | `0.0.0.0` | `127.0.0.1` to serve this machine alone |
-| `COBALT_DATA` | `--data` | `/var/lib/cobalt` as a service | where `profiles.json` is kept |
+| `COBALT_DATA` | `--data` | `/var/lib/cobalt` as a service | where the portals, the share's settings and the queue of downloads are kept |
 | `COBALT_TIMEZONE` | `--timezone` | the Pi's | the time zone the portal is told the box is in |
 | `COBALT_PASSWORD` | | none | a password to ask for before anything is shown |
 | `COBALT_PASSWORD_FILE` | `--password-file` | none | the same, read from a file |
@@ -141,6 +141,8 @@ switcher. Plain `http` on the home network is enough for that on an iPhone.
   chip, *Categories*, opens them all to find, pin or hide one.
 - **Tap** where a remote presses OK, **long-press** where it holds OK: a channel to make it a
   favourite (or tap its ★), a category to pin it, a film to download it.
+- **Downloads and recordings** are the ↓ chip at the end of the Library's sections; ● Record is
+  under the banner of a channel that is playing. See [Saving to SAND](#saving-to-sand).
 - **A channel plays the whole screen.** Tap for the controls: previous, pause and next in the
   middle of the picture, the way back at the top left, Favourite, Record, Last, Guide and Stop
   under the banner. Swipe up or down for the next or previous channel. Turn the phone and the
@@ -192,6 +194,46 @@ The portals themselves, where films were left, the channels watched lately and w
 categories are pinned or hidden are kept by the server (under its data directory), so the
 phone and the television agree. A browser keeps only which portal it had open and how it
 likes its lists shown.
+
+## Saving to SAND
+
+Films, whole series and recordings of live channels can be saved to
+[SAND Harbor](https://github.com/chinmay28/SandHarbor)'s WebDAV share, as the Android app
+saves them. Here it is **the server that does it**: the Pi reads the file from the portal and
+sends it on to the share in parts, so a download carries on with the page closed and the phone
+in a pocket, and nothing is ever stored on the Pi or the phone.
+
+1. **Settings → Set up a share**: the share's address as SAND shows it
+   (`http://sand.local:8080/dav/`), its user and password, and a folder to put things in. *Save
+   and test* writes a test file and takes it away again; the settings are kept only if that
+   worked.
+2. **Hold OK on a film, a series, a season or an album** (long-press on a phone). The files
+   are counted and sized first; *Download* queues them. *↓ All* and *↓ Download all* do the
+   same for a whole list.
+3. **Hold OK on a channel that is playing** (● Record on a phone) to record it: thirty minutes
+   to twelve hours, or to the end of the programme on now.
+4. **Downloads** (on the rail; on a phone, the ↓ chip in the Library) shows what is under way,
+   waiting and done, with *Cancel*, *Try again*, *Remove*, and *Stop and keep* for a recording.
+
+One file is sent at a time, in parts of at most 16 MiB, and picked up from the last whole part
+after a dropped network or a restart of the server. A file lands as
+`<folder>/Video club/<series>/Season 1/Episode 1.mp4`, a recording as
+`<folder>/Recordings/<channel> <date> <time>.ts`.
+
+The share's password is kept on the Pi in `sand.json` beside `profiles.json`, readable by the
+service's user alone, and is never sent back to a page or written to the log. The queue is in
+`transfers.json`.
+
+A recording is a stream of its own: on an account that allows one screen at a time, the
+channel being watched may stop while it runs.
+
+With `--demo` the server carries a pretend share as well as a pretend portal (*Fill in the demo
+share* in Settings); what is saved to it is held in memory, up to 256 MiB, and gone when the
+server stops.
+
+| | |
+|---|---|
+| ![A film counted up before it is saved](../docs/screenshots/web-14-save.png) | ![Downloads](../docs/screenshots/web-15-downloads.png) |
 
 ## What plays, and what does not
 
@@ -269,6 +311,10 @@ internal/stalker/     the portal protocol: handshake, channels, guide, library, 
 internal/relay/       a stream, passed on: what kind it is, HLS playlists rewritten, ranges
 internal/tshls/       a transport stream cut into HLS as it arrives, for Safari
 internal/keep/        what a portal's screens remember, kept for all of them
+internal/save/        saving: what a folder holds and how large, what each file is called, the share's settings
+internal/transfers/   the queue of downloads and recordings: a part at a time, carried on after a restart
+internal/webdav/      SAND Harbor's WebDAV share: a file sent in parts
+internal/davfake/     that share, pretended, for the tests and for --demo
 internal/diag/        the last things said to a portal, for when it will not answer
 internal/parity/      docs/FEATURES.md read and checked: both apps, or the reason why not
 internal/hub/         one login per portal, shared by every screen, kept alive, let go when idle

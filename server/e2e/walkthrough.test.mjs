@@ -37,6 +37,19 @@ async function reveal(page) {
   await page.locator('.deck.full').tap({ position: { x: 195, y: 180 } })
   await page.locator('.deck.full.with-banner').waitFor()
 }
+/** Presses a finger on something and keeps it there long enough to count as holding. */
+async function longPress(page, locator) {
+  await locator.scrollIntoViewIfNeeded()
+  const box = await locator.boundingBox()
+  const point = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+  await page.waitForTimeout(750)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await cdp.detach()
+}
+/** The size of the demo portal's one film, which every film and episode of it is. */
+const FILM_BYTES = 392427
 /** Holds a key down long enough to count as holding. */
 async function hold(page, key) {
   await page.keyboard.down(key)
@@ -374,6 +387,100 @@ describe('with a remote, on a television', () => {
     await shot(page, 'settings')
   })
 
+  it('sets up a share to save to, which is tried before it is kept', async () => {
+    await ok(page, page.getByRole('button', { name: 'Set up a share' }))
+    await ok(page, page.getByRole('button', { name: 'Fill in the demo share' }))
+    assert.equal(await visible(page, 'input[name="sand-url"]').inputValue(), server.shareUrl)
+    // A wrong password is the share's to turn away, and nothing is kept.
+    await visible(page, 'input[name="sand-password"]').fill('not it')
+    expectProblem(/502/)
+    await ok(page, page.getByRole('button', { name: 'Save and test' }))
+    await visible(page, '.settings .notice.bad').waitFor()
+    assert.equal(await text(page, '.settings .notice.bad h2'), 'The share turned the password away')
+    await ok(page, page.getByRole('button', { name: 'Fill in the demo share' }))
+    await ok(page, page.getByRole('button', { name: 'Save and test' }))
+    await visible(page, '.settings .good').waitFor()
+    assert.match(await text(page, '.settings'), new RegExp(server.shareUrl))
+    // The password went to the server and stays there.
+    assert.doesNotMatch(await page.content(), /open sesame/)
+    await shot(page, 'share')
+  })
+
+  it('saves a film at a held OK, and a whole series, having counted it up first', async () => {
+    await ok(page, visible(page, '.rail .tab').filter({ hasText: 'Library' }))
+    await ok(page, visible(page, '.tab-library .chips .button').filter({ hasText: 'Video club' }))
+    await visible(page, '.cards .card-item').nth(4).waitFor()
+    await visible(page, '.cards .card-item').filter({ hasText: 'A Lantern at Sea' }).first().focus()
+    await hold(page, 'Enter')
+    const dialog = page.getByRole('dialog', { name: 'Save to SAND' })
+    await dialog.getByText('Every file sized.').waitFor()
+    assert.match(await dialog.innerText(), /1\s*file/)
+    assert.match(await dialog.innerText(), /383 KB/)
+    assert.match(await dialog.innerText(), /To Cobalt\/Video club/)
+    await shot(page, 'save')
+    // The focus is on Download, so OK is all it takes.
+    assert.equal(await focused(page), 'Download')
+    await press(page, 'Enter')
+    await page.locator('.toast').filter({ hasText: 'Queued to save to SAND' }).waitFor()
+    await dialog.waitFor({ state: 'detached' })
+    // Back on what was held.
+    assert.match(await focused(page), /A Lantern at Sea/)
+
+    await visible(page, '.cards .card-item').filter({ hasText: 'Harbour Lights' }).first().focus()
+    await hold(page, 'Enter')
+    await dialog.getByText('Every file sized.').waitFor()
+    assert.equal(await focused(page), 'Download 8 files')
+    await press(page, 'Enter')
+    await page.locator('.toast').filter({ hasText: '8 files queued' }).waitFor()
+
+    await ok(page, visible(page, '.rail .tab').filter({ hasText: 'Downloads' }))
+    await page.waitForFunction(() => document.querySelectorAll('.screen:not([hidden]) .job.done').length === 9, null, { timeout: 30_000 })
+    assert.match(await text(page, '.header'), /9 saved/)
+    await shot(page, 'downloads')
+    // They are on the share, whole, in folders as the library has them.
+    assert.deepEqual(await server.stored('Cobalt/Video club/A Lantern at Sea (2022).mp4'), { status: 200, bytes: FILM_BYTES })
+    assert.deepEqual(await server.stored('Cobalt/Video club/Harbour Lights/Season 2/Episode 4.mp4'), { status: 200, bytes: FILM_BYTES })
+    await ok(page, page.getByRole('button', { name: 'Clear finished' }))
+    await visible(page, '.empty').waitFor()
+    await press(page, 'Escape')
+  })
+
+  it('records a channel at a held OK, until told to stop and keep it', async () => {
+    await ok(page, visible(page, '.rail .tab').filter({ hasText: 'Live TV' }))
+    await ok(page, visible(page, '.groups .button').filter({ hasText: /^All/ }))
+    await ok(page, visible(page, '.channels .channel-main').filter({ hasText: 'Sport One' }))
+    await moving(page)
+    await hold(page, 'Enter')
+    const dialog = page.getByRole('dialog', { name: 'Record to SAND' })
+    await dialog.waitFor()
+    assert.match(await dialog.innerText(), /Sport One/)
+    await shot(page, 'record')
+    await ok(page, dialog.getByRole('button', { name: 'Start recording' }))
+    await page.locator('.toast').filter({ hasText: 'Recording Sport One until' }).waitFor()
+    // The channel goes on playing: the recording is a stream of its own.
+    await moving(page)
+    await press(page, 'Escape')
+    await page.locator('.deck.mini').waitFor()
+    await ok(page, visible(page, '.preview .button'))
+    await page.locator('.deck.idle').waitFor()
+
+    await ok(page, visible(page, '.rail .tab').filter({ hasText: 'Downloads' }))
+    await visible(page, '.job.running').waitFor()
+    assert.match(await text(page, '.job.running'), /Recording · Recordings\/Sport One/)
+    await page.waitForFunction(() => /[1-9]\d* (KB|MB) saved/.test(document.querySelector('.screen:not([hidden]) .job.running')?.textContent || ''), null, { timeout: 30_000 })
+    await ok(page, page.getByRole('button', { name: 'Stop and keep' }))
+    await visible(page, '.job.done').waitFor({ timeout: 30_000 })
+    const line = await text(page, '.job.done')
+    assert.match(line, /Recorded · /)
+    const path = /Recordings\/Sport One [^\n]*\.ts/.exec(line)[0]
+    const kept = await server.stored(`Cobalt/${path}`)
+    assert.equal(kept.status, 200)
+    assert.ok(kept.bytes > 50_000, `the recording on the share is ${kept.bytes} bytes`)
+    await press(page, 'Escape')
+    await ok(page, visible(page, '.rail .tab').filter({ hasText: 'Settings' }))
+    await visible(page, '.settings').waitFor()
+  })
+
   it('will not save a portal with a MAC that is not one', async () => {
     await ok(page, page.getByRole('button', { name: 'Edit this portal' }))
     await visible(page, 'input[name="mac"]').waitFor()
@@ -496,6 +603,70 @@ describe('on a phone', () => {
     await shot(page, 'phone-categories')
     await page.getByRole('button', { name: 'Back' }).tap()
     await visible(page, '.channels').waitFor()
+  })
+
+  it('sets up the share with a thumb, and saves a film at a long press', async () => {
+    await visible(page, '.rail .tab').filter({ hasText: 'Settings' }).tap()
+    await page.getByRole('button', { name: 'Set up a share' }).tap()
+    const size = await visible(page, 'input[name="sand-url"]').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+    assert.ok(size >= 16, `the share address is typed at ${size}px`)
+    await page.getByRole('button', { name: 'Fill in the demo share' }).tap()
+    await page.getByRole('button', { name: 'Save and test' }).tap()
+    await visible(page, '.settings .good').waitFor()
+
+    await visible(page, '.rail .tab').filter({ hasText: 'Library' }).tap()
+    const film = visible(page, '.tab-library .card-item, .tab-library .row-item').filter({ hasText: 'The Long Harbour' }).first()
+    await film.waitFor()
+    await longPress(page, film)
+    const dialog = page.getByRole('dialog', { name: 'Save to SAND' })
+    await dialog.getByText('Every file sized.').waitFor()
+    // The dialog is no wider than the phone, and its button no smaller than a thumb.
+    const box = await dialog.boundingBox()
+    assert.ok(box.x >= 0 && box.x + box.width <= 390, `the dialog spans ${box.x} to ${box.x + box.width}`)
+    const button = await dialog.getByRole('button', { name: 'Download', exact: true }).boundingBox()
+    assert.ok(button.height >= 44, `Download is ${button.height}px high`)
+    await page.locator('.toast').waitFor({ state: 'detached' })
+    await shot(page, 'phone-save')
+    await dialog.getByRole('button', { name: 'Download', exact: true }).tap()
+    await dialog.waitFor({ state: 'detached' })
+    // Lifting the finger did not open the film.
+    await page.locator('.deck.idle').waitFor()
+
+    // On a phone the downloads are a step from the library, not a tab of their own.
+    await visible(page, '.button.chip.downloads').tap()
+    await visible(page, '.job.done').waitFor({ timeout: 30_000 })
+    assert.match(await text(page, '.job.done'), /The Long Harbour/)
+    assert.deepEqual(await server.stored('Cobalt/Video club/The Long Harbour (2019).mp4'), { status: 200, bytes: FILM_BYTES })
+    const remove = await visible(page, '.job.done .button').first().boundingBox()
+    assert.ok(remove.height >= 44, `Remove is ${remove.height}px high`)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+    await shot(page, 'phone-downloads')
+    await page.getByRole('button', { name: 'Back' }).tap()
+  })
+
+  it('records the channel on screen from a button, and stops it from the list', async () => {
+    await visible(page, '.rail .tab').filter({ hasText: 'Live TV' }).tap()
+    await visible(page, '.channel-main').filter({ hasText: 'World Report' }).tap()
+    await moving(page)
+    await reveal(page)
+    await page.locator('.deck.full').getByRole('button', { name: '● Record' }).tap()
+    const dialog = page.getByRole('dialog', { name: 'Record to SAND' })
+    await dialog.waitFor()
+    await page.locator('.toast').waitFor({ state: 'detached' })
+    await shot(page, 'phone-record')
+    await dialog.getByRole('button', { name: 'Start recording' }).tap()
+    await page.locator('.toast').filter({ hasText: 'Recording World Report until' }).waitFor()
+    await reveal(page)
+    await page.locator('.player-top').getByRole('button', { name: 'Back' }).tap()
+    await visible(page, '.strip-player').getByRole('button', { name: 'Stop' }).tap()
+    await page.locator('.deck.idle').waitFor()
+
+    await visible(page, '.rail .tab').filter({ hasText: 'Library' }).tap()
+    // The chip counts what is under way.
+    await visible(page, '.button.chip.downloads').filter({ hasText: '· 1' }).tap()
+    await visible(page, '.job.running').getByRole('button', { name: 'Stop and keep' }).tap()
+    await visible(page, '.job.done').nth(1).waitFor({ timeout: 30_000 })
+    await page.getByRole('button', { name: 'Back' }).tap()
   })
 
   it('never logged an error', () => {

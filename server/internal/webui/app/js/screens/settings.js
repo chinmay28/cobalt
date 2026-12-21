@@ -10,7 +10,7 @@ import { problem } from '../messages.js'
  * WebDAV share, tried out by the server when they are saved.
  */
 function Share() {
-  const { api, nav } = useApp()
+  const { api, nav, info } = useApp()
   const [kept, setKept] = useState(null)
   const [draft, setDraft] = useState({ url: '', user: '', password: '', folder: '' })
   const [state, setState] = useState({ busy: false, error: null, done: '' })
@@ -78,7 +78,10 @@ function Share() {
       <div class="row">
         <button type="submit" class="button primary" data-focus disabled=${state.busy}>${state.busy ? 'Trying the share…' : 'Save and test'}</button>
         <${Button} onPress=${() => setOpen(false)}>Cancel<//>
+        ${info.demoShare && html`<${Button} kind="quiet" onPress=${() => setDraft({ ...info.demoShare, folder: 'Cobalt' })}>Fill in the demo share<//>`}
       </div>
+      ${info.demoShare && html`<p class="muted small">This server was started with <code>--demo</code>: it has a pretend share of its own to try
+        saving with. What goes to it is held in memory and gone when the server stops.</p>`}
     </form>`}
     ${!open && html`<div class="row">
       <${Button} onPress=${() => setOpen(true)}>${set ? 'Change the share' : 'Set up a share'}<//>
