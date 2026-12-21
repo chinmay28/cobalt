@@ -537,6 +537,22 @@ Each is small, has one job, and is tested by itself.
   was watched, which categories are pinned), as named JSON values per
   portal, in a file each, bounded in size and number. The page reads them
   with the login and writes them one at a time.
+- **`webdav`**, **`transfers`**, **`save`**: saving to SAND, ported from the
+  Kotlin modules of the same names with their tests (§12–§13). `webdav` sends
+  a file to SAND Harbor's share in parts; `transfers` is the queue (`Manager`:
+  one file at a time, a part of at most 16 MiB in memory, picked up from the
+  share's own count after a dropped network or a restart, kept in
+  `transfers.json`); `save` works out what a folder holds and how large
+  (`Planner`, at most 500 files), what each file is called, and keeps the
+  share's settings (`sand.json`, mode 0600). `api.Saving` puts them behind
+  the routes listed at `Saving.Routes`: a share is tried (a test file written
+  and removed) before it is kept, a kept password is only ever sent to the
+  server it was given for, and neither it nor a portal's link reaches a page
+  or the log. Where the Android app saves from the device, here the server
+  does: the page only asks.
+- **`davfake`**: SAND Harbor's part-upload contract in memory, with switches
+  for what goes wrong on a real one. The tests save to it, and so does
+  `--demo`.
 - **`diag`**: the last two hundred things asked of a portal and what came
   back, the token cut short and bodies cut off, behind the `stalker` `Doer`.
 - **`parity`**: reads `docs/FEATURES.md` and says what is wrong with it
@@ -607,7 +623,11 @@ itself. It asserts that frames were decoded and the clock moved for HLS, a
 transport stream (both ways) and an MP4, that focus lands where a remote
 user expects, that what a finger hits is 44 px and what it types into is
 16 px, and that nothing was logged or blocked by the page's own security
-policy. It has not been run in Safari.
+policy. Saving is walked too: a share set up and a wrong password turned
+away, a film and a series saved at a held OK and at a long press and then
+read back from the share whole, a channel recorded, stopped and kept. It has
+not been run in Safari, and saving has not been run against a real SAND
+Harbor.
 
 ### 17.5 Limits
 

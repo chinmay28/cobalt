@@ -1,5 +1,7 @@
-// Putting a stream on a <video>: by itself where the browser can play it,
-// through hls.js for HLS, through mpegts.js for a raw transport stream.
+// Putting a stream on a <video>: by itself where the browser can play it (a
+// file anywhere, HLS in Safari), through hls.js for HLS elsewhere, through
+// mpegts.js for a raw transport stream. Which of those it is in the browser
+// in hand is `engine.js`'s to say.
 //
 // The two libraries are fetched the first time something needs them, and
 // never from anywhere but this server.

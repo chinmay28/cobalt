@@ -47,7 +47,8 @@ export function Downloads({ active }) {
     reload()
   }
   const list = jobs ? [...jobs].reverse() : []
-  const finished = list.filter((j) => !isActive(j)).length
+  // What Clear finished takes off: all that is over, but for what failed and may be tried again.
+  const finished = list.filter((j) => !isActive(j) && !(j.state === 'failed' && j.retryable)).length
   const touch = matchMedia('(pointer: coarse)').matches
 
   return html`<div class="page">

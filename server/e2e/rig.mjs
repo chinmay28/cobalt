@@ -25,7 +25,7 @@ function freePort() {
 
 /**
  * Starts `cobalt serve --demo` on free ports, with a data directory of its
- * own: `{ url, demoUrl, stop() }`. The binary is COBALT_BIN, which the
+ * own: `{ url, demoUrl, shareUrl, stored(path), stop() }`. The binary is COBALT_BIN, which the
  * caller builds first (see the Makefile's e2e target). `env` adds to its
  * environment.
  */
@@ -61,6 +61,14 @@ export async function startServer(env = {}) {
   return {
     url,
     demoUrl: `http://127.0.0.1:${demoPort}/stalker_portal/c/`,
+    /** The demo's pretend share, and a file on it by its path: `{ status, bytes }`. */
+    shareUrl: `http://127.0.0.1:${demoPort}/dav/`,
+    async stored(path) {
+      const res = await fetch(`http://127.0.0.1:${demoPort}/dav/${path.split('/').map(encodeURIComponent).join('/')}`, {
+        headers: { Authorization: `Basic ${Buffer.from('cobalt:open sesame').toString('base64')}` },
+      })
+      return { status: res.status, bytes: (await res.arrayBuffer()).byteLength }
+    },
     log: () => log,
     async stop() {
       child.kill('SIGTERM')

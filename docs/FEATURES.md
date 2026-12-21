@@ -98,13 +98,13 @@ where it also fails a change to either app's code that neither changes this file
 
 | Feature | Android | Web | Notes |
 |---|---|---|---|
-| The share's address and password, tried out when they are saved | yes | no | The page has the screens for it; the server does not offer it yet. |
-| Save a film, a series, a season or an album, after a count of the files and their sizes | yes | no | The page has the screens for it; the server does not offer it yet. |
-| Download all of the list on show | yes | no | The page has the screens for it; the server does not offer it yet. |
-| Record a channel: thirty minutes to twelve hours, or to the end of the programme on now | yes | no | The page has the screens for it; the server does not offer it yet. |
-| Downloads: under way, waiting and done, how fast, cancel, try again, remove, stop a recording and keep it | yes | no | The page has the screens for it; the server does not offer it yet. |
-| Sent in parts and carried on after a dropped network or a restart; what the share already has is not sent again | yes | no | The page has the screens for it; the server does not offer it yet. |
-| Carries on with the app closed | yes | no | The page has the screens for it; the server does not offer it yet. |
+| The share's address and password, tried out when they are saved | yes | yes | |
+| Save a film, a series, a season or an album, after a count of the files and their sizes | yes | yes | |
+| Download all of the list on show | yes | yes | |
+| Record a channel: thirty minutes to twelve hours, or to the end of the programme on now | yes | yes | |
+| Downloads: under way, waiting and done, how fast, cancel, try again, remove, stop a recording and keep it | yes | yes | |
+| Sent in parts and carried on after a dropped network or a restart; what the share already has is not sent again | yes | yes | |
+| Carries on with the app closed | yes | yes | On the web it is the server that fetches and sends, so the page can be closed and the phone put away. |
 
 ## The device in hand
 

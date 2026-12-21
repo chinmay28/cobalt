@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/chinmay28/cobalt/server/internal/api"
+	"github.com/chinmay28/cobalt/server/internal/davfake"
 	"github.com/chinmay28/cobalt/server/internal/diag"
 	"github.com/chinmay28/cobalt/server/internal/fakeportal"
 	"github.com/chinmay28/cobalt/server/internal/hub"
@@ -119,6 +120,9 @@ func envInt(name string, fallback int) int {
 	return fallback
 }
 
+// demoShareHolds is the most the demo's pretend share keeps, in memory.
+const demoShareHolds = 256 << 20
+
 func defaultData() string {
 	if dir, err := os.UserConfigDir(); err == nil {
 		return filepath.Join(dir, "cobalt")
@@ -174,11 +178,13 @@ func serve(args []string) error {
 	}
 	portals := &hub.Hub{Store: store, HTTP: diag.Recorder{Next: stalker.NewTransport(), Log: said}, Timezone: timezone, Log: say}
 	go portals.Run(ctx)
+	saving := api.NewSaving(o.data, portals, say)
+	defer saving.Close()
 
 	srv := &api.Server{
 		Store: store, Hub: portals, Relay: &relay.Relay{Prefix: "/stream"},
 		UI: webui.Files(), Version: version.Version, Password: password, Log: say,
-		Keep: &keep.Store{Dir: filepath.Join(o.data, "kept")}, Diag: said,
+		Keep: &keep.Store{Dir: filepath.Join(o.data, "kept")}, Diag: said, Saving: saving,
 	}
 	if o.demo {
 		// The pretend portal is a server of its own, on this machine only, as
@@ -187,9 +193,18 @@ func serve(args []string) error {
 		if err != nil {
 			return fmt.Errorf("the demo portal could not start: %w", err)
 		}
-		go http.Serve(ln, fakeportal.New())
-		srv.Demo = "http://" + ln.Addr().String() + "/stalker_portal/c/"
+		// Beside it, a pretend share to save to: it holds what it is sent in
+		// memory, up to demoShareHolds, and forgets it when the server stops.
+		share := davfake.New(davfake.Options{Capacity: demoShareHolds})
+		demo := http.NewServeMux()
+		demo.Handle(davfake.Prefix, share)
+		demo.Handle("/", fakeportal.New())
+		go http.Serve(ln, demo)
+		at := "http://" + ln.Addr().String()
+		srv.Demo = at + "/stalker_portal/c/"
+		srv.DemoShare = &api.DemoShare{URL: davfake.URL(at, ""), User: "cobalt", Password: share.Password()}
 		logger.Printf("demo portal at %s (any MAC but %s)", srv.Demo, fakeportal.BlockedMAC)
+		logger.Printf("demo share at %s (password %q)", srv.DemoShare.URL, srv.DemoShare.Password)
 	}
 
 	addr := net.JoinHostPort(o.bind, strconv.Itoa(o.port))

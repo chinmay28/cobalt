@@ -17,6 +17,12 @@ const hostOf = (url) => {
   }
 }
 
+/** Whether this is Safari on an iPhone or iPad, not yet opened from the home screen. */
+function onPhoneInSafari() {
+  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  return apple && navigator.standalone !== true && !matchMedia('(display-mode: standalone)').matches
+}
+
 export function Password() {
   const { api, nav } = useApp()
   const [password, setPassword] = useState('')
@@ -115,6 +121,8 @@ export function Profiles({ resume, active }) {
         onPress=${() => nav.push('editor', { onDone: reload })}>Add a portal<//>
       ${info.demo && !hasDemo && html`<${Button} onPress=${demo} disabled=${adding}>Try the demo portal<//>`}
     </div>
+    ${onPhoneInSafari() && html`<p class="hint">To have Cobalt TV as an app: tap <strong>Share</strong>, then <strong>Add to Home
+      Screen</strong>. It opens from there full screen, with no address bar.</p>`}
     <p class="faint small version">Cobalt TV ${info.version}</p>
     ${info.demo && html`<p class="muted small">This server was started with <code>--demo</code>: it carries a pretend portal of its own, with test-card channels and films, for trying things out.</p>`}
   </div>`

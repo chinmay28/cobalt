@@ -217,13 +217,29 @@ export function Dialog({ title, onClose, children, wide = false }) {
     return true
   }, true)
   const box = useRef(null)
+  // What had the focus is noted as the dialog is first drawn, before anything
+  // (this dialog, or the page's own tidying of a focus left nowhere) moves it.
+  const opener = useRef(undefined)
+  if (opener.current === undefined) opener.current = document.activeElement
   useEffect(() => {
-    const was = document.activeElement
-    if (box.current && !box.current.contains(was)) focus(first(box.current))
+    if (box.current && !box.current.contains(document.activeElement)) focus(first(box.current))
     return () => {
+      const was = opener.current
       if (was && was.isConnected && was.getClientRects().length) focus(was)
     }
   }, [])
+  // What a dialog is for often arrives after it does (a plan is counted, a
+  // share is looked up). The first time its main button can be pressed, the
+  // focus goes to it, unless it has been moved off the ✕ meanwhile.
+  const settled = useRef(false)
+  useEffect(() => {
+    if (settled.current || !box.current) return
+    const main = box.current.querySelector('[data-focus="first"]:not([disabled])')
+    if (!main) return
+    settled.current = true
+    const at = document.activeElement
+    if (!box.current.contains(at) || at.closest('.dialog-head')) focus(main)
+  })
   const outside = (event) => {
     if (event.target === event.currentTarget) onClose()
   }

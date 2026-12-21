@@ -180,7 +180,7 @@ function useLayout(section) {
 export function Library({ active }) {
   const app = useApp()
   const { nav, info } = app
-  const { profile } = useSession()
+  const { profile, saving: saving_ } = useSession()
   const deck = useDeck()
   const prefs = usePrefs()
   const [section, setSection] = useState('vod')
@@ -245,6 +245,7 @@ export function Library({ active }) {
   return html`<div class="library">
     <div class="chips" aria-label="Sections" data-focus-group>
       ${info.sections.map((s) => html`<${Button} key=${s.id} kind="chip" current=${s.id === section} onPress=${() => pick(s.id)}>${s.title}<//>`)}
+      ${layout.narrow && info.saves && html`<${Button} kind="chip downloads" onPress=${() => nav.push('downloads', {})}>↓ Downloads${saving_ > 0 ? ` · ${saving_}` : ''}<//>`}
     </div>
     <div class="split">
       ${meta.hasCategories && html`<aside class="groups" aria-label="Categories" data-focus-group>
