@@ -18,13 +18,14 @@ and CI keeps the two from drifting apart.
 column, the sections along the bottom, what is playing in a strip above them, everything
 within a thumb's reach and big enough to hit. See [On an iPhone](#on-an-iphone).
 
+<img src="../docs/screenshots/web-p1-live-tv.png" width="200" alt="Channels on a phone"> <img src="../docs/screenshots/web-p2-player.png" width="200" alt="A channel on a phone, with its controls"> <img src="../docs/screenshots/web-p3-strip.png" width="200" alt="The channel playing on in a strip above the sections"> <img src="../docs/screenshots/web-p4-categories.png" width="200" alt="All the categories, to find, pin or hide">
+
 | | |
 |---|---|
-| ![Channels, with what is on each now](../docs/screenshots/web-1-live-tv.png) | ![A channel, playing](../docs/screenshots/web-2-player.png) |
-| ![A channel's day in the guide](../docs/screenshots/web-3-guide.png) | ![The video club](../docs/screenshots/web-4-library.png) |
-| ![A film, with where it is](../docs/screenshots/web-5-film.png) | ![A box the portal turned away](../docs/screenshots/web-8-refused.png) |
-
-<img src="../docs/screenshots/web-p1-live-tv.png" width="240" alt="Channels on a phone"> <img src="../docs/screenshots/web-p2-player.png" width="240" alt="A channel on a phone">
+| ![A channel playing beside the list](../docs/screenshots/web-10-preview.png) | ![A channel, the whole screen](../docs/screenshots/web-2-player.png) |
+| ![The guide as a grid](../docs/screenshots/web-11-guide-grid.png) | ![A channel's day in the guide](../docs/screenshots/web-3-guide.png) |
+| ![The video club](../docs/screenshots/web-4-library.png) | ![The next episode, offered](../docs/screenshots/web-13-next-episode.png) |
+| ![Categories, pinned and hidden](../docs/screenshots/web-12-categories.png) | ![A box the portal turned away](../docs/screenshots/web-8-refused.png) |
 
 The pictures are taken by the browser tests (`e2e/`), which drive the real app against the
 server's own demo portal.
