@@ -508,6 +508,7 @@ describe('in a browser that cannot be fed a stream, as an iPhone\'s cannot', () 
   let browser
   let page
   let problems
+  let itself = false
 
   before(async () => {
     server = await startServer()
@@ -521,13 +522,15 @@ describe('in a browser that cannot be fed a stream, as an iPhone\'s cannot', () 
       Object.defineProperty(navigator, 'vendor', { get: () => 'Apple Computer, Inc.' })
     })
     await page.goto(server.url)
+    itself = await page.evaluate(() => document.createElement('video').canPlayType('application/vnd.apple.mpegurl') !== '')
   })
   after(async () => {
     await browser?.close()
     await server?.stop()
   })
 
-  it('plays a raw transport stream, which the server cuts into HLS for it', async () => {
+  it('plays a raw transport stream, which the server cuts into HLS for it', async (t) => {
+    if (!itself) return t.skip('this browser does not play HLS itself, as Safari does and Chrome has since 142')
     await page.getByRole('button', { name: 'Try the demo portal' }).tap()
     await visible(page, '.channels .channel').first().waitFor()
     await visible(page, '.channels [data-channel="201"]').tap()
@@ -541,7 +544,8 @@ describe('in a browser that cannot be fed a stream, as an iPhone\'s cannot', () 
     await page.waitForFunction((t) => document.querySelector('.deck video').currentTime > t + 3, then, { timeout: 20_000 })
   })
 
-  it('plays an HLS channel and a film itself too', async () => {
+  it('plays an HLS channel and a film itself too', async (t) => {
+    if (!itself) return t.skip('this browser does not play HLS itself')
     await reveal(page)
     await page.locator('.deck.full').getByRole('button', { name: '■ Stop' }).tap()
     await page.locator('.deck.idle').waitFor()

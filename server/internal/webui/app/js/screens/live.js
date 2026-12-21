@@ -9,6 +9,7 @@ import { ChannelNumberEntry } from '../number.js'
 import { clock, onNow, progress, remaining } from '../timetext.js'
 import { arrange } from '../categories.js'
 import { staysOn } from '../deck.js'
+import { MAX_CHANNELS } from '../guidegrid.js'
 import { useCategoryEntries, LIVE_FIXED } from './categories.js'
 
 /** How long after the last number key a channel number counts as finished. */
@@ -53,11 +54,14 @@ const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w)
 /**
  * What is on each channel: `nowOn(channelId)` gives the programmes known for
  * it. One question to the portal answers for every channel where it will;
- * where it will not, `want(channelId)` asks about the one channel in hand.
+ * where it will not, or there are more than `MAX_CHANNELS` channels to
+ * answer for, `want(channelId)` asks about the one channel in hand.
  */
 export function useProgrammes(profileId) {
   const { api } = useApp()
-  const grid = useLoad((signal) => api.epgGrid(profileId, 4, signal).catch(() => ({})), [profileId])
+  const { live } = useSession()
+  const many = ((live.data && live.data.channels) || []).length > MAX_CHANNELS
+  const grid = useLoad((signal) => (many ? Promise.resolve({}) : api.epgGrid(profileId, 4, signal).catch(() => ({}))), [profileId, many])
   useEffect(() => {
     const timer = setInterval(grid.reload, 15 * 60_000)
     return () => clearInterval(timer)

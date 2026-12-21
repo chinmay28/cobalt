@@ -1,0 +1,40 @@
+name: Parity
+
+# The Android app and the web app do the same things. docs/FEATURES.md lists
+# them, with a column for each; this fails a pull request that leaves a gap
+# between the two unexplained, or that changes either app without accounting
+# for it there. The rules are in CLAUDE.md and server/internal/parity.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    name: Both apps, or the reason why not
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The commits of the pull request are read, back to where it began.
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.mod
+
+      - name: The list has no gap it does not explain
+        if: github.event_name != 'pull_request'
+        run: cd server && go run ./cmd/parity
+
+      - name: The list, and what this pull request changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: cd server && go run ./cmd/parity --base "$BASE"

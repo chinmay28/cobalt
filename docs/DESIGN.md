@@ -518,6 +518,29 @@ Each is small, has one job, and is tested by itself.
   request. HLS playlists are rewritten so every address in them is a token
   signed for that stream; files pass `Range` through. Streams end after 12
   idle hours or when the page says so; at most 64 at once.
+  Asked to (`Source.CutToHLS`), it hands a transport stream out as HLS
+  instead: read from `Open` on, cut by `tshls`, the last eight pieces held,
+  the first playlist kept back until there are three (a player starts three
+  from the end, and Chromium's own will not start on fewer), and hung up on
+  after thirty seconds with nobody asking. A stream is served by its address
+  alone, with no login: the address is the key, and a television sent it by
+  AirPlay has no cookie.
+- **`tshls`**: a `Segmenter` is written a transport stream in chunks of any
+  size and emits `Segment`s: the stream's own packets from one random access
+  point to the next, a copy of the PAT and PMT in front, the duration by the
+  stream's clocks, a discontinuity marked where they jump. A `Live` holds
+  the last few and writes the playlist. Nothing is decoded; no goroutines,
+  no clock. Tested against real clips (H.264, HEVC, MPEG-2, B-frames, long
+  groups, sound alone) for byte-for-byte preservation and for the same
+  output however the input is chunked.
+- **`keep`**: what a portal's screens remember (where films were left, what
+  was watched, which categories are pinned), as named JSON values per
+  portal, in a file each, bounded in size and number. The page reads them
+  with the login and writes them one at a time.
+- **`diag`**: the last two hundred things asked of a portal and what came
+  back, the token cut short and bodies cut off, behind the `stalker` `Doer`.
+- **`parity`**: reads `docs/FEATURES.md` and says what is wrong with it
+  (§17.6).
 - **`hub`**: one login per portal, however many screens are watching: a MAC
   address logged in twice logs the first out. Kept alive on the portal's
   watchdog period; dropped after five minutes with nobody asking.
@@ -550,8 +573,26 @@ the count reset once the picture moves, a live stream that ends is a drop),
 direction pressed, by rectangles alone, with one addition (coming into a group,
 the focus lands on the group's chosen member).
 
-Screens stack; the browser's own Back pops one. The player has no focus to
-move: keys act at once.
+So are the rules the Android app grew since: `categories.js`
+(`CategoryShelf`: pinned in pin order, hidden, the lists that are always
+there), `episodes.js` (`EpisodeOrder`), `guidegrid.js` (`GuideGrid`),
+`find.js` (`SearchModel`), `mac.js`, `sizes.js`, and three that are the
+page's own: `deck.js` (what is playing and how large), `hold.js` (a held
+key, a long press and a right click are one thing), `engine.js` (which way a
+stream is played in the browser in hand, and whether to ask for HLS).
+
+Screens stack; the browser's own Back pops one. There is one `<video>`, at
+the root, that outlives them (`deck.js`, `screens/player.js`): it fills the
+screen, taking the keys and one step of history, or sits over whatever
+element a screen marks `data-deck-slot` (the pane beside the channel list,
+the corner of the bar, the strip above a phone's sections). Leaving the
+whole screen keeps a channel playing small and stops anything else. It is
+unlocked for sound by the first key or touch and never recreated, which is
+what an iPhone needs to let a second channel start without a second tap.
+
+What is remembered goes through `kept.js`, which looks like `localStorage`
+to its users and writes through to the server (`keep`); only the portal last
+open and the choice of view stay in the browser.
 
 ### 17.4 Testing
 
@@ -559,21 +600,38 @@ Three layers, as SAND Vault has: Go tests beside the code (the protocol
 against the recorded fixtures, the relay against local upstreams, the API
 against `fakeportal` over real HTTP); the page's modules under node; and
 `server/e2e`, which starts the binary with `--demo` and drives the app in
-Chromium by keyboard alone, asserting that frames were decoded and the clock
-moved for HLS, a transport stream and an MP4, that focus lands where a remote
-user expects, and that nothing was logged or blocked by the page's own
-security policy.
+Chromium: once at a television's size by keyboard alone, once at a phone's
+by touch, and once with Media Source Extensions taken away and Safari's name
+put on, so that channels must arrive as HLS and be played by the browser
+itself. It asserts that frames were decoded and the clock moved for HLS, a
+transport stream (both ways) and an MP4, that focus lands where a remote
+user expects, that what a finger hits is 44 px and what it types into is
+16 px, and that nothing was logged or blocked by the page's own security
+policy. It has not been run in Safari.
 
 ### 17.5 Limits
 
-- Nothing is re-encoded. Audio a browser cannot decode (AC-3, E-AC-3, MPEG
-  Layer II) is silent or fails; so is HEVC where the device lacks it. The
-  remedy is the one SAND Vault uses, `ffmpeg` on the server when it is
+- Nothing is re-encoded. A browser with no decoder for what a channel sends
+  (MPEG-2 video, MPEG Layer II sound, AC-3 outside Safari, HEVC where the
+  device lacks it) plays it silent or not at all, and Safari reads no MKV.
+  The remedy is the one SAND Vault uses, `ffmpeg` on the server when it is
   installed; it is not built.
-- No recording or saving to SAND, no grid guide, no category pinning.
-- Recent channels and resume positions are per browser (`localStorage`), not
-  shared between screens; favourites are the portal's, and are.
+- A channel cut into HLS starts a few seconds later than one fed straight
+  to the browser: three key frames' worth.
+- No Chromecast: its sender script must come from Google at every start,
+  which the page's content policy and a home network both rule out. AirPlay
+  is offered where Safari has somewhere to send to.
 - Plain `http` and, by default, no password: a box for a home network.
-- Not run on a Raspberry Pi yet: the binary is cross-compiled and the app is
-  tested in desktop Chromium. HDMI-CEC remotes and the kiosk autostart on
-  Raspberry Pi OS are untried.
+- Not run on a Raspberry Pi or an iPhone yet: the binary is cross-compiled
+  and the page is tested in desktop Chromium. HDMI-CEC remotes, the kiosk
+  autostart on Raspberry Pi OS and Safari itself are untried.
+
+### 17.6 Keeping the two apps in step
+
+`docs/FEATURES.md` lists what Cobalt TV does, a row a feature, a column an
+app. `parity.Parse` reads it; `parity.Gaps` reports a row that is not `yes`
+twice and gives no reason; `parity.Unaccounted` reports a change that
+touches `app/src/main/` or `server/internal/webui/app/` and neither changes
+the list nor says `Parity:` in a commit message. `cmd/parity` hands them the
+file and git's answers, and `.github/workflows/parity.yml` runs it on every
+pull request. `CLAUDE.md` states the rule for whoever makes the next change.

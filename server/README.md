@@ -8,8 +8,15 @@ a Raspberry Pi and the Pi is two things at once:
 - **the house's server**: any phone, tablet or laptop on the network opens
   `http://<the pi>:8027` and gets the same app, laid out for a finger.
 
-It plays what the Android app plays (live TV, the video club, series, radio, the guide,
-catch-up), from the same kind of portal, with the same look.
+It does what the Android app does, from the same kind of portal, with the same look: live TV
+with a preview beside the list, categories to pin and hide, the guide as a grid or a channel's
+day, catch-up, the video club and series with where each was left, search, and saving films
+and recordings to SAND. [`docs/FEATURES.md`](../docs/FEATURES.md) lists it all, app by app,
+and CI keeps the two from drifting apart.
+
+**It is built to be used from an iPhone.** Add it to the home screen and it is an app: one
+column, the sections along the bottom, what is playing in a strip above them, everything
+within a thumb's reach and big enough to hit. See [On an iPhone](#on-an-iphone).
 
 | | |
 |---|---|
@@ -104,25 +111,66 @@ keyboard works: a USB or Bluetooth remote, an air-mouse dongle, a real keyboard.
 
 | Key | Does |
 |---|---|
-| ← ↑ → ↓ | move; in the player ↑ ↓ change channel, ← → move through a film (−10 s, +30 s) |
-| OK / Enter | choose; in the player, show what is on (live) or pause (a film) |
-| Back / Esc / Backspace | back; from a section, to the bar of sections |
+| ← ↑ → ↓ | move; full screen ↑ ↓ change channel, ← → move through a film (−10 s, +30 s), ↓ in an episode shows the one before and after |
+| OK / Enter | choose; full screen, show what is on (live) or pause (a film) |
+| Hold OK | on a channel: favourite, or not. On a category: pin, or unpin. On a film, series or season: download it. On a programme on now: start it from the beginning. Full screen on a channel: record it |
+| Back / Esc / Backspace | back. From a channel full screen it goes on playing beside the list; a film stops |
 | 0–9 | a channel number; in a film, jump (0 the start, 5 half-way) |
-| Menu / M | favourite the channel |
-| Channel ± / Page Up, Page Down | next and previous channel |
+| Menu / M | all the categories: find, pin, order, hide. Over the picture too |
+| Channel ± / Page Up, Page Down | next and previous channel; in an episode, the next and the one before |
 | L | the last channel |
-| G | in the channel list: the guide for the channel in hand |
-| I | in the player: what is on |
+| G | the guide; in the guide, the grid or one channel's day |
+| I | full screen: what is on |
 | Play/Pause, Rewind, Fast forward | as they say |
+
+A mouse's right button is a held OK.
 
 The TV's own remote, over HDMI-CEC, reaches Linux as key presses too, but which keys the
 browser is handed for OK and Back depends on the TV and the Pi's setup; that path has not
 been tried.
 
-## On a phone, tablet or laptop
+## On an iPhone
 
-Open `http://<the pi's address>:8027`. Under about 760 px wide the sections move to a bar
-along the bottom and the player grows buttons to touch.
+Open `http://<the pi's address>:8027` in Safari, tap Share, then **Add to Home Screen**. It
+opens from there as an app of its own: full screen, no address bar, its own place in the app
+switcher. Plain `http` on the home network is enough for that on an iPhone.
+
+- **One column**, with Live TV, Guide, Library, Search and Settings along the bottom, clear of
+  the home bar. Categories, sections, channels and days are chips to swipe through; the first
+  chip, *Categories*, opens them all to find, pin or hide one.
+- **Tap** where a remote presses OK, **long-press** where it holds OK: a channel to make it a
+  favourite (or tap its ★), a category to pin it, a film to download it.
+- **A channel plays the whole screen.** Tap for the controls: previous, pause and next in the
+  middle of the picture, the way back at the top left, Favourite, Record, Last, Guide and Stop
+  under the banner. Swipe up or down for the next or previous channel. Turn the phone and the
+  picture fills it; ⛶ hands it to Safari's own full-screen player.
+- **Back leaves it playing** in a strip above the sections while you look something up; tap
+  the strip for the whole screen again, ■ to stop.
+- **AirPlay**: where there is an Apple TV to send to, a ⎚ appears beside the way back.
+- The lock screen and Control Centre show what is playing, with play, pause and next.
+- The MAC address is typed on hex keys of its own, colons put in for you.
+
+**How a channel reaches an iPhone.** Most portals send a channel as one endless MPEG transport
+stream. Every other browser can be fed that a piece at a time; Safari on an iPhone cannot. So
+when the page says it is that kind of browser, the server cuts the stream into HLS as it
+arrives (`internal/tshls`): the stream's own packets, in pieces a key frame long, nothing
+decoded and nothing re-encoded, so a Pi does it without noticing. The phone then plays the
+channel itself, which is also what lets it go to an Apple TV, to the lock screen, and through
+Safari's Dolby decoder. The price is a few seconds at the start: a player wants three pieces
+before it begins.
+
+What that cannot mend: a channel in MPEG-2 video or MP2 sound, and a film in a container
+Safari does not read (MKV, AVI). Those need the Android app, or re-encoding that a Pi is too
+small for.
+
+The browser tests walk the page at an iPhone's size by touch, and again with Media Source
+Extensions taken away so that channels have to arrive as HLS. They run in Chromium: no test
+here has been run in Safari or on a real iPhone.
+
+## On another phone, a tablet or a laptop
+
+The same address. Under about 760 px wide it is the phone layout above; wider, the
+television's, driven by touch, mouse or keys.
 
 **As an installed app.** The page carries a web app manifest and icons, so a browser that
 installs web apps will offer to. What each browser needs for that is the browser's rule, not
@@ -130,16 +178,19 @@ this app's:
 
 - On the Pi itself, `http://localhost:8027` counts as a secure address, and Chromium offers
   *Install*.
-- iPhone and iPad: Safari → Share → *Add to Home Screen* opens it full screen, over plain
-  `http` too.
 - Chrome on Android and on a desktop offer a real install only over `https`. Over plain
   `http` on the home network they offer a home-screen shortcut that opens in the browser.
   To get `https`: put the Pi on [Tailscale](https://tailscale.com) and
   `tailscale serve 8027`, or put nginx or Caddy in front of it with a certificate.
 
 There is no service worker, on purpose: an offline copy of an app that is nothing without
-its server would only show stale screens. (SAND Vault makes the same choice.) These install
-paths follow the browsers' documented rules; they have not been tried on real devices here.
+its server would only show stale screens. (SAND Vault makes the same choice.)
+
+**What is kept where.** Favourites are the portal's, shared with every box on the account.
+The portals themselves, where films were left, the channels watched lately and which
+categories are pinned or hidden are kept by the server (under its data directory), so the
+phone and the television agree. A browser keeps only which portal it had open and how it
+likes its lists shown.
 
 ## What plays, and what does not
 
@@ -148,16 +199,17 @@ has to be able to decode it.
 
 | The portal sends | Played by | |
 |---|---|---|
-| HLS (`.m3u8`) | [hls.js](https://github.com/video-dev/hls.js); Safari's own player on an iPhone | live and on demand |
-| A raw MPEG-TS stream | [mpegts.js](https://github.com/xqq/mpegts.js), which repackages it as it arrives | live channels; no seeking |
+| HLS (`.m3u8`) | [hls.js](https://github.com/video-dev/hls.js); Safari's own player | live and on demand |
+| A raw MPEG-TS stream | [mpegts.js](https://github.com/xqq/mpegts.js), which repackages it as it arrives; in Safari, cut into HLS by the server and played by Safari | live channels; no seeking |
 | A file (MP4, and MKV or WebM where the browser reads them) | the browser, with seeking | films, episodes, catch-up |
 
 - **Video**: H.264 everywhere. HEVC (H.265) only where the browser and the device decode it,
   which on a Raspberry Pi's Chromium they generally do not.
-- **Audio**: AAC and MP3. **AC-3, E-AC-3 and MPEG Layer II audio are not decoded by
-  browsers**: a channel that uses them plays without sound, or not at all. The Android app
-  carries its own FFmpeg decoder for these; this does not, yet. Passing such audio through
-  `ffmpeg` on the Pi, as SAND Vault does for video it cannot play, is the obvious next step.
+- **Audio**: AAC and MP3 everywhere; AC-3 and E-AC-3 in Safari. **Chromium decodes neither,
+  and no browser decodes MPEG Layer II**: a channel that uses them plays without sound, or
+  not at all. The Android app carries its own FFmpeg decoder for these; this does not.
+  Passing such audio through `ffmpeg` on the Pi, as SAND Vault does for video it cannot
+  play, is the obvious next step.
 - A transport-stream *file* (not a live channel) plays, but cannot be moved through.
 
 When something will not play, the player says so, tries three more times with a fresh link
@@ -174,6 +226,9 @@ When something will not play, the player says so, tries three more times with a 
   Tailscale or a reverse proxy with a certificate.
 - The page can be scripted only by this server (`Content-Security-Policy: default-src 'self'`),
   and a request that changes anything is refused unless it comes from the page itself.
+- A stream is served to whoever has its address, password or no: the address is 144 random
+  bits, is given only to a page that has signed in, and dies with the stream. That is what
+  lets an Apple TV fetch a channel sent to it by AirPlay, which has no way to sign in.
 - The server fetches only what a portal told it to: every address the page is given for a
   playlist's parts, or a picture, is signed, and an unsigned one is refused.
 - `profiles.json` (the portals, with their MAC addresses) is readable by the service's user
@@ -208,8 +263,13 @@ Other commands: `cobalt probe <portal url> <mac>` logs in to a portal and says w
 
 ```
 cmd/cobalt/           the command: serve, probe, version
+cmd/parity/           the check CI runs on the list of features
 internal/stalker/     the portal protocol: handshake, channels, guide, library, links
 internal/relay/       a stream, passed on: what kind it is, HLS playlists rewritten, ranges
+internal/tshls/       a transport stream cut into HLS as it arrives, for Safari
+internal/keep/        what a portal's screens remember, kept for all of them
+internal/diag/        the last things said to a portal, for when it will not answer
+internal/parity/      docs/FEATURES.md read and checked: both apps, or the reason why not
 internal/hub/         one login per portal, shared by every screen, kept alive, let go when idle
 internal/profiles/    the portals, in one JSON file
 internal/api/         the HTTP API the page uses, the password, the page itself
@@ -248,8 +308,10 @@ The brief was "find approaches similar to SAND Vault", so, deliberately:
 
 ## What the Android app has that this does not
 
-Saving to SAND and recording; the grid guide across every channel (the guide here is one
-channel's day); pinning, ordering and hiding categories; casting; the on-screen MAC keypad
-and diagnostics; its own audio decoder (see above). Favourites are the portal's, so they are
-shared with the Android app; where films were left, and the channels watched lately, are
-kept by each browser for itself.
+[`docs/FEATURES.md`](../docs/FEATURES.md) is the list, row by row, with the reason beside
+every difference. In short: Chromecast (the page offers AirPlay instead), and the decoders a
+browser does not have (MPEG-2 video, MP2 sound, AC-3 outside Safari, MKV in Safari). What
+this has that the Android app does not: it runs on an iPhone, and every screen that opens a
+portal shares what the portal's screens remember.
+
+A change to either app has to keep that list true: see [`CLAUDE.md`](../CLAUDE.md).

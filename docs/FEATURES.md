@@ -1,0 +1,116 @@
+# What Cobalt TV does, in each app
+
+Cobalt TV is two apps over one portal protocol: the **Android** app (`app/`, for a Fire TV, an
+Android TV or a phone) and the **web** app (`server/`, a Go server on a Raspberry Pi and the page
+it serves to a television's browser, a laptop or an iPhone).
+
+This is the one list of what Cobalt TV does. A feature is not done until it is in both apps, or
+until its row here says why one app does not have it. Each app's column says `yes`, `partly` or
+`no`; a row that is not `yes` twice must give its reason in Notes. `go run ./cmd/parity` (from
+`server/`) reads this file and fails on a gap with no reason, and CI runs it on every pull request,
+where it also fails a change to either app's code that neither changes this file nor says
+`Parity: …` in a commit message. See `CLAUDE.md`.
+
+## Portals
+
+| Feature | Android | Web | Notes |
+|---|---|---|---|
+| Add, change and remove portals: a name, the address in any of its usual shapes, the MAC address | yes | yes | |
+| The MAC address keyed in on a hex keypad | yes | yes | |
+| The box's model, serial number, device IDs and signature, for portals that check them | yes | yes | |
+| Opens straight into the portal that was open last | yes | yes | |
+| The channel watched last playing in the preview when the portal reopens | yes | partly | A browser will not start sound before a key or a tap. The Pi's kiosk is started with that allowed and does it; a phone shows the channel in the strip above the sections, one tap from playing. |
+| A portal added on one screen is there on the others | no | yes | The server keeps the portals, so one typed on a phone appears on the television. The Android app keeps its own, on the device. |
+| What the portal refused, said plainly: no portal there, MAC not registered, subscription expired, another box's IDs, too many screens | yes | yes | |
+| Diagnostics: what was asked of the portal and what it answered, with the token cut short | yes | yes | |
+| The version, on the list of portals | yes | yes | |
+
+## Live TV
+
+| Feature | Android | Web | Notes |
+|---|---|---|---|
+| The channel list with numbers, logos, what is on now and how far through it is | yes | yes | |
+| What is playing in a preview beside the list, with now and next | yes | yes | |
+| On a phone, what is playing as a strip above the sections, to tap for full screen or to stop | yes | yes | |
+| Full screen with a banner: number, name, programme, progress, what is next | yes | yes | |
+| Next and previous channel, a channel by its number, the last channel | yes | yes | |
+| Swipe up or down for the next or previous channel | yes | yes | |
+| Favourites, kept by the portal: hold OK or long-press, or tap the star | yes | yes | |
+| Recent: the twenty channels watched last; the portal reopens on the list it was left on | yes | yes | |
+| Categories with how many channels each has | yes | yes | |
+| Pin a category to the top (hold OK or long-press), move a pinned one up or down, hide one, find one by name | yes | yes | |
+| A hidden category's channels leave All; search and numbers still find them | yes | yes | |
+| The categories over the picture while a channel plays full screen | yes | yes | |
+| A stream that drops is asked for again, a few times, before giving up | yes | yes | |
+
+## Guide
+
+| Feature | Android | Web | Notes |
+|---|---|---|---|
+| A grid: the channels of the list in hand, the next three hours, what is on now filled as far as now | yes | yes | |
+| One channel's day, back as far as the portal keeps it and on to tomorrow | yes | yes | |
+| A programme that has ended, played back from the portal's archive | yes | yes | |
+| The programme on now, started from its beginning (hold OK or long-press) | yes | yes | |
+| The view chosen last is remembered; a phone starts on one channel | yes | yes | |
+| Now and next per row where the portal will not answer for every channel at once, or has more than 1500 | yes | yes | |
+
+## Library
+
+| Feature | Android | Web | Notes |
+|---|---|---|---|
+| Video club, Series, Radio, Karaoke and Audio club, whichever the portal offers | yes | yes | |
+| Categories per section, pinned and hidden the same way as live TV's | yes | yes | |
+| A wall of posters or a list, the choice remembered | yes | yes | |
+| Search within the section that is open, at every level | yes | yes | |
+| A series opens into its seasons and episodes | yes | yes | |
+| A film or episode left part-way starts there next time; one watched to its end is forgotten | yes | yes | |
+| Continue watching as the first category, and a mark on a title left part-way wherever it is listed | yes | yes | |
+| The episode before and the one after, by name, while one plays | yes | yes | |
+| At an episode's end the next is offered and nothing starts by itself | yes | yes | |
+| Back ten seconds, on thirty, a tap or a click along the bar | yes | yes | |
+
+## Search
+
+| Feature | Android | Web | Notes |
+|---|---|---|---|
+| Channels by name or number | yes | yes | |
+| Films and series by title | yes | yes | |
+
+## What plays
+
+| Feature | Android | Web | Notes |
+|---|---|---|---|
+| HLS channels | yes | yes | |
+| MPEG transport stream channels | yes | yes | |
+| MP4 films | yes | yes | |
+| Channels on an iPhone or iPad | no | yes | The Android app does not run on one. Safari cannot be fed a transport stream, so the server cuts it into HLS as it arrives, with nothing re-encoded. |
+| Films in MKV, AVI and other containers | yes | partly | A browser plays the containers it was built to: MP4 everywhere, MKV in Chromium and not in Safari. ExoPlayer in the Android app reads more. Nothing is converted on a Pi. |
+| MPEG-2 video; MP2, AC-3 and E-AC-3 sound | yes | partly | Browsers have no MPEG-2 or MP2 decoder. Safari decodes AC-3 and E-AC-3, Chromium does not. Nothing is re-encoded on a Pi, which could not keep up. |
+
+## Other screens
+
+| Feature | Android | Web | Notes |
+|---|---|---|---|
+| Cast to a Chromecast or Google TV | yes | no | A page can start a Cast session only with Google's sender script, fetched from Google at every start: the page's content policy allows no script but its own, and a server on a home network must work with the internet down. Chrome's own menu still casts the tab, and Safari is offered AirPlay. |
+| AirPlay to an Apple TV | no | yes | Safari offers it for what it plays itself. The Android app's player has no AirPlay. |
+
+## Saving to SAND
+
+| Feature | Android | Web | Notes |
+|---|---|---|---|
+| The share's address and password, tried out when they are saved | yes | no | The page has the screens for it; the server does not offer it yet. |
+| Save a film, a series, a season or an album, after a count of the files and their sizes | yes | no | The page has the screens for it; the server does not offer it yet. |
+| Download all of the list on show | yes | no | The page has the screens for it; the server does not offer it yet. |
+| Record a channel: thirty minutes to twelve hours, or to the end of the programme on now | yes | no | The page has the screens for it; the server does not offer it yet. |
+| Downloads: under way, waiting and done, how fast, cancel, try again, remove, stop a recording and keep it | yes | no | The page has the screens for it; the server does not offer it yet. |
+| Sent in parts and carried on after a dropped network or a restart; what the share already has is not sent again | yes | no | The page has the screens for it; the server does not offer it yet. |
+| Carries on with the app closed | yes | no | The page has the screens for it; the server does not offer it yet. |
+
+## The device in hand
+
+| Feature | Android | Web | Notes |
+|---|---|---|---|
+| A television layout, driven by a remote's arrows, OK, Back, Menu, Guide, channel and media keys | yes | yes | |
+| A phone layout, driven by touch: one column, the sections along the bottom | yes | yes | |
+| Installs as an app of its own | yes | yes | |
+| What a portal's screens remember is shared between them | no | yes | The server keeps where films were left, what was watched and which categories are pinned, so a phone and the television agree. The Android app keeps its own, on the device. |
