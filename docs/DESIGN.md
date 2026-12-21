@@ -623,7 +623,12 @@ itself. It asserts that frames were decoded and the clock moved for HLS, a
 transport stream (both ways) and an MP4, that focus lands where a remote
 user expects, that what a finger hits is 44 px and what it types into is
 16 px, and that nothing was logged or blocked by the page's own security
-policy. Saving is walked too: a share set up and a wrong password turned
+policy. `scripts/quickstart_test.sh` runs the installer for real into a
+directory standing in for `/`, with a stand-in `systemctl` that starts the
+installed binary: a first install, a re-run that keeps the settings and
+copies the data, a release refused for a bad checksum and then installed, an
+upgrade that will not start being undone with its data, a clone, and an
+uninstall that keeps the portals. Saving is walked too: a share set up and a wrong password turned
 away, a film and a series saved at a held OK and at a long press and then
 read back from the share whole, a channel recorded, stopped and kept. It has
 not been run in Safari, and saving has not been run against a real SAND

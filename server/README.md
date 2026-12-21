@@ -54,20 +54,65 @@ open question. §17 there has the design.
 
 ## Install on a Raspberry Pi
 
-On the Pi (Raspberry Pi OS, or any Linux with systemd):
+On the Pi (Raspberry Pi OS, or any Debian or Ubuntu with systemd), one command:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/chinmay28/cobalt/main/server/deploy/install.sh | sudo sh
+curl -fsSL https://raw.githubusercontent.com/chinmay28/cobalt/main/scripts/quickstart.sh | sudo bash
 ```
 
-That downloads the latest release's binary for the Pi (`cobalt-linux-arm64`, or
-`cobalt-linux-armv6` on the 32-bit OS), checks it against the release's `SHA256SUMS`, and
-installs it as a service, under a user of its own, that starts with the Pi. It ends by
-printing the address to open. Run it again to upgrade; settings and portals are kept.
+It installs Go if there is none, clones this repository, builds the server (one static binary
+with the web app inside it), and runs it as a hardened systemd service, under a user of its
+own, that starts with the Pi. It ends by printing the address to open. Node is not needed,
+since the web app has no build step; the Go build takes a few minutes on a small Pi.
 
-No release carries the server until one is cut from a commit that has it. Until then, or to
-run your own build, see [Build](#build) and hand the script the binary:
-`sudo COBALT_BINARY=./cobalt sh deploy/install.sh`.
+**Or skip the build** and install the binary a release publishes, checked against the
+release's `SHA256SUMS` before anything is swapped in: seconds instead of minutes.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/chinmay28/cobalt/main/scripts/quickstart.sh | sudo COBALT_INSTALL=release bash
+```
+
+Releases carry `cobalt-linux-arm64` (a Pi 3, 4, 5 or Zero 2 on the 64-bit OS), `cobalt-linux-armv6`
+(the 32-bit OS, the first Pi and the Zero) and `cobalt-linux-amd64`, from the first release
+cut after the server was added; until then, build from source. `COBALT_RELEASE=v2026.12.40`
+installs a particular one. Both ways install the same thing, so re-running with the other
+switches between them.
+
+**For the Pi plugged into the television**, add `--kiosk`, run with `sudo` from the account
+that logs in to the desktop: the desktop then opens Cobalt TV full screen (see
+[The Pi as the television's box](#the-pi-as-the-televisions-box)).
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/chinmay28/cobalt/main/scripts/quickstart.sh | sudo bash -s -- --kiosk
+```
+
+**Run it again to upgrade.** Nothing it does loses data:
+
+- The portals, what their screens remember and the SAND share's settings are in
+  `/var/lib/cobalt`, and the service's settings in `/etc/cobalt/cobalt.env`; neither is ever
+  replaced.
+- The new binary is built (or downloaded and checked) while the old one goes on serving. If
+  that fails, nothing changes.
+- The service is then stopped and `/var/lib/cobalt` copied to `/var/backups/cobalt` (the last
+  ten are kept) before the new binary goes in.
+- It then asks the server what version it is. If the new one does not answer as itself, the
+  old binary and the copy of the data go back, and the old version is started again.
+
+**To remove it**, the same command with `--uninstall`. That stops the service and removes its
+unit, `/usr/local/bin/cobalt`, the clone in `/opt/cobalt/src` and the kiosk entry. The portals,
+settings and copies stay, as does the `cobalt` user; it prints the command that removes those.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/chinmay28/cobalt/main/scripts/quickstart.sh | sudo bash -s -- --uninstall
+```
+
+From a checkout, `sudo ./scripts/quickstart.sh` builds that checkout as it stands. Settings
+can be given on the way in, and are written into `/etc/cobalt/cobalt.env`:
+`sudo COBALT_PORT=8080 COBALT_TIMEZONE=Europe/London bash quickstart.sh`. The rest
+(`COBALT_REF` for a branch or tag, `COBALT_REPO` for a fork, `COBALT_BINARY` for a binary of
+your own) are at the head of [`scripts/quickstart.sh`](../scripts/quickstart.sh), and
+`scripts/quickstart_test.sh` runs it for real into a directory standing in for `/`.
+The old `server/deploy/install.sh` address still works: it runs the quick start for a release.
 
 Then, from any device on the network, open `http://<the pi's address>:8027` and add your
 portal: the address your provider gave you and the MAC address registered with them.
@@ -91,21 +136,21 @@ series, a guide, catch-up).
 | `COBALT_PASSWORD` | | none | a password to ask for before anything is shown |
 | `COBALT_PASSWORD_FILE` | `--password-file` | none | the same, read from a file |
 
-Logs: `journalctl -u cobalt -f`. To remove it:
-`sudo systemctl disable --now cobalt && sudo rm /usr/local/bin/cobalt /etc/systemd/system/cobalt.service`
-(and `/etc/cobalt`, `/var/lib/cobalt` for the settings and the portals).
+Logs: `journalctl -u cobalt -f`. To remove it: the quick start with `--uninstall` (above).
 
 ## The Pi as the television's box
 
-With the service installed and the Pi set to log in to its desktop by itself
-(`sudo raspi-config` → System Options → Boot / Auto Login → Desktop Autologin):
+Set the Pi to log in to its desktop by itself (`sudo raspi-config` → System Options →
+Boot / Auto Login → Desktop Autologin), and install with `--kiosk` (above). Or, with the
+service already installed, as the desktop's user:
 
 ```sh
 sh deploy/kiosk.sh
 ```
 
-It adds one autostart entry that opens Chromium at `http://localhost:8027`, full screen, with
-sound allowed to start by itself. `sh deploy/kiosk.sh --remove` undoes it.
+Either way it adds one autostart entry that opens Chromium at `http://localhost:8027`, full
+screen, with sound allowed to start by itself. `sh deploy/kiosk.sh --remove`, or the quick
+start's `--uninstall`, undoes it.
 
 **The remote.** The app is driven entirely by keys, so anything that reaches the Pi as a
 keyboard works: a USB or Bluetooth remote, an air-mouse dongle, a real keyboard.
@@ -324,7 +369,7 @@ internal/signed/      addresses only this server could have issued
 internal/zone/        this machine's time zone
 internal/fakeportal/  the demo portal: channels, films, a guide, and real streams of a test card
 internal/webui/       the web app (app/), embedded, and its unit tests (test/)
-deploy/               the systemd unit, its settings file, install.sh, kiosk.sh
+deploy/               the systemd unit, its settings file, kiosk.sh (and install.sh, which runs the quick start)
 e2e/                  the app driven in a browser
 ```
 
@@ -349,7 +394,7 @@ The brief was "find approaches similar to SAND Vault", so, deliberately:
 | Same-origin guard on anything that changes state | the same |
 | Binds `0.0.0.0`, warns, leaves TLS to nginx or Tailscale | the same |
 | JSON errors: `{"error": …, "code": …}` | the same |
-| A hardened systemd unit and a `quickstart.sh` that checks `SHA256SUMS` | `deploy/cobalt.service`, `deploy/install.sh` |
+| A `quickstart.sh`: build from source or a release checked against `SHA256SUMS`, back up, roll back, `--uninstall` | `scripts/quickstart.sh`, with `deploy/cobalt.service` |
 | `vYEAR.MONTH.PATCH`, stamped at build | the repository's own `scripts/version.sh` |
 | Go tests beside the code, `node --test` for pure JS, a browser run | the same three |
 
