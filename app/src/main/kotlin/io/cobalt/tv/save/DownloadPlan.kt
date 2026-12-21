@@ -187,8 +187,9 @@ class DownloadPlanner(
         if (item.section.live) return
         when {
             item.playable -> add(item, folders)
-            // An older portal's numbered episodes: each plays through its series.
-            item.episodes.isNotEmpty() -> item.episodeItems().forEach { add(it, folders + item.title) }
+            // An older portal's numbered episodes: each plays through its series,
+            // and with nothing to play it through there is nothing to ask for.
+            item.episodes.isNotEmpty() -> item.episodeItems().filter { it.playable }.forEach { add(it, folders + item.title) }
             depth >= MAX_DEPTH -> Unit
             // An episode that holds files holds the one episode several ways:
             // the first is the one OK would play.
@@ -237,13 +238,5 @@ class DownloadPlanner(
         private const val MAX_PAGES = 200
         private const val MAX_DEPTH = 4
         private const val SIZING_AT_ONCE = 2
-
-        /**
-         * The folders a download goes under, from the [path] on show: what was
-         * opened below the category. The category itself is left out, so a
-         * film lands in one place however it was reached, and a folder saved
-         * twice finds what is already there.
-         */
-        fun under(path: List<String>): List<String> = path.drop(1)
     }
 }

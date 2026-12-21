@@ -88,7 +88,7 @@ public data class MediaItem(
     val duration: String? = null,
     val genres: String? = null,
     val people: String? = null,
-    /** An older portal's numbered episodes of a series. */
+    /** An older portal's numbered episodes of a series, each asked for through this item's [cmd]. */
     val episodes: List<Int> = emptyList(),
     /** The episode number to ask `create_link` for, on such a series. */
     val episode: Int? = null,
@@ -104,19 +104,34 @@ public data class MediaItem(
             else -> false
         }
 
-    /** The list this opens into, or null if it plays or holds numbered episodes. */
+    /**
+     * The list this opens into, or null if it plays or holds numbered
+     * episodes. Null too for one of [episodeItems] with nothing to play it
+     * through: its id is made up here, and is not the portal's to look up.
+     *
+     * The list is asked for by what holds it and never by [MediaQuery.search]:
+     * a title found by searching holds what it holds, and a portal sent both
+     * may answer the search again, or look for the words among the seasons.
+     */
     public fun children(): MediaQuery? {
         if (playable || episodes.isNotEmpty()) return null
+        // One of episodeItems() whose title gave no cmd: nothing to play, and nothing to open.
+        if (kind == MediaKind.EPISODE && episode != null) return null
+        val within = parent.copy(search = null)
         return when (kind) {
-            MediaKind.SERIES -> parent.copy(movieId = id, seasonId = null, episodeId = null)
-            MediaKind.SEASON -> parent.copy(seasonId = id, episodeId = null)
-            MediaKind.EPISODE -> parent.copy(episodeId = id)
-            MediaKind.FOLDER -> parent.copy(albumId = id)
+            MediaKind.SERIES -> within.copy(movieId = id, seasonId = null, episodeId = null)
+            MediaKind.SEASON -> within.copy(seasonId = id, episodeId = null)
+            MediaKind.EPISODE -> within.copy(episodeId = id)
+            MediaKind.FOLDER -> within.copy(albumId = id)
             MediaKind.PLAYABLE -> null
         }
     }
 
-    /** An older portal's numbered episodes, as items to play. */
+    /**
+     * An older portal's numbered episodes, as items to play. Each is asked
+     * for with this item's [cmd] and its own number, so they play only if
+     * this item has a cmd; [Parse] keeps no numbers for one that has none.
+     */
     public fun episodeItems(): List<MediaItem> = episodes.map { n ->
         copy(
             id = "$id:$n",

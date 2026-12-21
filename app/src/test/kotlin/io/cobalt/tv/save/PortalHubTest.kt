@@ -6,6 +6,7 @@ import io.cobalt.stalker.StalkerPortal
 import io.cobalt.transfers.Kind
 import io.cobalt.transfers.Origin
 import io.cobalt.transfers.TransferJob
+import io.cobalt.transfers.Unobtainable
 import io.cobalt.tv.ui.FakePortalServer
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -97,6 +98,22 @@ class PortalHubTest {
         val after = links.link(job(Origin.Media("VOD", "11", "The Long Harbour", "film11", "PLAYABLE")))
         assertTrue(after.url.contains("/vod/"))
         assertEquals(2, opened.size)
+    }
+
+    @Test
+    fun `a job with nothing to ask the portal for says so, and the portal is not asked`() = runBlocking {
+        val links = PortalLinks(hub)
+        // As queued from a title that listed its episodes by number and gave no cmd.
+        for (cmd in listOf(null, "", "  ")) {
+            try {
+                links.link(job(Origin.Media("VOD", "1276966:6", "Episode 6", cmd, "EPISODE", episode = 6)))
+                fail("nothing to ask for, no link")
+            } catch (e: Unobtainable) {
+                assertEquals(PortalLinks.NOT_ASKABLE, e.message)
+            }
+        }
+        assertTrue(opened.isEmpty())
+        assertEquals(0, logins())
     }
 
     private fun job(origin: Origin) = TransferJob(

@@ -157,12 +157,17 @@ internal object Parse {
     fun mediaItem(o: JsonObject, query: MediaQuery, base: String): MediaItem? {
         val id = o.text("id") ?: return null
         val cmd = o.text("cmd")
-        val episodes = (o["series"].arr() ?: emptyList()).mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() }
+        val numbers = (o["series"].arr() ?: emptyList()).mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() }
+        // A numbered episode is asked for through its title's cmd. A title
+        // that lists numbers and gives no cmd has nothing to ask through: it
+        // is what its flags say, and its episodes are the portal's to list.
+        val episodes = if (cmd.isNullOrBlank()) emptyList() else numbers
         val kind = when {
             episodes.isNotEmpty() || o.flag("is_series") -> MediaKind.SERIES
             o.flag("is_season") -> MediaKind.SEASON
             o.flag("is_episode") -> MediaKind.EPISODE
             !cmd.isNullOrBlank() -> MediaKind.PLAYABLE
+            numbers.isNotEmpty() -> MediaKind.SERIES
             else -> MediaKind.FOLDER
         }
         val minutes = o.text("time")?.toIntOrNull()?.takeIf { it > 0 }
