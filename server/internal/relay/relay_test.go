@@ -343,3 +343,88 @@ func TestOnlyReadsAreServed(t *testing.T) {
 		t.Errorf("HEAD: status %d, Accept-Ranges %q", head.StatusCode, head.Header.Get("Accept-Ranges"))
 	}
 }
+
+// An iPhone's player asks for a file's first two bytes, then for all of it by
+// its length, then for parts as it is moved through.
+func TestAnIPhoneReadsAFilmOverTheOneConnection(t *testing.T) {
+	up := newStreamServer(t)
+	r := &Relay{}
+	ticket, err := r.Open(context.Background(), up.source("/film"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := front(t, r).URL + ticket.URL
+	size := len(up.film)
+
+	res, body := get(t, url, "Range", "bytes=0-1")
+	if res.StatusCode != http.StatusPartialContent || !bytes.Equal(body, up.film[:2]) {
+		t.Fatalf("the first two bytes: %d, %d bytes", res.StatusCode, len(body))
+	}
+	if want := fmt.Sprintf("bytes 0-1/%d", size); res.Header.Get("Content-Range") != want {
+		t.Errorf("Content-Range %q, want %q: this is where the player learns the length", res.Header.Get("Content-Range"), want)
+	}
+	if res.Header.Get("Accept-Ranges") != "bytes" || res.Header.Get("Content-Type") != "video/mp4" {
+		t.Errorf("headers %v", res.Header)
+	}
+
+	res, body = get(t, url, "Range", fmt.Sprintf("bytes=0-%d", size-1))
+	if res.StatusCode != http.StatusPartialContent || !bytes.Equal(body, up.film) {
+		t.Fatalf("all of it, asked for by its length: %d, %d bytes of %d", res.StatusCode, len(body), size)
+	}
+	if want := fmt.Sprintf("bytes 0-%d/%d", size-1, size); res.Header.Get("Content-Range") != want {
+		t.Errorf("Content-Range %q, want %q", res.Header.Get("Content-Range"), want)
+	}
+	if n := up.count("/film"); n != 1 {
+		t.Errorf("the link was opened %d times for all that, want once", n)
+	}
+
+	// From here on each part is asked of the stream server, as before.
+	res, body = get(t, url, "Range", "bytes=0-99")
+	if res.StatusCode != http.StatusPartialContent || !bytes.Equal(body, up.film[:100]) {
+		t.Errorf("a later part from the start: %d, %d bytes", res.StatusCode, len(body))
+	}
+	if n := up.count("/film"); n != 2 {
+		t.Errorf("the link was opened %d times, want twice", n)
+	}
+}
+
+func TestAPartOfOpensAnswerIsNoMoreThanWasAskedFor(t *testing.T) {
+	up := newStreamServer(t)
+	r := &Relay{}
+	ticket, _ := r.Open(context.Background(), up.source("/film"))
+	url := front(t, r).URL + ticket.URL
+	// More than Open looked at, less than the film: Open's answer, cut short.
+	res, body := get(t, url, "Range", "bytes=0-49999")
+	if res.StatusCode != http.StatusPartialContent || !bytes.Equal(body, up.film[:50000]) {
+		t.Fatalf("status %d, %d bytes, want the first 50000", res.StatusCode, len(body))
+	}
+	if want := fmt.Sprintf("bytes 0-49999/%d", len(up.film)); res.Header.Get("Content-Range") != want {
+		t.Errorf("Content-Range %q, want %q", res.Header.Get("Content-Range"), want)
+	}
+	if n := up.count("/film"); n != 1 {
+		t.Errorf("the link was opened %d times, want once", n)
+	}
+}
+
+func TestFirstBytes(t *testing.T) {
+	for _, c := range []struct {
+		rng  string
+		size int64
+		last int64
+		ok   bool
+	}{
+		{"bytes=0-1", 100, 1, true},
+		{"bytes=0-99", 100, 99, true},
+		{"bytes=0-5000", 100, 99, true},
+		{"bytes=0-", 100, 0, false},
+		{"bytes=1-2", 100, 0, false},
+		{"bytes=0-1,5-6", 100, 0, false},
+		{"bytes=0--1", 100, 0, false},
+		{"bytes=0-1", -1, 0, false},
+		{"", 100, 0, false},
+	} {
+		if last, ok := firstBytes(c.rng, c.size); last != c.last || ok != c.ok {
+			t.Errorf("firstBytes(%q, %d) = %d, %v; want %d, %v", c.rng, c.size, last, ok, c.last, c.ok)
+		}
+	}
+}

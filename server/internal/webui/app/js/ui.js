@@ -194,7 +194,8 @@ export function usePrefs() {
 
 /** Whether the window is a phone's: one column, the sections along the bottom. */
 export function useNarrow() {
-  const query = '(max-width: 760px)'
+  // A phone held either way up: narrow, or too short to be anything else.
+  const query = '(max-width: 760px), (max-height: 520px)'
   const [narrow, setNarrow] = useState(() => matchMedia(query).matches)
   useEffect(() => {
     const media = matchMedia(query)

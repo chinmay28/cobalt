@@ -426,14 +426,14 @@ input.find { width: 14rem; padding: 0.4rem 0.8rem; border-radius: 2rem; }
   input, select, textarea { font-size: max(1rem, 16px); min-height: 44px; }
 }
 
-/* --- a phone, or any narrow window: one column, the sections along the bottom --- */
+/* --- a phone, either way up, or any narrow window: one column, the sections along the bottom --- */
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 520px) {
   :root { --overscan-x: 1rem; --overscan-y: 0.8rem; }
   html { font-size: 16px; }
   h1 { font-size: 1.25rem; }
-  .screen { padding-top: env(safe-area-inset-top); }
-  .screen-home { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+  /* Clear of the notch, whichever edge it is on. */
+  .screen { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
   .panel { padding-top: 1.5rem; }
   .header { padding-top: 0.6rem; flex-wrap: wrap; row-gap: 0.4rem; }
   .header .button.quiet { padding-left: 0; }
@@ -468,7 +468,7 @@ input.find { width: 14rem; padding: 0.4rem 0.8rem; border-radius: 2rem; }
   .column.framed > .scroll { margin: 0 calc(-1 * var(--overscan-x)); padding: 0.2rem var(--overscan-x) 1rem; }
   .bar-top { margin-bottom: 0.5rem; flex-wrap: wrap; align-items: center; row-gap: 0.4rem; }
   .bar-top .clock, .bar-top.tools .grow { display: none; }
-  .bar-top h1 { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar-top h1 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .channel-main { padding: 0.5rem 0.6rem; gap: 0.7rem; }
   .channel-number { min-width: 1.6rem; }
   .library { padding-top: 0.6rem; }
@@ -506,4 +506,5 @@ input.find { width: 14rem; padding: 0.4rem 0.8rem; border-radius: 2rem; }
   .banner { padding-top: 1.5rem; gap: 0.3rem; }
   .banner .keys-hint { display: none; }
   .round.big { width: 3.4rem; height: 3.4rem; }
+  .player-middle { top: 36%; }
 }
