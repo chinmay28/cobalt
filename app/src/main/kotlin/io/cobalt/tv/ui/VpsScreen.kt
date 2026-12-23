@@ -291,8 +291,27 @@ private fun Failed(status: VpsStatus, main: FocusRequester, onRetry: () -> Unit,
 
 @Composable
 private fun Standing(vm: AppViewModel, status: VpsStatus, main: FocusRequester, onAgain: () -> Unit) {
-    // Going straight out again is what all of this is there to prevent: it is asked twice.
+    // Going straight out again is what all of this is there to prevent: it is asked about first.
     var sure by remember(status.on) { mutableStateOf("") }
+    val keepOn = remember { FocusRequester() }
+    val touch = LocalLayout.current.touch
+    if (sure.isNotEmpty()) {
+        val forget = sure == "forget"
+        BackHandler { sure = "" }
+        Column {
+            Text(if (forget) "Forget the VPS?" else "Switch the proxy off?", style = Cobalt.H2.copy(color = Cobalt.Warn))
+            Paragraph("It is still on. Once it is off, your portals are reached straight from here, and your internet provider can see it.")
+            Buttons {
+                CobaltButton(if (forget) "Yes, forget it" else "Yes, switch it off", style = ButtonStyle.Primary, onClick = {
+                    sure = ""
+                    vm.onVps { if (forget) forget() else switch(false) }
+                })
+                CobaltButton("Keep it on", onClick = { sure = "" }, modifier = Modifier.focusRequester(keepOn))
+            }
+        }
+        LaunchedEffect(Unit) { if (!touch) runCatching { keepOn.requestFocus() } }
+        return
+    }
     fun time(millis: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(millis))
     val up = status.tunnel?.up == true
     AdaptiveColumns(
@@ -331,14 +350,12 @@ private fun Standing(vm: AppViewModel, status: VpsStatus, main: FocusRequester, 
                 if (status.lost) CobaltButton("Set it up again", onClick = onAgain, style = ButtonStyle.Primary, modifier = Modifier.focusRequester(main))
                 else CobaltButton("Upgrade or set up again", onClick = onAgain)
                 if (status.on && !status.lost) {
-                    CobaltButton(if (sure == "off") "Yes, go straight from here" else "Switch it off", onClick = {
-                        if (sure == "off") vm.onVps { switch(false) } else sure = "off"
-                    })
+                    CobaltButton("Switch it off", onClick = { sure = "off" })
                 }
                 CobaltButton(
-                    if (sure == "forget") "Yes, go straight from here" else "Forget the VPS",
+                    "Forget the VPS",
                     style = ButtonStyle.Ghost,
-                    onClick = { if (sure == "forget" || !status.on) vm.onVps { forget() } else sure = "forget" },
+                    onClick = { if (status.on) sure = "forget" else vm.onVps { forget() } },
                 )
             }
         },

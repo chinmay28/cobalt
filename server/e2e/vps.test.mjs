@@ -132,12 +132,17 @@ describe('a VPS, set up on a phone', () => {
     await shot(page, 'phone-vps-diagnostics')
   })
 
-  it('asks twice before it goes straight from home again', async () => {
+  it('asks before it goes straight from home again, and stays off', async () => {
     await page.goBack()
     await button(page, 'Switch it off').tap()
-    await button(page, 'Yes, go straight from home').tap()
+    await on(page, '.notice').filter({ hasText: 'It is still on' }).waitFor()
+    await fitsAFinger(page)
+    await button(page, 'Yes, switch it off').tap()
     await on(page, '.notice').filter({ hasText: 'Switched off' }).waitFor()
     assert.equal((await (await page.request.get(`${server.url}/api/vps`)).json()).on, false)
+    await page.goBack()
+    await button(page, 'VPS proxy').tap()
+    await on(page, '.notice').filter({ hasText: 'Switched off' }).waitFor()
     assert.deepEqual(problems, [])
   })
 })
