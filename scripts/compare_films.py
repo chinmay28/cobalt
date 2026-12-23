@@ -5,7 +5,12 @@ what its stream server sends for each is the same video.
     python3 compare_films.py https://portal.example.com/stalker_portal/c/ 00:1A:79:12:34:56 958371 960755
 
 The numbers are films' ids, as Diagnostics shows them (movie_id, or "id" in a
-create_link answer). It prints no link, token or MAC, so what it says can be
+create_link answer). For a portal that checks the box's IDs, put them after
+the films, as they are under Edit portal, More:
+
+    sn=… device_id=… device_id2=… signature=…
+
+It prints no link, token or MAC, so what it says can be
 passed on. Needs Python 3.6 and nothing else.
 """
 import hashlib
@@ -27,7 +32,7 @@ def get(url, headers, limit=2 << 20):
 
 
 class Portal:
-    def __init__(self, url, mac):
+    def __init__(self, url, mac, ids):
         base = re.sub(r"/c/?$", "", url.strip().rstrip("/"))
         self.headers = {
             "User-Agent": MAG,
@@ -43,7 +48,12 @@ class Portal:
                 continue
             if token:
                 self.headers["Authorization"] = "Bearer " + token
-                self.ask(type="stb", action="get_profile", hd="1", stb_type="MAG250")
+                if "device_id" in ids:
+                    ids.setdefault("device_id2", ids["device_id"])
+                said = (self.ask(type="stb", action="get_profile", hd="1", stb_type="MAG250", **ids) or {}).get("msg") or ""
+                if re.search(r"mismatch|conflict", said, re.I):
+                    # Asked again and again, a portal may lock the account.
+                    sys.exit("The portal knows this MAC by other device IDs than the ones given: %s" % said)
                 return
         sys.exit("No portal answered there, or it would not let this MAC in.")
 
@@ -85,10 +95,11 @@ def video(url, headers):
 
 
 def main():
-    if len(sys.argv) < 5:
+    ids = dict(a.split("=", 1) for a in sys.argv[3:] if "=" in a)
+    films = [a for a in sys.argv[3:] if "=" not in a]
+    if len(films) < 2 or set(ids) - {"sn", "device_id", "device_id2", "signature"}:
         sys.exit(__doc__)
-    portal = Portal(sys.argv[1], sys.argv[2])
-    films = sys.argv[3:]
+    portal = Portal(sys.argv[1], sys.argv[2], ids)
     ways = {
         "as Cobalt TV asks": {"User-Agent": MAG, "Cookie": portal.headers["Cookie"]},
         "with no MAC sent": {"User-Agent": MAG},
