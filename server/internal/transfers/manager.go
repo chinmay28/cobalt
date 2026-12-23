@@ -23,10 +23,13 @@ type Options struct {
 	Shares Shares
 	// Store keeps the jobs between runs; a MemoryStore when nil.
 	Store Store
-	// HTTP carries every request, to the portal's stream servers and to the
-	// share; relay.NewClient() when nil. It must not have a Timeout: a film
-	// takes as long as it takes.
+	// HTTP carries every request to the portal's stream servers;
+	// relay.NewClient(nil) when nil. It must not have a Timeout: a film takes
+	// as long as it takes.
 	HTTP *http.Client
+	// ShareHTTP carries every request to the share, which is at home however
+	// far the streams come; HTTP when nil. No Timeout either.
+	ShareHTTP *http.Client
 	// Now is the clock, for when recordings end and for measuring;
 	// time.Now when nil.
 	Now func() time.Time
@@ -75,6 +78,7 @@ type Manager struct {
 	shares Shares
 	store  Store
 	http   *http.Client
+	share  *http.Client
 	env    env
 
 	// ctx is what everything the manager runs is bound to; nil before Start.
@@ -110,6 +114,7 @@ func NewManager(o Options) *Manager {
 		shares:  o.Shares,
 		store:   o.Store,
 		http:    o.HTTP,
+		share:   o.ShareHTTP,
 		save:    make(chan struct{}, 1),
 		workers: map[string]*worker{},
 		subs:    map[chan struct{}]struct{}{},
@@ -127,7 +132,10 @@ func NewManager(o Options) *Manager {
 		m.store = MemoryStore()
 	}
 	if m.http == nil {
-		m.http = relay.NewClient()
+		m.http = relay.NewClient(nil)
+	}
+	if m.share == nil {
+		m.share = m.http
 	}
 	m.env = env{t: defaultTiming(), now: o.Now, sleep: o.Sleep, log: o.Log}
 	if o.timing != nil {
@@ -648,7 +656,7 @@ func (m *Manager) transfer(ctx context.Context, job Job, to webdav.Share, have b
 	}
 	defer src.close()
 
-	t := newTransfer(m.env, job, webdav.New(to, m.http), src, endsAt, meter,
+	t := newTransfer(m.env, job, webdav.New(to, m.share), src, endsAt, meter,
 		func(rate int64) { m.speed(job.ID, rate) },
 		func(p progress) { m.progress(job.ID, p) })
 	return t.run(ctx)
@@ -663,7 +671,7 @@ func (m *Manager) discard(job Job) {
 	}
 	ctx, cancel := context.WithTimeout(m.ctx, m.env.t.discardWithin)
 	defer cancel()
-	if err := webdav.New(to, m.http).Delete(ctx, job.Path); err != nil {
+	if err := webdav.New(to, m.share).Delete(ctx, job.Path); err != nil {
 		m.env.log(fmt.Sprintf("dropping %s from the share: %v", job.Title, err))
 	}
 }

@@ -83,7 +83,8 @@ type Saving struct {
 	logTo    func(string)
 	settings *save.SettingsStore
 	manager  *transfers.Manager
-	http     *http.Client
+	http     *http.Client // to the stream servers
+	share    *http.Client // to the share, straight from here
 	plans    *plans
 	now      func() time.Time
 
@@ -97,11 +98,15 @@ type Saving struct {
 
 // NewSaving starts saving. dir is the data directory, where the share's
 // settings (sand.json) and the queue (transfers.json) are kept; sessions is
-// the hub; log takes what there is to say, nothing when nil.
-func NewSaving(dir string, sessions Sessions, log func(string)) *Saving {
+// the hub; streams carries what is fetched from the portal's servers, straight
+// from here when nil; log takes what there is to say, nothing when nil.
+func NewSaving(dir string, sessions Sessions, streams *http.Client, log func(string)) *Saving {
+	if streams == nil {
+		streams = relay.NewClient(nil)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Saving{
-		sessions: sessions, logTo: log, http: relay.NewClient(), now: time.Now,
+		sessions: sessions, logTo: log, http: streams, share: relay.NewClient(nil), now: time.Now,
 		plans: &plans{max: maxPlans, lapse: plansLapse, now: time.Now},
 		ctx:   ctx, cancel: cancel,
 	}
@@ -114,8 +119,8 @@ func NewSaving(dir string, sessions Sessions, log func(string)) *Saving {
 		Links:  transfers.LinkFunc(s.link),
 		Shares: settings,
 		Store:  transfers.FileStore(filepath.Join(dir, transfersFile)),
-		HTTP:   s.http,
-		Log:    s.log,
+		HTTP:   s.http, ShareHTTP: s.share,
+		Log: s.log,
 	})
 	s.manager.Start(ctx)
 	s.wg.Add(1)
@@ -266,7 +271,7 @@ func (s *Saving) putSand(w http.ResponseWriter, r *http.Request) {
 	share, _ := next.Share()
 	ctx, cancel := context.WithTimeout(r.Context(), tryWithin)
 	defer cancel()
-	if err := save.Try(ctx, s.http, share); err != nil {
+	if err := save.Try(ctx, s.share, share); err != nil {
 		if r.Context().Err() == nil {
 			status, f := sandFailure(err, share.Folder())
 			s.log("the share was tried and would not do: " + f.Error)

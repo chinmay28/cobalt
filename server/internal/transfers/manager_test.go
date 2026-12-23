@@ -67,7 +67,7 @@ func newRig(t *testing.T) *rig {
 	r := &rig{
 		t:     t,
 		share: davfake.New(davfake.Options{MaxPartSize: 64 * kib}),
-		http:  relay.NewClient(),
+		http:  relay.NewClient(nil),
 		stops: map[*Manager]func(){},
 	}
 	r.dav = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {

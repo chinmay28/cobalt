@@ -39,7 +39,7 @@ func TestResolveFindsEachKindOfEndpoint(t *testing.T) {
 	for _, path := range []string{"/portal.php", "/stalker_portal/server/load.php", "/server/load.php"} {
 		t.Run(path, func(t *testing.T) {
 			server := answerOn(t, path)
-			resolved, err := Resolve(context.Background(), NewTransport(), configFor(server.URL+"/c/"))
+			resolved, err := Resolve(context.Background(), NewTransport(nil), configFor(server.URL+"/c/"))
 			noError(t, err)
 			equal(t, resolved.Endpoint, server.URL+path)
 		})
@@ -48,14 +48,14 @@ func TestResolveFindsEachKindOfEndpoint(t *testing.T) {
 
 func TestResolveKeepsTheStalkerPortalSegmentInTheBase(t *testing.T) {
 	server := answerOn(t, "/stalker_portal/server/load.php")
-	resolved, err := Resolve(context.Background(), NewTransport(), configFor(server.URL+"/stalker_portal/c/"))
+	resolved, err := Resolve(context.Background(), NewTransport(nil), configFor(server.URL+"/stalker_portal/c/"))
 	noError(t, err)
 	isTrue(t, strings.HasSuffix(resolved.Base, "/stalker_portal"), resolved.Base)
 }
 
 func TestResolveNothingAnsweringIsPortalNotFound(t *testing.T) {
 	server := answerOn(t, "/nowhere")
-	_, err := Resolve(context.Background(), NewTransport(), configFor(server.URL+"/"))
+	_, err := Resolve(context.Background(), NewTransport(nil), configFor(server.URL+"/"))
 	wantKind(t, err, PortalNotFound)
 	equal(t, server.requests.Load(), int32(3))
 }

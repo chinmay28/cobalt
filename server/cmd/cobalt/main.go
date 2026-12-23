@@ -6,20 +6,24 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/chinmay28/cobalt/server"
 	"github.com/chinmay28/cobalt/server/internal/api"
 	"github.com/chinmay28/cobalt/server/internal/davfake"
 	"github.com/chinmay28/cobalt/server/internal/diag"
@@ -28,8 +32,10 @@ import (
 	"github.com/chinmay28/cobalt/server/internal/keep"
 	"github.com/chinmay28/cobalt/server/internal/profiles"
 	"github.com/chinmay28/cobalt/server/internal/relay"
+	"github.com/chinmay28/cobalt/server/internal/route"
 	"github.com/chinmay28/cobalt/server/internal/stalker"
 	"github.com/chinmay28/cobalt/server/internal/version"
+	"github.com/chinmay28/cobalt/server/internal/vps"
 	"github.com/chinmay28/cobalt/server/internal/webui"
 	"github.com/chinmay28/cobalt/server/internal/zone"
 )
@@ -176,15 +182,41 @@ func serve(args []string) error {
 		logger.Print(m)
 		said.Note(m)
 	}
-	portals := &hub.Hub{Store: store, HTTP: diag.Recorder{Next: stalker.NewTransport(), Log: said}, Timezone: timezone, Log: say}
+	// Everything fetched from the portals leaves by the router. The VPS, if
+	// that was on, is put in its way before anything can be fetched.
+	router := &route.Router{}
+	kept := &keep.Store{Dir: filepath.Join(o.data, "kept")}
+	portals := &hub.Hub{
+		Store: store, HTTP: diag.Recorder{Next: stalker.NewTransport(router.Transport()), Log: said},
+		Timezone: timezone, Log: say,
+	}
+	proxy, err := vps.New(vps.Options{
+		Dir: o.data, Router: router, Timezone: timezone, Turned: portals.ForgetAll, Log: say,
+		Version: version.Version, Pack: pack,
+		Portals: func() []vps.Named { return vpsPortals(store, timezone) },
+		Snapshot: func() vps.Snapshot {
+			s := vps.Snapshot{Profiles: store.List(), Kept: map[string]map[string]json.RawMessage{}}
+			for _, p := range s.Profiles {
+				if all, err := kept.All(p.ID); err == nil {
+					s.Kept[p.ID] = all
+				}
+			}
+			return s
+		},
+	})
+	if err != nil {
+		return err
+	}
+	defer proxy.Close()
 	go portals.Run(ctx)
-	saving := api.NewSaving(o.data, portals, say)
+	saving := api.NewSaving(o.data, portals, relay.NewClient(router.Transport()), say)
 	defer saving.Close()
 
 	srv := &api.Server{
-		Store: store, Hub: portals, Relay: &relay.Relay{Prefix: "/stream"},
+		Store: store, Hub: portals, Relay: &relay.Relay{Prefix: "/stream", Client: relay.NewClient(router.Transport())},
+		Images: &http.Client{Transport: router.Transport(), Timeout: 20 * time.Second}, Router: router, VPS: proxy,
 		UI: webui.Files(), Version: version.Version, Password: password, Log: say,
-		Keep: &keep.Store{Dir: filepath.Join(o.data, "kept")}, Diag: said, Saving: saving,
+		Keep: kept, Diag: said, Saving: saving,
 	}
 	if o.demo {
 		// The pretend portal is a server of its own, on this machine only, as
@@ -212,7 +244,7 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	server := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second}
+	web := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second}
 	logger.Printf("Cobalt TV %s on http://%s (profiles in %s, time zone %s)", version.Version, addr, o.data, timezone)
 	if ip := net.ParseIP(o.bind); ip == nil || !ip.IsLoopback() {
 		if password == "" {
@@ -220,7 +252,7 @@ func serve(args []string) error {
 		}
 	}
 	done := make(chan error, 1)
-	go func() { done <- server.Serve(ln) }()
+	go func() { done <- web.Serve(ln) }()
 	select {
 	case err := <-done:
 		return err
@@ -230,10 +262,36 @@ func serve(args []string) error {
 	// Streams go on for hours: they are hung up on, not waited for.
 	quit, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if err := server.Shutdown(quit); err != nil {
-		server.Close()
+	if err := web.Shutdown(quit); err != nil {
+		web.Close()
 	}
 	return nil
+}
+
+// machines is what a machine calls itself, by what Go does.
+var machines = map[string]string{"amd64": "x86_64", "arm64": "aarch64"}
+
+// pack writes what goes on a VPS: the source, and this very program too when
+// the VPS is the same kind of machine, which saves building it there.
+func pack(w io.Writer, arch string) error {
+	var program []byte
+	if runtime.GOOS == "linux" && machines[runtime.GOARCH] == arch {
+		if self, err := os.Executable(); err == nil {
+			program, _ = os.ReadFile(self) // Without it, it is built there.
+		}
+	}
+	return server.WriteSource(w, program)
+}
+
+// vpsPortals is the portals kept, for a VPS to be tried with.
+func vpsPortals(store *profiles.Store, timezone string) []vps.Named {
+	var out []vps.Named
+	for _, p := range store.List() {
+		if cfg, err := p.Config(timezone); err == nil {
+			out = append(out, vps.Named{Name: p.Name, Config: cfg})
+		}
+	}
+	return out
 }
 
 // probe logs in to a real portal from a terminal and prints genres, channels
@@ -250,7 +308,7 @@ func probe(args []string) error {
 	defer stop()
 	portal := stalker.New(
 		stalker.Config{URL: args[0], Identity: stalker.Identity{MAC: mac, Timezone: zone.Local()}},
-		stalker.NewTransport(),
+		stalker.NewTransport(nil),
 		stalker.WithLog(func(m string) { fmt.Fprintln(os.Stderr, "  ("+m+")") }),
 	)
 	account, err := portal.Open(ctx)

@@ -36,7 +36,7 @@ func TestFromAPastedURLToAPlayableLink(t *testing.T) {
 	}))
 	defer server.Close()
 
-	p := New(Config{URL: server.URL + "/stalker_portal/c/", Identity: testIdentity}, NewTransport())
+	p := New(Config{URL: server.URL + "/stalker_portal/c/", Identity: testIdentity}, NewTransport(nil))
 	account, err := p.Open(ctx)
 	noError(t, err)
 	equal(t, account.Endpoint, server.URL+"/stalker_portal/server/load.php")

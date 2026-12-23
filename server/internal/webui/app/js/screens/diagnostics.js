@@ -2,12 +2,31 @@
 // first, to read on the screen when something fails.
 
 import { html } from '../view.js'
-import { useApp, useLoad, Button, Header, Spinner, Problem } from '../ui.js'
+import { useApp, useLoad, Button, Header, Notice, Spinner, Problem } from '../ui.js'
+import { verdict } from '../vps.js'
 
 const time = (iso) => {
   const d = new Date(iso)
   const two = (n) => String(n).padStart(2, '0')
   return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`
+}
+
+/** Which way the connections went, and the last of them. */
+function Ways({ data }) {
+  const said = verdict(data.route, data.tunnel)
+  if (!said) return null
+  const recent = [...data.route.recent].reverse().slice(0, 12)
+  const words = { direct: 'straight from home', vps: 'by the VPS', home: 'at home' }
+  return html`<section class="ways">
+    <${Notice} tone=${said.tone} title=${said.title} body=${said.body} />
+    ${data.route.viaVps && html`<p class="muted small">Every connection Cobalt TV makes for a portal is counted here, since ${time(data.route.since)}.
+      Your portals see ${data.seenAs}. Other apps in the house are not counted, and go as they always did.</p>`}
+    ${recent.length > 0 && html`<details class="more"><summary data-focus>The last ${recent.length}</summary>
+      <ul class="ways-list">${recent.map((c, i) => html`<li key=${`${c.at}-${i}`}>
+        <code class="muted">${time(c.at)}</code> <code class="wrap">${c.host}:${c.port}</code>
+        <span class=${c.way === 'direct' && data.route.viaVps ? 'bad' : 'muted'}>${words[c.way]}${c.failure ? ' · did not open' : ''}</span>
+      </li>`)}</ul></details>`}
+  </section>`
 }
 
 const pathOf = (url) => url.split('?')[0]
@@ -35,6 +54,7 @@ export function Diagnostics() {
     <div class="column pad">
       ${!data && busy && html`<${Spinner}>Fetching…<//>`}
       ${error && !data && html`<${Problem} error=${error} onRetry=${reload} />`}
+      ${data && html`<${Ways} data=${data} />`}
       ${data && entries.length === 0 && html`<p class="empty">Nothing yet. Open a portal, then come back here.</p>`}
       <ul class="diag">
         ${entries.map((e, index) => html`<li key=${`${e.at}-${index}`}>
