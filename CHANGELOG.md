@@ -14,6 +14,25 @@ the version that commit builds; any other push is an ordinary commit. So a
 release commit adds its own section, with the number that commit will have on
 `main` (merge it as it is, without squashing, or the count changes).
 
+## v2026.12.49
+
+### Fixes
+
+- **The film you pick is the one that plays.** In v2026.12.44, on some
+  providers, every film and episode came out as the first one played: the app
+  reused the last film's connection, and some stream servers answer all that
+  is asked on one with the same video. Downloads made with v2026.12.44 may
+  hold the wrong film too, and are worth a look.
+- **Switching the VPS proxy off** asks a plain question. The first press only
+  changed the button before, and left there, the proxy was still on.
+- Setting up a VPS waits for another program that is installing software on
+  it, up to ten minutes, rather than stopping on *Could not get lock*.
+- By the VPS, what is for one `https` server can no longer go down a
+  connection to another.
+
+To install it over v2026.12.44, that has to be uninstalled first, and its
+portals set up again.
+
 ## v2026.12.44
 
 ### VPS proxy
