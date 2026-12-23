@@ -156,6 +156,22 @@ on the account shares them; **★ Favourites** under *All* lists them.
 **Search** finds channels by name or number, and the video club's films and series by title, from
 any screen.
 
+### Going by a VPS
+
+**Settings → Set up VPS proxy** sends everything Cobalt TV fetches from your portals through a
+server of your own, over SSH, so that your internet provider does not see it and your portal does
+not see your home. Say which VPS, add the key you are shown to it (a television shows it as a QR
+code for a phone), and the app does the rest with a bar to watch: it checks that your portal answers
+from there, installs Cobalt TV on it, copies your portals, starts the tunnel and checks it. Nothing
+goes round the tunnel, and **Diagnostics** counts what went which way. Each device has a key and a
+tunnel of its own, and any number of them can use one VPS. While it is on, casting to a Chromecast
+is off: it fetches the video itself, and would go round. What else there is to know of it is in
+[server/README.md](server/README.md#going-by-a-vps).
+
+| | |
+|---|---|
+| ![The key, to add to the VPS](docs/screenshots/31-vps-key.png) | ![Setting the VPS up](docs/screenshots/32-vps-setting-up.png) |
+
 ### Saving to SAND
 
 Cobalt TV can save what the portal plays to [SAND Harbor](https://github.com/chinmay28/SandHarbor)'s
@@ -249,6 +265,8 @@ catalog/         channel cache in Room (12 h), now/next cache (15 min, paced)
 player/          retry rules (PlaybackSupervisor) and the Media3 wrapper
 webdav/          pure Kotlin/JVM: a WebDAV share that takes a file in parts (SAND Harbor's)
 webdav-fake/     that share on MockWebServer, to test against
+vps/             pure Kotlin/JVM: the one way out to the portals, straight or by a VPS, and its setup
+vps-fake/        a VPS to test against: a real SSH server, and a Cobalt for it to install
 transfers/       pure Kotlin/JVM: the queue of files and recordings on their way to the share
 app/             Compose for TV screens, navigation, wiring, the background service
 server/          Go: the portal protocol again, a stream relay and the web app, for a Raspberry Pi

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import io.cobalt.tv.cast.CastManager
+import io.cobalt.tv.ui.VpsScreen
 import io.cobalt.tv.ui.components.CastButton
 import io.cobalt.tv.ui.components.LocalCast
 import android.content.pm.ActivityInfo
@@ -87,6 +88,9 @@ class MainActivity : ComponentActivity() {
         if (formFactor == FormFactor.TOUCH) {
             CastManager.start(this, ContextCompat.getMainExecutor(this)) { manager ->
                 cast = manager
+                // First, whether it may at all: a cast device fetches for itself, and would go round the VPS.
+                manager.allow(!vm.vps.value.on)
+                lifecycleScope.launch { vm.vps.collect { manager.allow(!it.on) } }
                 lifecycleScope.launch { snapshotFlow { vm.player }.collect(manager::follow) }
             }
         }
@@ -233,6 +237,7 @@ private fun AppRoot(vm: AppViewModel) {
             Screen.Guide -> vm.guide?.let { GuideScreen(vm, it) }
             Screen.Search -> vm.search?.let { SearchScreen(vm, it) }
             is Screen.Transfers -> TransfersScreen(vm, screen)
+            is Screen.Vps -> VpsScreen(vm, screen)
         }
         SaveDialogs(vm)
         CategorySheets(vm)

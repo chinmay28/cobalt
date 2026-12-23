@@ -97,11 +97,16 @@ func (e *errBlocked) Error() string {
 	return e.name + ": " + stalker.RedactText(e.cause.Error())
 }
 
-// tryAll finds out whether the portals work by d. A portal that does not work
-// from home either is no fault of the VPS's, and is passed over so long as
-// another works; compare says whether home may be asked, which it may not
-// once nothing is to go straight there.
-func tryAll(ctx context.Context, d route.Dialer, portals []Named, compare bool, note func(string)) error {
+// errPortal is a portal that works neither from the VPS nor from home.
+type errPortal struct{ *errBlocked }
+
+// tryAll finds out whether the portals work by d. It fails with *errBlocked
+// for one that works from home and not by d. A portal that does not work from
+// home either is no fault of the VPS's, and is passed over so long as another
+// works; when none does it fails with errPortal.
+// home is how they are reached otherwise; nil when that may not be asked, as
+// it may not once nothing is to go straight there.
+func tryAll(ctx context.Context, d, home route.Dialer, portals []Named, note func(string)) error {
 	worked := 0
 	var first error
 	for _, p := range portals {
@@ -114,14 +119,17 @@ func tryAll(ctx context.Context, d route.Dialer, portals []Named, compare bool, 
 			worked++
 			continue
 		}
-		if compare {
+		if home != nil {
 			note("Trying " + p.Name + " from home, to compare")
-			if try(ctx, here{}, p, true) == nil {
+			if try(ctx, home, p, true) == nil {
 				return &errBlocked{name: p.Name, cause: err}
 			}
 		}
 		if first == nil {
 			first = &errBlocked{name: p.Name, cause: err}
+			if home != nil {
+				first = errPortal{&errBlocked{name: p.Name, cause: err}}
+			}
 		}
 	}
 	if worked == 0 && first != nil {

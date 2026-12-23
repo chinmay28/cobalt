@@ -280,6 +280,48 @@ server stops.
 |---|---|
 | ![A film counted up before it is saved](../docs/screenshots/web-14-save.png) | ![Downloads](../docs/screenshots/web-15-downloads.png) |
 
+## Going by a VPS
+
+Most portals speak plain `http`, so an internet provider can see what is watched and copy the
+MAC address that opens the account. **Settings → Set up VPS proxy** sends everything the server
+fetches from the portals (their API, streams, pictures, downloads) through a machine of your own
+somewhere else, over SSH. Any small Debian or Ubuntu VPS will do.
+
+1. Say where it is: address, SSH port, and a user who is `root` or can use `sudo` without a
+   password.
+2. Add the public key you are shown to that user's `~/.ssh/authorized_keys`. It can be copied, as
+   it is or as a command, or scanned off a television.
+3. Press **I've added it**, and agree to the VPS's fingerprint. The rest happens by itself, with a
+   bar to watch: the portal is tried from the VPS, Cobalt TV is installed there (or upgraded), the
+   portals are copied to it, the tunnel is started, and all of it is checked.
+
+What to know of it:
+
+- **If your portal does not answer the VPS**, setup stops before anything is installed. Some
+  providers turn away the addresses of hosting companies; another host may do.
+- **Nothing goes round it.** When the tunnel is down, things stop until it is back; they never go
+  straight from home unless you switch the proxy off. **Diagnostics** counts what went which way.
+  Portals on your own network, and the share things are saved to, are reached at home as before.
+- **It moves the trust, it does not remove it.** Between the VPS and a portal that speaks `http`
+  it is `http` as before, and whoever runs the VPS could see it. The portal sees the VPS's address.
+- **The key** can do anything on the VPS while it is being set up. After that it is taken out of
+  `authorized_keys`, and works only for a user, `cobalt-tunnel`, who can carry connections and has
+  no shell. To upgrade the VPS's Cobalt, add the key again and set up once more.
+- **The Cobalt TV on the VPS** is sent there from the Pi, the same version, and answers only on the
+  VPS itself (`127.0.0.1`), with a password. One that was there already is upgraded and made to
+  answer there only too. It keeps a copy of your portals and what is remembered for them, and is a
+  spare: with both playing, a portal that allows one screen throws one of them out.
+- Built on the VPS when it is another kind of machine than the Pi, which takes some minutes and
+  needs `go.dev` and `proxy.golang.org`; the same kind is sent the program itself.
+- Everything watched counts twice on the VPS's traffic, in and out: 2 to 4 GB an hour each way for HD.
+
+The settings, the private key among them, are in `vps.json` beside `profiles.json`, readable by the
+service's user alone. If that file is damaged the server does not start, rather than go straight out.
+
+| | |
+|---|---|
+| ![The key to add](../docs/screenshots/web-p7-vps-key.png) | ![On, and how it stands](../docs/screenshots/web-p8-vps-on.png) |
+
 ## What plays, and what does not
 
 The stream is relayed as the portal sends it; nothing is re-encoded on the Pi. The browser
@@ -354,6 +396,10 @@ cmd/cobalt/           the command: serve, probe, version
 cmd/parity/           the check CI runs on the list of features
 internal/stalker/     the portal protocol: handshake, channels, guide, library, links
 internal/relay/       a stream, passed on: what kind it is, HLS playlists rewritten, ranges
+internal/route/       the one way out to the portals, straight or by a VPS, and a count of what went which way
+internal/tunnel/      an SSH connection that opens connections at its far end, kept up
+internal/vps/         going by a VPS: its setup, the copy of the settings on it, the scripts it is sent (remote/)
+internal/vpsfake/     that VPS, pretended, for the tests (and cmd/fakevps, for the browser's)
 internal/tshls/       a transport stream cut into HLS as it arrives, for Safari
 internal/keep/        what a portal's screens remember, kept for all of them
 internal/save/        saving: what a folder holds and how large, what each file is called, the share's settings
@@ -369,7 +415,9 @@ internal/signed/      addresses only this server could have issued
 internal/zone/        this machine's time zone
 internal/fakeportal/  the demo portal: channels, films, a guide, and real streams of a test card
 internal/webui/       the web app (app/), embedded, and its unit tests (test/)
-deploy/               the systemd unit, its settings file, kiosk.sh (and install.sh, which runs the quick start)
+deploy/               the systemd unit, its settings file, kiosk.sh, install.sh (which runs the quick start), and
+                      a copy of ../scripts/quickstart.sh, for a VPS to be sent
+source.go             the server's own source, embedded, to be installed on a VPS
 e2e/                  the app driven in a browser
 ```
 

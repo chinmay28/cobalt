@@ -69,10 +69,12 @@ export function verdict(route, tunnel) {
     return { tone: 'bad', title: 'Some connections went straight out', body: `${n(route.direct, 'connection')} did not go by the VPS. This should not happen.` }
   }
   const up = tunnel && tunnel.up
+  // A portal on one's own network is reached there, VPS or no: said, so that nothing is unaccounted for.
+  const home = route.home > 0 ? ` On your own network: ${route.home}.` : ''
   return {
     tone: up ? 'good' : 'warn',
     title: up ? 'Everything goes by the VPS' : 'The tunnel is down',
-    body: `By the VPS: ${route.vps}. Straight from home: 0.${up ? '' : ' Nothing plays until the tunnel is back; it is being tried again.'}`,
+    body: `By the VPS: ${route.vps}. Straight from home: 0.${home}${up ? '' : ' Nothing plays until the tunnel is back; it is being tried again.'}`,
   }
 }
 

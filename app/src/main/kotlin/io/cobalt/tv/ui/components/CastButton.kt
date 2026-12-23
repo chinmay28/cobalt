@@ -39,6 +39,7 @@ import androidx.tv.material3.Text
 import io.cobalt.tv.R
 import io.cobalt.tv.cast.CastDevice
 import io.cobalt.tv.cast.CastManager
+import io.cobalt.tv.cast.CastRules
 import io.cobalt.tv.cast.CastUi
 import io.cobalt.tv.ui.theme.Cobalt
 
@@ -77,6 +78,8 @@ fun CastButton(modifier: Modifier = Modifier) {
 
 @Composable
 private fun CastPicker(cast: CastManager, ui: CastUi, onClose: () -> Unit) {
+    val allowed by cast.allowed.collectAsState()
+    if (!allowed) return CastOff(onClose)
     val devices by cast.devices.collectAsState()
     DisposableEffect(Unit) {
         cast.scanning(true)
@@ -127,6 +130,17 @@ private fun CastPicker(cast: CastManager, ui: CastUi, onClose: () -> Unit) {
                     CobaltButton("Close", onClick = onClose, style = ButtonStyle.Ghost, compact = true)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CastOff(onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose) {
+        Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Cobalt.Panel).padding(20.dp)) {
+            Text("Casting is off", style = Cobalt.H2)
+            Text(CastRules.OFF_BY_VPS, style = Cobalt.Lede, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
+            CobaltButton("Close", onClick = onClose, style = ButtonStyle.Primary, compact = true)
         }
     }
 }

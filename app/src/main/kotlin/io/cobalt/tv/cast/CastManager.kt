@@ -62,6 +62,11 @@ class CastManager private constructor(context: Context, private val cast: CastCo
         override fun onRouteChanged(router: MediaRouter, route: MediaRouter.RouteInfo) = refresh()
     }
 
+    private val _allowed = MutableStateFlow(true)
+
+    /** Whether casting is allowed: see [allow]. */
+    val allowed: StateFlow<Boolean> = _allowed.asStateFlow()
+
     init {
         cast.addCastStateListener(stateListener)
         cast.sessionManager.addSessionManagerListener(sessions, CastSession::class.java)
@@ -78,6 +83,19 @@ class CastManager private constructor(context: Context, private val cast: CastCo
         sink?.let(player::castTo)
     }
 
+    /**
+     * Allows casting, or, with [yes] false, ends it and lets no session play
+     * anything. A cast device fetches the stream itself, straight from the
+     * portal's server: while everything is to go by the VPS it must not.
+     */
+    fun allow(yes: Boolean) {
+        _allowed.value = yes
+        if (!yes && cast.sessionManager.currentCastSession != null) {
+            detach()
+            disconnect()
+        }
+    }
+
     /** Looks for devices actively, for as long as a picker is open. */
     fun scanning(on: Boolean) {
         if (on) {
@@ -89,6 +107,7 @@ class CastManager private constructor(context: Context, private val cast: CastCo
     }
 
     fun connect(device: CastDevice) {
+        if (!_allowed.value) return
         router.routes.firstOrNull { it.id == device.id }?.select()
     }
 
@@ -104,6 +123,8 @@ class CastManager private constructor(context: Context, private val cast: CastCo
     }
 
     private fun attach(session: CastSession) {
+        // Started from outside the app, or resumed by the framework.
+        if (!_allowed.value) return disconnect()
         if (sink != null) return
         val device = ChromecastSink(session)
         sink = device

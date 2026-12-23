@@ -22,6 +22,11 @@ junit5 = "5.11.3"
 junit4 = "4.13.2"
 turbine = "1.2.0"
 robolectric = "4.14.1"
+# SSH, for going by a VPS. Of the ones there are, this has a window wide enough
+# for HD over a long line, and lets one slow connection be slow by itself.
+sshj = "0.40.0"
+sshd = "2.14.0"
+zxing = "3.5.3"
 
 [libraries]
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -62,6 +67,9 @@ robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectr
 androidx-test-core = { module = "androidx.test:core", version = "1.6.1" }
 compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+sshj = { module = "com.hierynomus:sshj", version.ref = "sshj" }
+sshd-core = { module = "org.apache.sshd:sshd-core", version.ref = "sshd" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
 
 [plugins]

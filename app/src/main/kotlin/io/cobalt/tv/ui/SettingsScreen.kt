@@ -26,6 +26,7 @@ import androidx.tv.material3.Text
 import io.cobalt.tv.AppViewModel
 import io.cobalt.tv.CategoryList
 import io.cobalt.tv.ShareTest
+import io.cobalt.tv.VpsText
 import io.cobalt.tv.save.Sizes
 import io.cobalt.tv.ui.components.TvTextField
 import androidx.compose.runtime.collectAsState
@@ -63,6 +64,17 @@ fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
         AdaptiveColumns(
             first = {
                 SaveToSection(vm)
+                Section("VPS proxy")
+                val vps by vm.vps.collectAsState()
+                val line = VpsText.summary(vps)
+                Text(
+                    line.ifEmpty {
+                        "Send everything Cobalt TV fetches from your portals through a server of your own, so that neither your " +
+                            "internet provider sees it nor your portal sees your home."
+                    },
+                    style = Cobalt.Lede,
+                )
+                CobaltButton(if (line.isEmpty()) "Set up VPS proxy" else "VPS proxy", onClick = vm::openVps, modifier = Modifier.padding(top = 10.dp))
                 Section("Video decoding")
                 Text(
                     "This device's hardware decoders play almost everything. If a channel stutters or shows green " +
@@ -128,7 +140,7 @@ fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
                     )
                 }
                 Text(
-                    "Use only with an IPTV provider you subscribe to. Nothing leaves this device except to the portals you set up.",
+                    "Use only with an IPTV provider you subscribe to. Nothing leaves this device except to the portals, the share and the VPS you set up.",
                     style = Cobalt.Small,
                     modifier = Modifier.padding(top = 10.dp),
                 )

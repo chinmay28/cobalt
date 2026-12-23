@@ -57,6 +57,8 @@ cobalt/
 ├── player/           # Android library: Media3 wrapper, header injection, retry
 ├── webdav/           # pure Kotlin/JVM: SAND Harbor's WebDAV share, a file in parts
 ├── webdav-fake/      # that share on MockWebServer, for tests
+├── vps/              # pure Kotlin/JVM: the one way out to the portals, and going by a VPS (§18)
+├── vps-fake/         # a VPS to test against
 ├── transfers/        # pure Kotlin/JVM: files and recordings on their way to the share
 └── app/              # Compose for TV screens, navigation, DI wiring
 ```
@@ -260,8 +262,8 @@ Library, Search): see section 15.
 ## 12. Security and privacy
 
 - MAC, serial and device IDs are stored only on the device (DataStore, app-private).
-- Nothing is sent anywhere except the configured portal, and the SAND share the user
-  sets for saving. No analytics.
+- Nothing is sent anywhere except the configured portal, the SAND share the user
+  sets for saving, and the VPS they set up to go by (§18). No analytics.
 - The share's password is sealed with an Android Keystore key (AES-GCM) where the device
   has a Keystore that will make one, and kept in app-private storage either way.
 - Logs redact MACs, tokens and stream query strings.
@@ -660,3 +662,38 @@ touches `app/src/main/` or `server/internal/webui/app/` and neither changes
 the list nor says `Parity:` in a commit message. `cmd/parity` hands them the
 file and git's answers, and `.github/workflows/parity.yml` runs it on every
 pull request. `CLAUDE.md` states the rule for whoever makes the next change.
+
+## 18. Going by a VPS
+
+Portals and stream servers mostly speak `http`, often at a bare address with no certificate to be
+had, so encrypting to them is not on offer. What is: a machine of the user's own elsewhere, reached
+over SSH, that opens the connections. Both apps do it by the same rules, Go in `server/internal/`
+(`route`, `tunnel`, `vps`) and Kotlin in `vps/`, and run the same scripts on the VPS
+(`server/internal/vps/remote/`, packed into both).
+
+- **One way out.** Everything fetched for a portal is dialled by a `Router`, and nothing else is.
+  Turning it closes what is open and fails what is being opened. When the way it is told to go does
+  not work, the connection fails; it is never tried straight. Hosts are passed on by name, never
+  looked up at home. That is what makes the count on the diagnostics screen evidence: it is made
+  where the connections are. The share is dialled apart from it, as it is at home.
+- **A tunnel and not a relay.** The VPS opens connections (`direct-tcpip`) and knows nothing of
+  portals, so live TV, films and downloads all work and nothing is stored there. The Cobalt that is
+  installed on it is a spare with a copy of the settings, not part of the path.
+- **Setup changes nothing at home until all of it has worked**, and goes back if the last check
+  fails. The portals are tried first, from the VPS and, when that fails, from home, to tell a VPS
+  that is turned away from a portal that is down.
+- **Failing closed.** The proxy is on before anything can be fetched. The server will not start with
+  a `vps.json` it cannot read; the Android app keeps "on" apart from the sealed rest, and lets
+  nothing out if the seal cannot be opened.
+- **Two rights, one key.** The key is the user's admin's while setting up; then it is taken out, and
+  is `cobalt-tunnel`'s, `restrict,port-forwarding,command="/bin/false"`.
+- **Nothing is asked of GitHub** for the installing, as the repository may be private: the source
+  goes over SSH, laid out as a checkout, and the quick start builds that.
+- **sshj on Android**, for its windows (ConnectBot's library allows 30 KB in flight, 2.4 Mbit/s over
+  100 ms) and because one slow connection holds up no other. BouncyCastle is left out; `Curves`
+  names the two things a device may lack. TLS over it needs a real socket on older Androids, so each
+  connection goes through a loopback pair of its own.
+
+Limits: the last stretch is as it was, and the VPS's host can see it. A Chromecast fetches for
+itself, so casting is off while the proxy is on. An Android older than 13 cannot check an Ed25519
+host key, and says so if a VPS has no other. What the screens remember is copied from the web app only.

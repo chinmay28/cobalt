@@ -10,7 +10,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net"
 	"path/filepath"
 	"sync"
 	"time"
@@ -391,11 +390,4 @@ func (p *Proxy) mirrorOnce() error {
 		}
 	}
 	return err
-}
-
-// here opens connections straight from this machine.
-type here struct{}
-
-func (here) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
-	return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, address)
 }

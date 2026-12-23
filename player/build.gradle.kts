@@ -20,6 +20,9 @@ dependencies {
     api(project(":stalker-client"))
     api(libs.media3.exoplayer)
     implementation(libs.media3.hls)
+    // Streams by the app's own client, whose connections go the way it says.
+    implementation(libs.media3.datasource.okhttp)
+    api(libs.okhttp)
     // Audio the TV cannot decode itself (AC-3/E-AC-3 on sticks without it,
     // MP2 on some broadcast feeds), decoded in software, as in SAND TV.
     implementation(libs.media3.ffmpeg)

@@ -47,6 +47,10 @@ import io.cobalt.tv.save.SaveTo
 import io.cobalt.tv.save.Sizes
 import io.cobalt.tv.save.recordingJob
 import io.cobalt.webdav.DavException
+import io.cobalt.vps.VpsProxy
+import io.cobalt.vps.VpsStatus
+import io.cobalt.vps.Ways
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -1021,6 +1025,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         playing?.let { player.play(it) }
     }
 
+    // --- Going by a VPS ---------------------------------------------------
+
+    val vps: StateFlow<VpsStatus> get() = graph.vps.status
+
+    /** Which way connections have gone since that last changed. */
+    fun ways(): Ways = graph.router.ways()
+
+    fun openVps() {
+        val here = screen
+        screen = Screen.Vps(returnTo = if (here is Screen.Vps) here.returnTo else here)
+    }
+
+    fun closeVps(from: Screen.Vps) {
+        screen = from.returnTo
+    }
+
+    /** Does something about the VPS. Away from the screen's thread: it writes, and hangs up on the network. */
+    fun onVps(act: VpsProxy.() -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) { graph.vps.act() }
+    }
+
     // --- Diagnostics ------------------------------------------------------
 
     val diagnostics: DiagnosticsLog get() = graph.diagnostics
@@ -1054,6 +1079,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onForeground() {
+        // The tunnel may have died while the device slept: see now, not in half a minute.
+        graph.vps.nudge()
         val item = resumeOnForeground ?: return
         resumeOnForeground = null
         if (session == null) return
@@ -1083,6 +1110,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         },
         scope = viewModelScope,
+        http = graph.streams,
         forceSoftwareDecoder = graph.settings.forceSoftwareDecoder,
         log = ::note,
     )

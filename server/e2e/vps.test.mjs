@@ -84,7 +84,7 @@ describe('a VPS, set up on a phone', () => {
     await page.locator('.toast').filter({ hasText: 'Copied' }).waitFor()
     await on(page, 'summary').filter({ hasText: 'scan it' }).tap()
     await page.waitForFunction(() => document.querySelector('.screen:not([hidden]) .qr')?.naturalWidth > 0)
-    await shot(page, 'phone-vps-key')
+    await shot(page, 'web-p7-vps-key')
   })
 
   it('says so when the key is not there yet', async () => {
@@ -104,7 +104,7 @@ describe('a VPS, set up on a phone', () => {
     await shot(page, 'phone-vps-setup')
     await on(page, '.notice.good').filter({ hasText: 'Everything goes by the VPS' }).waitFor({ timeout: 30_000 })
     await fitsAFinger(page)
-    await shot(page, 'phone-vps-on')
+    await shot(page, 'web-p8-vps-on')
   })
 
   it('plays a channel only the VPS can reach', async () => {

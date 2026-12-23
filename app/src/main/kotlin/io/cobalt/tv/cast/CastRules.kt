@@ -65,3 +65,8 @@ object CastFormat {
         }
     }
 }
+
+object CastRules {
+    /** Why there is no casting while the VPS proxy is on. */
+    const val OFF_BY_VPS = "Casting is off while the VPS proxy is on. A Chromecast fetches video directly, which would bypass your VPS."
+}
