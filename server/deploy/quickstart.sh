@@ -207,12 +207,32 @@ step "[1/7] What it needs"
 APT=0
 command -v apt-get >/dev/null 2>&1 && APT=1
 APT_UPDATED=0
+# apt-get lets one program in at a time, and a machine that updates itself
+# often has one in there: this waits its turn, ten minutes at most.
+APT_WAIT="${APT_WAIT:-10}" # seconds between tries
+apt_get() { # arguments…
+  local said tries=0
+  said="$(mktemp)"
+  while ! LC_ALL=C DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get "$@" >/dev/null 2>"$said"; do
+    # "Permission denied" is about a lock too, and no waiting helps that.
+    if [ "$tries" -ge 60 ] || grep -qi 'permission denied' "$said" || ! grep -qiE 'could not get lock|unable to (lock|acquire)' "$said"; then
+      cat "$said" >&2
+      rm -f "$said"
+      return 1
+    fi
+    [ "$tries" -gt 0 ] || log "another program is installing software on this machine; waiting for it to finish…"
+    tries=$((tries + 1))
+    sleep "$APT_WAIT"
+  done
+  rm -f "$said"
+}
 ensure_cmd() { # command [package]
   command -v "$1" >/dev/null 2>&1 && return 0
   [ "$APT" -eq 1 ] || die "'$1' is missing, and there is no apt-get to install it with. Install it and run this again."
   log "installing ${2:-$1}…"
-  [ "$APT_UPDATED" -eq 1 ] || { apt-get update -y >/dev/null; APT_UPDATED=1; }
-  apt-get install -y "${2:-$1}" >/dev/null
+  # A list that will not refresh (some other repository is down) need not matter.
+  [ "$APT_UPDATED" -eq 1 ] || { apt_get update || warn "the package lists did not all refresh; going on with what there is"; APT_UPDATED=1; }
+  apt_get install -y "${2:-$1}" || die "apt-get could not install ${2:-$1}"
 }
 ensure_cmd curl
 ensure_cmd sha256sum coreutils

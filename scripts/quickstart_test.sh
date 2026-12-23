@@ -80,6 +80,33 @@ no_() { # name command…: passes if the command does not
   if "$@" >/dev/null 2>&1; then check "$name" no yes; else check "$name" no no; fi
 }
 
+# --- waiting for apt-get ----------------------------------------------------
+# The function itself, with an apt-get that is busy $BUSY times and then says $SAY.
+apt="$work/apt"
+mkdir -p "$apt"
+cat > "$apt/apt-get" <<'STUB'
+#!/bin/sh
+n="$(cat "$APT_DIR/n" 2>/dev/null || echo 0)"
+echo $((n + 1)) > "$APT_DIR/n"
+if [ "$n" -lt "$BUSY" ]; then echo "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 1 (apt-get)" >&2; exit 100; fi
+if [ -n "$SAY" ]; then echo "$SAY" >&2; exit 100; fi
+STUB
+chmod +x "$apt/apt-get"
+apt_get_with() { # busy say: how it ended, and how often apt-get was asked
+  rm -f "$apt/n"
+  APT_DIR="$apt" BUSY="$1" SAY="$2" APT_WAIT=0 PATH="$apt:$PATH" bash -c "
+    log() { echo \"\$*\"; }
+    $(sed -n '/^APT_WAIT=/p; /^apt_get()/,/^}/p' "$here/quickstart.sh")
+    apt_get install -y make" > "$apt/out" 2>&1
+  echo "$? $(cat "$apt/n")"
+}
+check "a busy apt-get is waited for" "0 4" "$(apt_get_with 3 "")"
+check "which is said once" 1 "$(grep -c 'waiting for it to finish' "$apt/out")"
+check "but not for ever" "1 61" "$(apt_get_with 99 "")"
+check "no root is not waited for" "1 1" "$(apt_get_with 0 "E: Could not open lock file /var/lib/dpkg/lock-frontend - open (13: Permission denied)
+E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), are you root?")"
+check "nor is any other failure" "1 1" "$(apt_get_with 0 "E: Unable to locate package make")"
+
 port=$((20000 + RANDOM % 20000))
 base="http://127.0.0.1:$port"
 # Runs the quick start into the stand-in root; its output is in $work/out.
