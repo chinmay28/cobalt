@@ -628,7 +628,9 @@ func (m *Manager) transfer(ctx context.Context, job Job, to webdav.Share, have b
 	}
 	began := m.env.now()
 	meter := newMeter(func() int64 { return m.env.now().Sub(began).Milliseconds() })
-	fetch := &fetcher{client: m.http, idleFor: m.env.t.readIdle, onRead: meter.read}
+	client := relay.ForOneTitle(m.http)
+	defer client.CloseIdleConnections()
+	fetch := &fetcher{client: client, idleFor: m.env.t.readIdle, onRead: meter.read}
 	links := freshLinks(m.links, job)
 	endsAt := func() time.Time { return time.Unix(0, w.endsAt.Load()) }
 

@@ -23,6 +23,7 @@ import io.cobalt.stalker.Playable
 import io.cobalt.stalker.MagRequest
 import io.cobalt.stalker.Redact
 import io.cobalt.stalker.Stream
+import io.cobalt.stalker.forOneTitle
 import kotlinx.coroutines.CoroutineScope
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -175,7 +176,8 @@ public class PlayerController(
             return
         }
         log("playing ${Redact.url(stream.url)}")
-        val http = OkHttpDataSource.Factory(http)
+        // Connections of its own: see forOneTitle.
+        val http = OkHttpDataSource.Factory(http.forOneTitle())
             .setUserAgent(stream.headers["User-Agent"] ?: MagRequest.USER_AGENT)
             .setDefaultRequestProperties(stream.headers - "User-Agent")
         val item = MediaItem.Builder().setUri(stream.url).apply {

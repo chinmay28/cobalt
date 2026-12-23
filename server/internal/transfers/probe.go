@@ -30,6 +30,8 @@ func Probe(ctx context.Context, client *http.Client, stream Stream) (Probed, err
 	if client == nil {
 		client = relay.NewClient(nil)
 	}
+	client = relay.ForOneTitle(client)
+	defer client.CloseIdleConnections()
 	f := &fetcher{client: client, idleFor: defaultTiming().readIdle}
 	found, err := f.sniff(ctx, stream.URL, stream.Headers, 0)
 	if err != nil {

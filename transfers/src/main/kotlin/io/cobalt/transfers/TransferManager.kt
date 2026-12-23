@@ -18,6 +18,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import io.cobalt.stalker.forOneTitle
 import okhttp3.OkHttpClient
 import java.util.concurrent.atomic.AtomicLong
 
@@ -249,7 +250,7 @@ public class TransferManager internal constructor(
         try {
             if (to == null) throw TransferFailed("SAND is not set up. Add its address in Settings.")
             val meter = Meter()
-            val fetch = Fetch(http, meter::read)
+            val fetch = Fetch(http.forOneTitle(), meter::read)
             val link: suspend () -> Stream = { links.link(job) }
             val endsAt = AtomicLong(0)
             val source = when (job.kind) {
