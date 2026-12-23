@@ -46,6 +46,9 @@ const (
 	Failed State = "failed"
 	// Cancelled was stopped by hand, and thrown away.
 	Cancelled State = "cancelled"
+	// Paused was set aside by hand, with what the share holds of it kept: it
+	// waits there until it is resumed, and is not Active meanwhile.
+	Paused State = "paused"
 )
 
 // Active reports whether the state is one of waiting or under way: something

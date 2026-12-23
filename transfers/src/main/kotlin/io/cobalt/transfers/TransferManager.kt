@@ -37,8 +37,11 @@ import java.util.concurrent.atomic.AtomicLong
  *   saying why.
  * - While a job runs, its [TransferJob.bytesPerSecond] is how fast bytes are
  *   moving now, said about once a second; it is 0 for a job that is
- *   waiting, being stored or over. [TransferJob.sent] only ever counts what
+ *   waiting, paused, being stored or over. [TransferJob.sent] only ever counts what
  *   the share has said it holds.
+ * - A file that is [State.PAUSED] is left where it is, on the share as in
+ *   the list, until [resumeAll] has it wait its turn again; it is not
+ *   [TransferJob.active], so nothing stays alive for it.
  * - [share] is read each time a job starts, so a change in Settings counts
  *   from the next job. [clock] is the wall clock, for when recordings end.
  * - [http] fetches from the portal's servers; [shareHttp] speaks to the share,
@@ -122,24 +125,71 @@ public class TransferManager internal constructor(
     }
 
     /**
-     * Stops a job that is waiting or under way, and has the share drop what
-     * it holds of it. The job stays in the list as [State.CANCELLED].
+     * Stops a job that is waiting, under way or paused, and has the share
+     * drop what it holds of it. The job stays in the list as [State.CANCELLED].
      */
     public fun cancel(id: String) {
-        val job: TransferJob
-        val worker: Job?
+        cancelWhere { it.id == id }
+    }
+
+    /**
+     * Cancels every file that is waiting, under way or paused, as [cancel]
+     * would each, and all at once: none of those waiting is started on the
+     * way. Recordings are left alone: one is cancelled, or stopped and kept,
+     * by name.
+     */
+    public fun cancelAll() {
+        cancelWhere { it.kind == Kind.FILE }
+    }
+
+    /** Cancels the jobs [which] says to, of those that can be. */
+    private fun cancelWhere(which: (TransferJob) -> Boolean) {
+        val stop = ArrayList<Job>()
+        val drop = ArrayList<TransferJob>()
         synchronized(lock) {
-            job = list.value.firstOrNull { it.id == id && it.active } ?: return
-            worker = workers[id]
-            set(list.value.map { if (it.id == id) it.copy(state = State.CANCELLED, finishedAt = clock(), bytesPerSecond = 0) else it })
+            val going = list.value.filter { it.open && which(it) }
+            if (going.isEmpty()) return
+            val ids = going.mapTo(HashSet()) { it.id }
+            val now = clock()
+            for (job in going) {
+                val worker = workers[job.id]
+                // The worker tidies the share as it stops, before the next job can start.
+                if (worker != null) stop += worker else if (job.sent > 0) drop += job
+            }
+            set(list.value.map { if (it.id in ids) it.copy(state = State.CANCELLED, finishedAt = now, bytesPerSecond = 0) else it })
             dirty.trySend(Unit)
         }
-        if (worker != null) {
-            // The worker tidies the share as it stops, before the next job can start.
-            worker.cancel()
-        } else if (job.sent > 0) {
-            scope.launch { discard(job) }
+        stop.forEach { it.cancel() }
+        if (drop.isNotEmpty()) scope.launch { drop.forEach { discard(it) } }
+    }
+
+    /**
+     * Sets every file that is waiting or under way aside as [State.PAUSED].
+     * The one under way stops where it is, and the share keeps what it holds
+     * of it, so [resumeAll] carries on from there. Recordings are left alone:
+     * a channel does not wait. A file added afterwards is not paused, and
+     * goes ahead.
+     */
+    public fun pauseAll() {
+        val stop = ArrayList<Job>()
+        synchronized(lock) {
+            val going = list.value.filter { it.kind == Kind.FILE && it.active }
+            if (going.isEmpty()) return
+            val ids = going.mapTo(HashSet()) { it.id }
+            ids.forEach { id ->
+                written.remove(id)
+                workers[id]?.let { stop += it }
+            }
+            set(list.value.map { if (it.id in ids) it.copy(state = State.PAUSED, bytesPerSecond = 0) else it })
+            dirty.trySend(Unit)
         }
+        stop.forEach { it.cancel() }
+    }
+
+    /** Has every paused job wait its turn again, each carrying on from what the share holds of it. */
+    public fun resumeAll() {
+        change { now -> now.map { if (it.state == State.PAUSED) it.copy(state = State.QUEUED) else it } }
+        schedule()
     }
 
     /**
@@ -180,9 +230,9 @@ public class TransferManager internal constructor(
         schedule()
     }
 
-    /** Takes a job that is no longer waiting or under way off the list. Cancel one that is, first. */
+    /** Takes a job that is over off the list. Cancel one that is waiting, under way or paused, first. */
     public fun remove(id: String) {
-        change { now -> now.filterNot { it.id == id && !it.active } }
+        change { now -> now.filterNot { it.id == id && !it.open } }
     }
 
     /**

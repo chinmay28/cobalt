@@ -68,6 +68,9 @@ type Options struct {
 //     Retryable.
 //   - A recording reads its channel until EndsAt; a stream that ends early
 //     is reopened with a fresh link.
+//   - A file that is Paused is left where it is, on the share as in the list,
+//     until ResumeAll has it wait its turn again; it is not Active, so
+//     nothing stays up for it.
 //   - Nothing runs before Start, or once the context Start was given is
 //     done; Wait then returns when the last goroutine has, leaving no
 //     connection open. Jobs under way then are carried on with by the next
@@ -285,7 +288,7 @@ func (m *Manager) Subscribe() (ch <-chan struct{}, cancel func()) {
 // if it has none, and a CreatedAt of now if it has none; it starts Queued,
 // Retryable, with nothing sent. One whose ID is already in the list is left
 // out, and so is one bound for the Path a job of the same Profile is already
-// waiting or under way for: the same file is not saved twice at once.
+// waiting, under way or paused for: the same file is not saved twice at once.
 func (m *Manager) Add(jobs ...Job) []Job {
 	m.mu.Lock()
 	now := m.env.now()
@@ -318,50 +321,127 @@ func (m *Manager) Add(jobs ...Job) []Job {
 	return cloneJobs(added)
 }
 
-// bound reports whether a job of profile is waiting or under way for path.
+// bound reports whether a job of profile is waiting, under way or paused for
+// path.
 // Call with mu held.
 func (m *Manager) bound(profile, path string) bool {
 	for _, job := range m.jobs {
-		if job.Active() && job.Profile == profile && job.Path == path {
+		if (job.Active() || job.State == Paused) && job.Profile == profile && job.Path == path {
 			return true
 		}
 	}
 	return false
 }
 
-// Cancel stops a job that is waiting or under way, and has the share drop
-// what it holds of it. The job stays in the list as Cancelled, and can be
-// tried again.
+// Cancel stops a job that is waiting, under way or paused, and has the share
+// drop what it holds of it. The job stays in the list as Cancelled, and can
+// be tried again.
 func (m *Manager) Cancel(id string) {
+	m.cancelWhere(func(job Job) bool { return job.ID == id })
+}
+
+// CancelAll cancels every file that is waiting, under way or paused, as
+// Cancel would each, and all at once: none of those waiting is started on the
+// way. Recordings are left alone: one is cancelled, or stopped and kept, by
+// name.
+func (m *Manager) CancelAll() {
+	m.cancelWhere(func(job Job) bool { return job.Kind == File })
+}
+
+// cancelWhere cancels the jobs which says to, of those that can be.
+func (m *Manager) cancelWhere(which func(Job) bool) {
+	var stop []*worker
+	var drop []Job
 	m.mu.Lock()
-	i := m.index(id)
-	if i < 0 || !m.jobs[i].Active() {
+	now := m.env.now()
+	cancelled := false
+	for i := range m.jobs {
+		job := m.jobs[i]
+		if !(job.Active() || job.State == Paused) || !which(job) {
+			continue
+		}
+		m.jobs[i].State, m.jobs[i].FinishedAt, m.jobs[i].Rate = Cancelled, now, 0
+		cancelled = true
+		if w := m.workers[job.ID]; w != nil {
+			// The worker tidies the share as it stops, before the next job
+			// can start.
+			stop = append(stop, w)
+		} else if job.Bytes > 0 && m.running() {
+			job.Origin = job.Origin.clone()
+			drop = append(drop, job)
+		}
+	}
+	if !cancelled {
 		m.mu.Unlock()
 		return
 	}
-	job := m.jobs[i]
-	job.Origin = job.Origin.clone()
-	m.jobs[i].State, m.jobs[i].FinishedAt, m.jobs[i].Rate = Cancelled, m.env.now(), 0
 	m.dirty()
 	m.changed()
-	w := m.workers[id]
-	discard := w == nil && job.Bytes > 0 && m.running()
-	if discard {
+	if len(drop) > 0 {
 		m.wg.Add(1)
 	}
 	m.mu.Unlock()
 
-	switch {
-	case w != nil:
-		// The worker tidies the share as it stops, before the next job can
-		// start.
+	for _, w := range stop {
 		w.cancel()
-	case discard:
+	}
+	if len(drop) > 0 {
 		go func() {
 			defer m.wg.Done()
-			m.discard(job)
+			for _, job := range drop {
+				m.discard(job)
+			}
 		}()
 	}
+}
+
+// PauseAll sets every file that is waiting or under way aside as Paused. The
+// one under way stops where it is, and the share keeps what it holds of it,
+// so ResumeAll carries on from there. Recordings are left alone: a channel
+// does not wait. A file added afterwards is not paused, and goes ahead.
+func (m *Manager) PauseAll() {
+	var stop []*worker
+	m.mu.Lock()
+	paused := false
+	for i := range m.jobs {
+		job := &m.jobs[i]
+		if job.Kind != File || !job.Active() {
+			continue
+		}
+		job.State, job.Rate = Paused, 0
+		delete(m.written, job.ID)
+		paused = true
+		if w := m.workers[job.ID]; w != nil {
+			stop = append(stop, w)
+		}
+	}
+	if paused {
+		m.dirty()
+		m.changed()
+	}
+	m.mu.Unlock()
+	for _, w := range stop {
+		w.cancel()
+	}
+}
+
+// ResumeAll has every paused job wait its turn again, each carrying on from
+// what the share holds of it.
+func (m *Manager) ResumeAll() {
+	m.mu.Lock()
+	resumed := false
+	for i := range m.jobs {
+		if m.jobs[i].State == Paused {
+			m.jobs[i].State = Queued
+			resumed = true
+		}
+	}
+	if resumed {
+		m.dirty()
+		m.changed()
+	}
+	m.mu.Unlock()
+	m.schedule()
 }
 
 // Stop ends a recording now, as if its time were up, and keeps what was
@@ -418,10 +498,10 @@ func (m *Manager) Retry(id string) {
 	m.schedule()
 }
 
-// Remove takes a job that is no longer waiting or under way off the list.
-// Cancel one that is, first.
+// Remove takes a job that is over off the list. Cancel one that is waiting,
+// under way or paused, first.
 func (m *Manager) Remove(id string) {
-	m.drop(func(job Job) bool { return job.ID == id && !job.Active() })
+	m.drop(func(job Job) bool { return job.ID == id && !job.Active() && job.State != Paused })
 }
 
 // ClearFinished takes the jobs that are done or were cancelled off the list,

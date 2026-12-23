@@ -669,6 +669,61 @@ describe('on a phone', () => {
     await page.getByRole('button', { name: 'Back' }).tap()
   })
 
+  it('pauses, resumes and cancels every download from the top of the list', async () => {
+    // The demo's films are saved in a moment, too soon to catch one under way, so the list
+    // the page is shown is stood in for here. What it asks for at each tap goes to the server.
+    const job = (title, state, more = {}) => ({
+      id: title, profile: 'p', kind: 'file', state, title, path: `Video club/${title}.mp4`,
+      bytes: 0, total: -1, rate: 0, error: '', retryable: true, createdAt: new Date().toISOString(), ...more,
+    })
+    let jobs = [job('One', 'running', { bytes: 1000, total: 4000 }), job('Two', 'queued')]
+    const list = '**/api/transfers'
+    await page.route(list, (route) => route.fulfill({ json: { jobs, share: { configured: true, url: '', folder: 'Cobalt' } } }))
+    // Tapped, a button asks the server, which has nothing to do it to and says so with a 204.
+    const tap = async (name, path) => {
+      const button = page.getByRole('button', { name, exact: true })
+      await button.waitFor()
+      const box = await button.boundingBox()
+      assert.ok(box.height >= 44, `${name} is ${box.height}px high`)
+      const [answer] = await Promise.all([
+        page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === path),
+        button.tap(),
+      ])
+      assert.equal(answer.status(), 204)
+    }
+    try {
+      await visible(page, '.button.chip.downloads').tap()
+      await visible(page, '.job.running').waitFor()
+      assert.equal(await page.getByRole('button', { name: 'Resume all' }).count(), 0)
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+      await shot(page, 'phone-downloads-all')
+
+      jobs = [job('One', 'paused', { bytes: 1000, total: 4000 }), job('Two', 'paused')]
+      await tap('Pause all', '/api/transfers/pause')
+      await visible(page, '.job.paused').first().waitFor()
+      assert.match(await text(page, '.header'), /2 paused/)
+      assert.match(await visible(page, '.job.paused').filter({ hasText: 'One' }).innerText(), /Paused · /)
+      assert.equal(await page.getByRole('button', { name: 'Pause all' }).count(), 0)
+      // A paused download is not removed, only cancelled.
+      assert.equal(await visible(page, '.job.paused').getByRole('button', { name: 'Remove' }).count(), 0)
+      assert.equal(await visible(page, '.job.paused').getByRole('button', { name: 'Cancel', exact: true }).count(), 2)
+
+      jobs = [job('One', 'running', { bytes: 1000, total: 4000 }), job('Two', 'queued')]
+      await tap('Resume all', '/api/transfers/resume')
+      await visible(page, '.job.running').waitFor()
+
+      jobs = [job('One', 'cancelled'), job('Two', 'cancelled')]
+      await tap('Cancel all', '/api/transfers/cancel')
+      await visible(page, '.job.cancelled').first().waitFor()
+      for (const name of ['Pause all', 'Resume all', 'Cancel all']) {
+        assert.equal(await page.getByRole('button', { name, exact: true }).count(), 0, `${name} with nothing to do it to`)
+      }
+    } finally {
+      await page.unroute(list)
+    }
+    await page.getByRole('button', { name: 'Back' }).tap()
+  })
+
   it('never logged an error', () => {
     assert.deepEqual(problems, [])
   })

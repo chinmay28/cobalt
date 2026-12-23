@@ -10,10 +10,12 @@ public enum class Kind { FILE, LIVE }
 
 /**
  * Where a job has got to. [STORING] is the share's part: every byte is
- * there, and it is putting the file away in the vault.
+ * there, and it is putting the file away in the vault. [PAUSED] was set
+ * aside by hand, with what the share holds of it kept: it waits there until
+ * it is resumed.
  */
 @Serializable
-public enum class State { QUEUED, RUNNING, STORING, DONE, FAILED, CANCELLED }
+public enum class State { QUEUED, RUNNING, STORING, DONE, FAILED, CANCELLED, PAUSED }
 
 /**
  * What to ask the portal for. A link to a stream lasts minutes, so a job
@@ -74,6 +76,9 @@ public data class TransferJob(
 ) {
     /** Waiting or under way: something the app must stay alive for. */
     val active: Boolean get() = state == State.QUEUED || state == State.RUNNING || state == State.STORING
+
+    /** Waiting, under way or paused: not over, so there is still something to cancel. */
+    val open: Boolean get() = active || state == State.PAUSED
 }
 
 /**

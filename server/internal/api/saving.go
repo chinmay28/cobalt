@@ -167,6 +167,9 @@ func (s *Saving) log(m string) {
 //	POST   /api/transfers/{id}/retry        queue one that failed or was cancelled again
 //	DELETE /api/transfers/{id}              take one that is over off the list
 //	POST   /api/transfers/clear             take off all that are done with
+//	POST   /api/transfers/cancel            cancel every file that is waiting, under way or paused
+//	POST   /api/transfers/pause             set every file that is waiting or under way aside, keeping what the share holds
+//	POST   /api/transfers/resume            have every paused file wait its turn again
 //	POST   /api/profiles/{id}/record        record {channel, minutes} from now
 //	POST   /api/profiles/{id}/plans         work out what saving {item, under} or {query, title, under} holds: {id}
 //	GET    /api/plans/{id}                  how far that has got
@@ -181,7 +184,10 @@ func (s *Saving) Routes(mux *http.ServeMux, guard func(http.HandlerFunc) http.Ha
 	route("PUT /api/sand", s.putSand)
 	route("DELETE /api/sand", s.forgetSand)
 	route("GET /api/transfers", s.listTransfers)
-	route("POST /api/transfers/clear", s.clearTransfers)
+	route("POST /api/transfers/clear", s.allTransfers(s.manager.ClearFinished))
+	route("POST /api/transfers/cancel", s.allTransfers(s.manager.CancelAll))
+	route("POST /api/transfers/pause", s.allTransfers(s.manager.PauseAll))
+	route("POST /api/transfers/resume", s.allTransfers(s.manager.ResumeAll))
 	route("POST /api/transfers/{id}/cancel", s.changeTransfer(s.manager.Cancel))
 	route("POST /api/transfers/{id}/stop", s.changeTransfer(s.manager.Stop))
 	route("POST /api/transfers/{id}/retry", s.changeTransfer(s.manager.Retry))
@@ -442,16 +448,20 @@ func (s *Saving) changeTransfer(change func(id string)) http.HandlerFunc {
 func (s *Saving) removeTransfer(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	s.manager.Remove(id)
-	if job, ok := s.transfer(id); ok && job.Active() {
-		fail(w, http.StatusConflict, "TRANSFER_ACTIVE", "that is still waiting or under way: cancel it first")
+	if job, ok := s.transfer(id); ok && (job.Active() || job.State == transfers.Paused) {
+		fail(w, http.StatusConflict, "TRANSFER_ACTIVE", "that is still waiting, under way or paused: cancel it first")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Saving) clearTransfers(w http.ResponseWriter, r *http.Request) {
-	s.manager.ClearFinished()
-	w.WriteHeader(http.StatusNoContent)
+// allTransfers is the handler that does change to the whole list. With
+// nothing for it to change it changes nothing, and that is no error.
+func (s *Saving) allTransfers(change func()) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		change()
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // link asks the portal for a fresh link to what a job saves: what the

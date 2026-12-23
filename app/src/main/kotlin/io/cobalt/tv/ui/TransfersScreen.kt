@@ -65,7 +65,8 @@ fun TransfersScreen(vm: AppViewModel, here: Screen.Transfers) {
     BackHandler { vm.closeTransfers(here) }
 
     val ordered = remember(jobs) { order(jobs) }
-    val finished = jobs.count { !it.active }
+    val finished = jobs.count { !it.open }
+    val all = remember(jobs) { forAll(jobs) }
 
     Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.screenPadding)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -82,6 +83,13 @@ fun TransfersScreen(vm: AppViewModel, here: Screen.Transfers) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
         )
+        if (all.pause || all.resume || all.cancel) {
+            Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (all.pause) CobaltButton("Pause all", onClick = vm::pauseAllTransfers, compact = true)
+                if (all.resume) CobaltButton("Resume all", onClick = vm::resumeAllTransfers, compact = true)
+                if (all.cancel) CobaltButton("Cancel all", onClick = vm::cancelAllTransfers, style = ButtonStyle.Ghost, compact = true)
+            }
+        }
         if (ordered.isEmpty()) {
             Empty(layout.touch, Modifier.weight(1f))
         } else {
@@ -100,12 +108,12 @@ fun TransfersScreen(vm: AppViewModel, here: Screen.Transfers) {
     LaunchedEffect(Unit) { if (!layout.touch) runCatching { back.requestFocus() } }
 }
 
-/** Under way first, then waiting in the order they will go, then the rest, newest first. */
+/** Under way first, then waiting in the order they will go and the paused among them, then the rest, newest first. */
 internal fun order(jobs: List<TransferJob>): List<TransferJob> {
     val rank = { job: TransferJob ->
         when (job.state) {
             State.RUNNING, State.STORING -> 0
-            State.QUEUED -> 1
+            State.QUEUED, State.PAUSED -> 1
             else -> 2
         }
     }
@@ -114,13 +122,29 @@ internal fun order(jobs: List<TransferJob>): List<TransferJob> {
         jobs.filter { rank(it) == 2 }.sortedByDescending { it.finishedAt ?: it.createdAt }
 }
 
-/** "1 saving · 3 waiting · 12 done · 1 failed", leaving out what there is none of. */
+/**
+ * What can be done to the list as a whole, each true when there is something
+ * for it. They are for files: a recording is stopped or cancelled by name,
+ * and a channel cannot be paused. [pause] takes the files waiting or under
+ * way, [resume] the paused ones, [cancel] both.
+ */
+internal data class ForAll(val pause: Boolean, val resume: Boolean, val cancel: Boolean)
+
+internal fun forAll(jobs: List<TransferJob>): ForAll {
+    val files = jobs.filter { it.kind == Kind.FILE }
+    val going = files.any { it.active }
+    val paused = files.any { it.state == State.PAUSED }
+    return ForAll(pause = going, resume = paused, cancel = going || paused)
+}
+
+/** "1 under way · 3 waiting · 2 paused · 12 saved · 1 failed", leaving out what there is none of. */
 internal fun summary(jobs: List<TransferJob>): String {
     fun count(vararg states: State) = jobs.count { it.state in states }
     val speed = jobs.filter { it.state == State.RUNNING }.sumOf { it.bytesPerSecond }
     val parts = listOfNotNull(
         count(State.RUNNING, State.STORING).takeIf { it > 0 }?.let { "$it under way" + if (speed > 0) " at ${Sizes.speed(speed)}" else "" },
         count(State.QUEUED).takeIf { it > 0 }?.let { "$it waiting" },
+        count(State.PAUSED).takeIf { it > 0 }?.let { "$it paused" },
         count(State.DONE).takeIf { it > 0 }?.let { "$it saved" },
         count(State.FAILED).takeIf { it > 0 }?.let { "$it failed" },
     )
@@ -162,6 +186,7 @@ private fun TransferRow(vm: AppViewModel, job: TransferJob, now: Long, compact: 
             Text(
                 when {
                     job.state == State.DONE -> "✓"
+                    job.state == State.PAUSED -> "‖"
                     job.kind == Kind.LIVE -> "●"
                     else -> "↓"
                 },
@@ -222,7 +247,7 @@ private fun Actions(vm: AppViewModel, job: TransferJob) {
                 CobaltButton("Stop and keep", onClick = { vm.stopRecording(job) }, compact = true)
                 CobaltButton("Cancel", onClick = { vm.cancelTransfer(job) }, style = ButtonStyle.Ghost, compact = true)
             }
-            job.active -> CobaltButton("Cancel", onClick = { vm.cancelTransfer(job) }, compact = true)
+            job.open -> CobaltButton("Cancel", onClick = { vm.cancelTransfer(job) }, compact = true)
             job.state == State.DONE -> CobaltButton("Remove", onClick = { vm.removeTransfer(job) }, style = ButtonStyle.Ghost, compact = true)
             else -> {
                 if (job.kind == Kind.FILE && job.retryable) CobaltButton("Try again", onClick = { vm.retryTransfer(job) }, compact = true)
