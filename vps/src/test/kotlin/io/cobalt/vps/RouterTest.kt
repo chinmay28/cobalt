@@ -76,6 +76,25 @@ class RouterTest {
         assertEquals(1, router.ways().home)
     }
 
+    /**
+     * OkHttp sends one host's requests down another's HTTP/2 connection when
+     * both are at one address and one certificate names both: with every host
+     * given the same made-up address, a film's request could go to the wrong
+     * server.
+     */
+    @Test
+    fun `no two hosts are taken to be at one address`() {
+        router.through(there)
+        val hosts = (1..2_000).map { "s$it.example.com" }
+        val at = hosts.map { client.dns.lookup(it).single() }
+        assertEquals(hosts.size, at.map { it.hostAddress }.toSet().size)
+        assertEquals(hosts, at.map { it.hostName })
+        // Each keeps its own, or nothing would ever be reused.
+        assertEquals(at, hosts.map { client.dns.lookup(it).single() })
+        // None an address anybody has: 240.0.0.0/4, short of the broadcast one.
+        assertEquals(emptyList<String>(), at.map { it.hostAddress }.filterNot { it.substringBefore('.').toInt() in 240..254 })
+    }
+
     @Test
     fun `at home`() {
         val home = listOf("127.0.0.1", "::1", "[::1]", "192.168.1.9", "10.0.0.1", "172.20.0.1", "100.100.1.2", "169.254.1.1", "fe80::1%eth0", "fd00::1", "localhost", "sand", "sand.local", "Pi.LAN.", "0.0.0.0")
