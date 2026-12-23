@@ -3,6 +3,7 @@ package io.cobalt.stalker
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -60,3 +61,14 @@ public class OkHttpTransport(
             .build()
     }
 }
+
+/**
+ * This client, with connections that are its own: for one title and no other.
+ *
+ * Some stream servers settle what a connection is for by the first thing
+ * asked on it, and answer whatever is asked on it next with the same again.
+ * A client that keeps its connections, as OkHttp does, then plays the first
+ * film for every film after it. So nothing opened for one title is used for
+ * another; within a title they are kept, for its many segments.
+ */
+public fun OkHttpClient.forOneTitle(): OkHttpClient = newBuilder().connectionPool(ConnectionPool()).build()

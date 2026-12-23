@@ -90,6 +90,7 @@ type Relay struct {
 type session struct {
 	id       string
 	src      Source
+	client   *http.Client // for this stream alone
 	kind     Kind
 	mime     string
 	size     int64 // -1 when the server did not say
@@ -109,6 +110,7 @@ func (s *session) end() {
 	if s.cutter != nil {
 		s.cutter.stop()
 	}
+	s.client.CloseIdleConnections()
 }
 
 // upstream is an open answer from a stream server.
@@ -150,6 +152,23 @@ func NewClient(over *http.Transport) *http.Client {
 	return &http.Client{Transport: t}
 }
 
+// ForOneTitle is a client like c with connections of its own, for one title
+// and no other.
+//
+// Some stream servers settle what a connection is for by the first thing
+// asked on it, and answer whatever is asked on it next with the same again. A
+// client that keeps its connections, as Go's does, then plays the first film
+// for every film after it. Within a title they are kept, for its segments.
+func ForOneTitle(c *http.Client) *http.Client {
+	t, ok := c.Transport.(*http.Transport)
+	if !ok {
+		return c // Something a test made: it keeps no connections of ours.
+	}
+	own := *c
+	own.Transport = t.Clone()
+	return &own
+}
+
 func (r *Relay) init() {
 	r.once.Do(func() {
 		r.signer = signed.New()
@@ -175,7 +194,8 @@ func (r *Relay) now() time.Time {
 // network's error when it does not answer.
 func (r *Relay) Open(ctx context.Context, src Source) (Ticket, error) {
 	r.init()
-	up, err := r.fetch(context.Background(), src.URL, src.Headers, "")
+	client := ForOneTitle(r.Client)
+	up, err := r.fetch(context.Background(), client, src.URL, src.Headers, "")
 	if err != nil {
 		return Ticket{}, err
 	}
@@ -196,7 +216,7 @@ func (r *Relay) Open(ctx context.Context, src Source) (Ticket, error) {
 	up.head = head[:n]
 	contentType := up.res.Header.Get("Content-Type")
 
-	s := &session{id: newID(), src: src, size: -1, first: up, lastUsed: r.now()}
+	s := &session{id: newID(), src: src, client: client, size: -1, first: up, lastUsed: r.now()}
 	s.kind = Sniff(up.head, contentType, src.URL)
 	switch s.kind {
 	case HLS:
@@ -328,7 +348,7 @@ func newID() string {
 
 // fetch asks a stream server for an address, with rng as the Range if given.
 // A refusal is an *UpstreamError.
-func (r *Relay) fetch(ctx context.Context, address string, headers map[string]string, rng string) (*upstream, error) {
+func (r *Relay) fetch(ctx context.Context, client *http.Client, address string, headers map[string]string, rng string) (*upstream, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
@@ -341,7 +361,7 @@ func (r *Relay) fetch(ctx context.Context, address string, headers map[string]st
 	if rng != "" {
 		req.Header.Set("Range", rng)
 	}
-	res, err := r.Client.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -420,7 +440,7 @@ func (r *Relay) serve(w http.ResponseWriter, req *http.Request, s *session, addr
 	}
 	if up == nil {
 		var err error
-		if up, err = r.fetch(req.Context(), address, s.src.Headers, rng); err != nil {
+		if up, err = r.fetch(req.Context(), s.client, address, s.src.Headers, rng); err != nil {
 			var refused *UpstreamError
 			switch {
 			case errors.As(err, &refused):
