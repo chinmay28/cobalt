@@ -129,7 +129,7 @@ DATA="$ROOT/var/lib/cobalt"
 BACKUPS="$ROOT/var/backups/cobalt"
 PREFIX="$ROOT/opt/cobalt"
 SRC="$PREFIX/src"
-GO_MIN_MINOR=22           # server/go.mod's go line; newer toolchains are fetched by go itself
+GO_MIN_MINOR=24           # server/go.mod's go line; newer toolchains are fetched by go itself
 GO_INSTALL_VERSION=1.24.7 # what is installed when there is no Go, or too old a one
 
 # The repository on GitHub, from the URL, so that a fork finds its own releases.

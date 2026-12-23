@@ -76,7 +76,7 @@ func newSavingRig(t *testing.T, change ...func(*Server)) *savingRig {
 	if r.store, err = profiles.Open(filepath.Join(r.dir, "profiles.json")); err != nil {
 		t.Fatal(err)
 	}
-	r.hub = &hub.Hub{Store: r.store, HTTP: stalker.NewTransport(), Timezone: "Europe/London"}
+	r.hub = &hub.Hub{Store: r.store, HTTP: stalker.NewTransport(nil), Timezone: "Europe/London"}
 	r.server = &Server{Store: r.store, Hub: r.hub, Relay: &relay.Relay{Prefix: "/stream"}, Version: "v-test"}
 	for _, c := range change {
 		c(r.server)
@@ -103,7 +103,7 @@ func newSavingRig(t *testing.T, change ...func(*Server)) *savingRig {
 // start starts saving over the rig's data directory, and puts its endpoints
 // in front of the rest of the API, each behind the server's login.
 func (r *savingRig) start() {
-	r.saving = NewSaving(r.dir, r.hub, func(line string) {
+	r.saving = NewSaving(r.dir, r.hub, nil, func(line string) {
 		r.mu.Lock()
 		r.said = append(r.said, line)
 		r.mu.Unlock()

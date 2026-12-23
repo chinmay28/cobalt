@@ -34,9 +34,17 @@ type Transport struct{ Client *http.Client }
 // NewTransport is a Transport that gives a portal ten seconds to connect,
 // thirty to begin its answer, and three minutes to finish it: a large portal's
 // whole channel list is a few megabytes, from a server in no hurry.
-func NewTransport() *Transport {
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.DialContext = (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+//
+// over is the way out: a route.Router's transport, which bounds how long
+// connecting may take. Nil goes straight.
+func NewTransport(over *http.Transport) *Transport {
+	var t *http.Transport
+	if over != nil {
+		t = over.Clone()
+	} else {
+		t = http.DefaultTransport.(*http.Transport).Clone()
+		t.DialContext = (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	}
 	t.ResponseHeaderTimeout = 30 * time.Second
 	return &Transport{Client: &http.Client{Transport: t, Timeout: 3 * time.Minute}}
 }

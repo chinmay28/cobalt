@@ -120,6 +120,7 @@ export function Profiles({ resume, active }) {
       <${Button} kind=${data.length ? '' : 'primary'} first=${data.length === 0}
         onPress=${() => nav.push('editor', { onDone: reload })}>Add a portal<//>
       ${info.demo && !hasDemo && html`<${Button} onPress=${demo} disabled=${adding}>Try the demo portal<//>`}
+      ${info.vps && data.length > 0 && html`<${Button} kind="quiet" onPress=${() => nav.push('vps', {})}>VPS proxy<//>`}
     </div>
     ${onPhoneInSafari() && html`<p class="hint">To have Cobalt TV as an app: tap <strong>Share</strong>, then <strong>Add to Home
       Screen</strong>. It opens from there full screen, with no address bar.</p>`}

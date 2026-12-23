@@ -228,6 +228,15 @@ func (h *Hub) Forget(id string) {
 	}
 }
 
+// ForgetAll lets every session go: the next to ask for one logs in afresh.
+func (h *Hub) ForgetAll() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for id, s := range h.sessions {
+		h.release(id, s)
+	}
+}
+
 // Sweep lets go of every session nobody has used for Idle, and reports how
 // many are still held.
 func (h *Hub) Sweep() int {
@@ -255,11 +264,7 @@ func (h *Hub) Run(ctx context.Context) {
 		case <-tick.C:
 			h.Sweep()
 		case <-ctx.Done():
-			h.mu.Lock()
-			for id, s := range h.sessions {
-				h.release(id, s)
-			}
-			h.mu.Unlock()
+			h.ForgetAll()
 			return
 		}
 	}

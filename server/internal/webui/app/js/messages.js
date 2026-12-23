@@ -30,6 +30,40 @@ export function problem(error, host) {
         title: 'This MAC is registered to another box',
         body: `The portal knows this MAC but not this box\u2019s IDs (it said: \u201c${cut(error.detail, 80)}\u201d). Enter the serial number, device IDs and signature it was registered with, from the box or app that works. In STBEmu: Settings \u2192 Profiles \u2192 STB Configuration.`,
       }
+    case 'VPS_UNREACHABLE':
+      return { title: 'Can\u2019t reach the VPS', body: 'Nothing answered SSH at that address and port. Check both, that the VPS is on, and that its firewall lets SSH in.' }
+    case 'VPS_KEY_REFUSED':
+      return { title: 'The VPS doesn\u2019t know the key', body: 'Add the public key to ~/.ssh/authorized_keys of the user you gave, then try again. After a setup that worked the key is taken out again, so to upgrade it has to be added once more.' }
+    case 'VPS_HOST_CHANGED':
+      return { title: 'This is not the same VPS', body: 'The machine at that address shows another key than the one you agreed to. If you reinstalled the VPS, forget it here and set it up again. If you did not, something may be pretending to be it.' }
+    case 'VPS_NOT_TRUSTED':
+      return { title: 'Stopped', body: 'The VPS was not agreed to. Nothing was changed on it.' }
+    case 'VPS_NO_ROOT':
+      return { title: 'That user can\u2019t install anything', body: 'Setting up needs root, or a user who can use sudo without a password. Use root, or allow that user.' }
+    case 'VPS_NO_SYSTEMD':
+      return { title: 'This VPS has no systemd', body: 'Cobalt TV runs there as a systemd service. Use a VPS with Debian or Ubuntu.' }
+    case 'VPS_NO_CURL':
+      return { title: 'Something is missing on the VPS', body: 'It has no apt, and curl or tar is not installed. Use a VPS with Debian or Ubuntu, or install them by hand.' }
+    case 'VPS_NO_FORWARDING':
+      return { title: 'The VPS won\u2019t carry connections', body: 'Its SSH server has AllowTcpForwarding switched off. Switch it on in /etc/ssh/sshd_config, restart ssh, and try again.' }
+    case 'VPS_PROVIDER_BLOCKED':
+      return { title: 'Your portal doesn\u2019t answer this VPS', body: `Your provider may be turning away addresses like this one, as some do for hosting companies. Nothing was installed. Stop anything that is playing and try again, or try a VPS somewhere else.${error.detail ? ` (${cut(error.detail, 160)})` : ''}` }
+    case 'VPS_INSTALL_FAILED':
+      return { title: 'Cobalt TV could not be installed on the VPS', body: `It said: ${cut(error.detail || 'nothing', 400)}` }
+    case 'VPS_SETTINGS_FAILED':
+      return { title: 'Your settings could not be copied', body: `Cobalt TV is on the VPS, and did not take them. It said: ${cut(error.detail || 'nothing', 200)}` }
+    case 'VPS_TUNNEL_FAILED':
+      return { title: 'The tunnel did not come up', body: `If the VPS lets only some users in (AllowUsers in /etc/ssh/sshd_config), add cobalt-tunnel to them. It said: ${cut(error.detail || 'nothing', 200)}` }
+    case 'VPS_VERIFY_FAILED':
+      return { title: 'It could not be seen to work', body: `So it was switched back, and your portal is reached straight from home as before. It said: ${cut(error.detail || 'nothing', 200)}` }
+    case 'VPS_CANCELLED':
+      return { title: 'Stopped', body: 'Your portal is reached the way it was before. What was already done on the VPS is still there; setting up again carries on from it.' }
+    case 'VPS_ON':
+      return { title: 'The proxy is on', body: 'Switch it off before you change to another VPS.' }
+    case 'VPS_BUSY':
+      return { title: 'Setup is under way', body: 'Wait for it to finish, or stop it first.' }
+    case 'VPS_INVALID':
+      return { title: 'Check what you typed', body: 'That is not a machine to sign in to.' }
     case 'SAND_NOT_SET':
       return { title: 'Nowhere to save to yet', body: 'Give Cobalt TV the address of your SAND share in Settings first.' }
     case 'SAND_UNREACHABLE':

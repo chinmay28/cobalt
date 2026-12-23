@@ -36,7 +36,8 @@ test-js:
 # npx playwright install chromium), and a browser that decodes H.264 and AAC:
 # COBALT_E2E_CHANNEL=chrome uses an installed Chrome in place of Playwright's.
 e2e: build
-	cd e2e && COBALT_BIN=$(CURDIR)/cobalt node --test --test-concurrency=1 "*.test.mjs"
+	go build -o fakevps ./cmd/fakevps
+	cd e2e && COBALT_BIN=$(CURDIR)/cobalt FAKEVPS_BIN=$(CURDIR)/fakevps node --test --test-concurrency=1 "*.test.mjs"
 
 check: test e2e
 
@@ -51,4 +52,4 @@ run: build
 	./cobalt serve --demo
 
 clean:
-	rm -rf cobalt dist
+	rm -rf cobalt fakevps dist

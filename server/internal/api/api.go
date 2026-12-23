@@ -20,8 +20,10 @@ import (
 	"github.com/chinmay28/cobalt/server/internal/keep"
 	"github.com/chinmay28/cobalt/server/internal/profiles"
 	"github.com/chinmay28/cobalt/server/internal/relay"
+	"github.com/chinmay28/cobalt/server/internal/route"
 	"github.com/chinmay28/cobalt/server/internal/signed"
 	"github.com/chinmay28/cobalt/server/internal/stalker"
+	"github.com/chinmay28/cobalt/server/internal/vps"
 )
 
 // Server is everything the handler needs. Store, Hub and Relay must be set;
@@ -52,6 +54,12 @@ type Server struct {
 	// Saving saves films and recordings to a WebDAV share; nil for a server
 	// that does not.
 	Saving *Saving
+	// Router is the way out to the portals, for the diagnostics to say which
+	// way things went; nil says nothing of it.
+	Router *route.Router
+	// VPS sends everything for the portals by another machine; nil for a
+	// server that cannot.
+	VPS *vps.Proxy
 	// DemoShare is a pretend share to try saving with, if the server was
 	// started with one; the page offers to fill it in.
 	DemoShare *DemoShare
@@ -87,6 +95,7 @@ type Server struct {
 //	GET    /api/diagnostics                          what was said to the portals, and what this server is
 //	DELETE /api/diagnostics                          clear it
 //	…      /api/sand, /api/transfers, /api/plans     saving to a share (Saving.Routes), when Saving is set
+//	…      /api/vps                                  going by a VPS (see vps.go), when VPS is set
 //	GET    /stream/{id}/…                            the streams themselves (package relay)
 //	GET    /…                                        the page
 //
@@ -125,6 +134,9 @@ func (s *Server) Handler() http.Handler {
 	guarded("GET /api/image/{token}", s.image)
 	guarded("GET /api/diagnostics", s.diagnostics)
 	guarded("DELETE /api/diagnostics", s.clearDiagnostics)
+	if s.VPS != nil {
+		s.vpsRoutes(guarded)
+	}
 	if s.Saving != nil {
 		s.Saving.Routes(mux, func(h http.HandlerFunc) http.HandlerFunc { return s.requireLogin(h).ServeHTTP })
 	}
@@ -226,6 +238,7 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 		"signedIn": signedIn,
 		"sections": sections(),
 		"saves":    s.Saving.Available(),
+		"vps":      s.VPS != nil,
 	}
 	if signedIn && s.DemoShare != nil {
 		// The pretend share's password is no secret: it opens nothing real.
@@ -392,13 +405,23 @@ func (s *Server) diagnostics(w http.ResponseWriter, r *http.Request) {
 	if s.Diag != nil {
 		entries = s.Diag.Entries()
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"version": s.Version,
 		"system":  runtime.GOOS + "/" + runtime.GOARCH,
 		"go":      runtime.Version(),
 		"now":     time.Now().Format(time.RFC3339),
 		"entries": entries,
-	})
+	}
+	if s.Router != nil {
+		out["route"] = s.Router.Stats()
+	}
+	if s.VPS != nil {
+		if at := s.VPS.Status(); at.On {
+			out["tunnel"] = at.Tunnel
+			out["seenAs"] = at.SeenAs
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) clearDiagnostics(w http.ResponseWriter, r *http.Request) {

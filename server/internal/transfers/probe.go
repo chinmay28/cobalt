@@ -25,10 +25,10 @@ type Probed struct {
 // refuses, and with the context's error if ctx is done.
 //
 // client fetches from the stream server, and must not have a Timeout a
-// stream would outlast; relay.NewClient() when nil.
+// stream would outlast; relay.NewClient(nil) when nil.
 func Probe(ctx context.Context, client *http.Client, stream Stream) (Probed, error) {
 	if client == nil {
-		client = relay.NewClient()
+		client = relay.NewClient(nil)
 	}
 	f := &fetcher{client: client, idleFor: defaultTiming().readIdle}
 	found, err := f.sniff(ctx, stream.URL, stream.Headers, 0)

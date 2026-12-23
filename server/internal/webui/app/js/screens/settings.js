@@ -2,8 +2,9 @@
 // things are saved to, and the few other things there are to change.
 
 import { html, useEffect, useState } from '../view.js'
-import { useApp, useSession, Button, Notice } from '../ui.js'
+import { useApp, useLoad, useSession, Button, Notice } from '../ui.js'
 import { problem } from '../messages.js'
+import { summary } from '../vps.js'
 
 /**
  * Where films and recordings are saved: the address, user and password of a
@@ -90,6 +91,16 @@ function Share() {
     </div>`}`
 }
 
+/** Whether the portals are reached by way of a VPS, and the way to its screen. */
+function Vps() {
+  const { api, nav } = useApp()
+  const { data } = useLoad((signal) => api.vps(signal), [])
+  const line = data ? summary(data) : ''
+  return html`
+    <p class="muted">${line || 'Send everything Cobalt TV fetches from your portals through a server of your own, so that neither your internet provider sees it nor your portal sees your home.'}</p>
+    <div class="row"><${Button} onPress=${() => nav.push('vps', {})}>${line ? 'VPS proxy' : 'Set up VPS proxy'}<//></div>`
+}
+
 export function Settings() {
   const { api, nav, info } = useApp()
   const session = useSession()
@@ -131,6 +142,10 @@ export function Settings() {
         ? html`<dl class="facts">${account.map((f) => html`<dt>${f.name}</dt><dd>${f.value}</dd>`)}</dl>`
         : html`<p class="muted">The portal says nothing about the account.</p>`}
     </section>
+    ${info.vps && html`<section>
+      <h2>VPS proxy</h2>
+      <${Vps} />
+    </section>`}
     ${info.saves && html`<section>
       <h2>Save to SAND</h2>
       <${Share} />

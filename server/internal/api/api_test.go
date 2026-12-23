@@ -40,7 +40,7 @@ func newRig(t *testing.T, change ...func(*Server)) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &hub.Hub{Store: store, HTTP: stalker.NewTransport(), Timezone: "Europe/London"}
+	h := &hub.Hub{Store: store, HTTP: stalker.NewTransport(nil), Timezone: "Europe/London"}
 	s := &Server{
 		Store: store, Hub: h, Relay: &relay.Relay{Prefix: "/stream"}, Version: "v-test",
 		UI: fstest.MapFS{

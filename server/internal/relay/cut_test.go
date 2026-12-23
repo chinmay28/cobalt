@@ -42,7 +42,7 @@ func ask(t *testing.T, h http.Handler, path string) (int, http.Header, []byte) {
 
 func TestATransportStreamIsHandedOutAsHLSWhenAskedFor(t *testing.T) {
 	address, _ := channelServer(t)
-	r := &Relay{Prefix: "/stream", Client: NewClient()}
+	r := &Relay{Prefix: "/stream", Client: NewClient(nil)}
 	ticket, err := r.Open(context.Background(), Source{URL: address, CutToHLS: true})
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +83,7 @@ func TestATransportStreamIsHandedOutAsHLSWhenAskedFor(t *testing.T) {
 
 func TestATransportStreamIsLeftAloneUnlessAskedFor(t *testing.T) {
 	address, _ := channelServer(t)
-	r := &Relay{Prefix: "/stream", Client: NewClient()}
+	r := &Relay{Prefix: "/stream", Client: NewClient(nil)}
 	ticket, err := r.Open(context.Background(), Source{URL: address})
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func TestATransportStreamIsLeftAloneUnlessAskedFor(t *testing.T) {
 
 func TestACutStreamNobodyAsksForIsHungUpOnAndForgotten(t *testing.T) {
 	address, hungUp := channelServer(t)
-	r := &Relay{Prefix: "/stream", Client: NewClient(), CutIdle: 80 * time.Millisecond}
+	r := &Relay{Prefix: "/stream", Client: NewClient(nil), CutIdle: 80 * time.Millisecond}
 	ticket, err := r.Open(context.Background(), Source{URL: address, CutToHLS: true})
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +129,7 @@ func TestACutStreamNobodyAsksForIsHungUpOnAndForgotten(t *testing.T) {
 
 func TestClosingACutStreamHangsUp(t *testing.T) {
 	address, hungUp := channelServer(t)
-	r := &Relay{Prefix: "/stream", Client: NewClient()}
+	r := &Relay{Prefix: "/stream", Client: NewClient(nil)}
 	ticket, err := r.Open(context.Background(), Source{URL: address, CutToHLS: true})
 	if err != nil {
 		t.Fatal(err)

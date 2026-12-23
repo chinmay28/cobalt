@@ -137,9 +137,13 @@ const (
 )
 
 // NewClient is an http.Client fit for stream servers: patient with the body,
-// not with the headers.
-func NewClient() *http.Client {
-	t := http.DefaultTransport.(*http.Transport).Clone()
+// not with the headers. over is the way out, a route.Router's transport; nil
+// goes straight.
+func NewClient(over *http.Transport) *http.Client {
+	if over == nil {
+		over = http.DefaultTransport.(*http.Transport)
+	}
+	t := over.Clone()
 	t.ResponseHeaderTimeout = 20 * time.Second
 	// A segment is a segment whatever its encoding; leave the bytes alone.
 	t.DisableCompression = true
@@ -151,7 +155,7 @@ func (r *Relay) init() {
 		r.signer = signed.New()
 		r.sessions = map[string]*session{}
 		if r.Client == nil {
-			r.Client = NewClient()
+			r.Client = NewClient(nil)
 		}
 		if r.Prefix == "" {
 			r.Prefix = "/stream"

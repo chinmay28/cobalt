@@ -23,6 +23,7 @@ where it also fails a change to either app's code that neither changes this file
 | A portal added on one screen is there on the others | no | yes | The server keeps the portals, so one typed on a phone appears on the television. The Android app keeps its own, on the device. |
 | What the portal refused, said plainly: no portal there, MAC not registered, subscription expired, another box's IDs, too many screens | yes | yes | |
 | Diagnostics: what was asked of the portal and what it answered, with the token cut short | yes | yes | |
+| VPS proxy: everything fetched from the portals goes by a server of one's own, over SSH, set up by the app itself once its key is added there; nothing goes round it, and Diagnostics counts what went which way | no | yes | The Android app's half is being built. |
 | The version, on the list of portals | yes | yes | |
 
 ## Live TV

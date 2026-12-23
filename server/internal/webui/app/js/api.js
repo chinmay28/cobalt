@@ -87,6 +87,23 @@ export class Api {
   /** What was said between the server and the portals: `{ version, system, now, entries }`. */
   diagnostics(signal) { return this.call('GET', '/api/diagnostics', undefined, signal) }
   clearDiagnostics() { return this.call('DELETE', '/api/diagnostics') }
+
+  // --- going by a VPS ---
+
+  /**
+   * How the VPS stands: `{ target, publicKey, ready, on, tunnel, mirror, setup, … }`.
+   * Everything below answers with the same, as it then is.
+   */
+  vps(signal) { return this.call('GET', '/api/vps', undefined, signal) }
+  /** Says which machine: `{ host, port, user }`. Makes the key for it. */
+  aimVps(target) { return this.call('PUT', '/api/vps', target) }
+  setUpVps() { return this.call('POST', '/api/vps/setup', {}) }
+  /** Agrees to the machine that showed `fingerprint`. */
+  trustVps(fingerprint) { return this.call('POST', '/api/vps/setup/trust', { fingerprint }) }
+  cancelVps() { return this.call('POST', '/api/vps/setup/cancel', {}) }
+  switchVps(on) { return this.call('PUT', '/api/vps/on', { on }) }
+  forgetVps() { return this.call('DELETE', '/api/vps') }
+
   /** Says the profile is still in use, so the server keeps its login. */
   ping(id) { return this.call('POST', `/api/profiles/${enc(id)}/ping`, {}) }
 

@@ -18,10 +18,11 @@ import { List } from './screens/library.js'
 import { Categories } from './screens/categories.js'
 import { Downloads } from './screens/downloads.js'
 import { Diagnostics } from './screens/diagnostics.js'
+import { Vps } from './screens/vps.js'
 
 const SCREENS = {
   password: Password, profiles: Profiles, editor: Editor, home: Home, list: List,
-  categories: Categories, downloads: Downloads, diagnostics: Diagnostics,
+  categories: Categories, downloads: Downloads, diagnostics: Diagnostics, vps: Vps,
 }
 
 /** Storage that is always there: the browser's, or nothing kept if it refuses. */

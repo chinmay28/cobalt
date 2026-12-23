@@ -324,7 +324,7 @@ When something will not play, the player says so, tries three more times with a 
 
 ## Build
 
-Go 1.22 or newer; nothing else. The web app is plain files, embedded as they stand: there is
+Go 1.24 or newer; nothing else. The web app is plain files, embedded as they stand: there is
 no bundler and no `npm install` between a checkout and a binary.
 
 ```sh

@@ -35,7 +35,7 @@ func newRig(t *testing.T) *rig {
 	clock := &atomic.Int64{}
 	clock.Store(1_000_000)
 	h := &Hub{
-		Store: store, HTTP: stalker.NewTransport(), Timezone: "Europe/London",
+		Store: store, HTTP: stalker.NewTransport(nil), Timezone: "Europe/London",
 		Now: func() time.Time { return time.Unix(clock.Load(), 0) },
 	}
 	t.Cleanup(func() {

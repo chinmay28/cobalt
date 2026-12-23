@@ -161,3 +161,40 @@ export function nowPlaying(page) {
     return h ? h.textContent.replace(/\s+/g, ' ').replace('★', '').trim() : null
   })
 }
+
+/**
+ * Starts a pretend VPS (cmd/fakevps, at FAKEVPS_BIN), which installs the
+ * server's own binary: `{ port, authorize(line), stop() }`. `hosts` says where
+ * each host:port it is asked for really is.
+ */
+export async function startVps(hosts) {
+  const bin = process.env.FAKEVPS_BIN
+  if (!bin) throw new Error('FAKEVPS_BIN is not set: make e2e builds it and points there')
+  const data = mkdtempSync(join(tmpdir(), 'cobalt-vps-'))
+  const child = spawn(bin, [process.env.COBALT_BIN, data, ...Object.entries(hosts).map(([name, at]) => `${name}=${at}`)], {
+    stdio: ['pipe', 'pipe', 'inherit'],
+  })
+  const lines = []
+  const waiting = []
+  let rest = ''
+  child.stdout.on('data', (chunk) => {
+    const parts = (rest + chunk).split('\n')
+    rest = parts.pop()
+    for (const line of parts) (waiting.shift() || ((l) => lines.push(l)))(line)
+  })
+  const line = () => (lines.length ? Promise.resolve(lines.shift()) : new Promise((r) => waiting.push(r)))
+  const { port } = JSON.parse(await line())
+  return {
+    port,
+    async authorize(key) {
+      child.stdin.write(`${key}\n`)
+      const said = await line()
+      if (said !== 'added') throw new Error(`the VPS would not take the key: ${said}`)
+    },
+    async stop() {
+      child.stdin.end()
+      await new Promise((r) => child.once('exit', r))
+      rmSync(data, { recursive: true, force: true })
+    },
+  }
+}

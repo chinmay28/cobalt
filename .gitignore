@@ -9,5 +9,6 @@ captures/
 
 # The server (server/): its binary, release builds, and what npm fetches.
 /server/cobalt
+/server/fakevps
 /server/dist/
 node_modules/
