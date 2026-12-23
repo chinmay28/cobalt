@@ -105,9 +105,18 @@ function Standing({ status, act, busy, onAgain }) {
   const [sure, setSure] = useState('')
   const { on, tunnel, mirror, setup } = status
   const time = (iso) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
-  // Going straight out again is what all of this is there to prevent: it is asked twice.
-  const twice = (what, words, run) => html`<${Button} kind="danger" disabled=${busy}
-    onPress=${() => (sure === what ? (setSure(''), run()) : setSure(what))}>${sure === what ? 'Yes, go straight from home' : words}<//>`
+  // Going straight out again is what all of this is there to prevent: it is asked about first.
+  if (sure && on) {
+    const forget = sure === 'forget'
+    return html`<${Notice} key="sure" tone="warn" title=${forget ? 'Forget the VPS?' : 'Switch the proxy off?'}
+      body="It is still on. Once it is off, your portals are reached straight from home, and your internet provider can see it.">
+      <${Button} kind="danger" disabled=${busy} onPress=${() => {
+        setSure('')
+        act((api) => (forget ? api.forgetVps() : api.switchVps(false)))
+      }}>${forget ? 'Yes, forget it' : 'Yes, switch it off'}<//>
+      <${Button} first onPress=${() => setSure('')}>Keep it on<//>
+    <//>`
+  }
   return html`<div>
     ${on && tunnel && !tunnel.up
       ? html`<${Notice} tone="warn" title="The tunnel is down" body=${`Nothing plays until it is back, and nothing goes round it. It is being tried again.${tunnel.failure ? ` (${tunnel.failure})` : ''}`} />`
@@ -128,10 +137,8 @@ function Standing({ status, act, busy, onAgain }) {
         ? html`<${Button} first onPress=${() => nav.push('diagnostics', {})}>See where things go<//>`
         : html`<${Button} first kind="primary" onPress=${() => act((api) => api.switchVps(true))} disabled=${busy}>Switch it on<//>`}
       <${Button} onPress=${onAgain} disabled=${busy}>Upgrade or set up again<//>
-      ${on && twice('off', 'Switch it off', () => act((api) => api.switchVps(false)))}
-      ${on
-        ? twice('forget', 'Forget the VPS', () => act((api) => api.forgetVps()))
-        : html`<${Button} kind="danger" disabled=${busy} onPress=${() => act((api) => api.forgetVps())}>Forget the VPS<//>`}
+      ${on && html`<${Button} kind="danger" disabled=${busy} onPress=${() => setSure('off')}>Switch it off<//>`}
+      <${Button} kind="danger" disabled=${busy} onPress=${() => (on ? setSure('forget') : act((api) => api.forgetVps()))}>Forget the VPS<//>
     </div>
     <details class="more">
       <summary data-focus>The Cobalt TV on the VPS</summary>

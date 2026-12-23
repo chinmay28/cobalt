@@ -1,8 +1,11 @@
 package io.cobalt.tv.ui
 
+import android.content.Context
 import androidx.compose.ui.input.key.Key
 import io.cobalt.profiles.ProfileDraft
 import io.cobalt.tv.Screen
+import io.cobalt.tv.save.KeystoreSecrets
+import io.cobalt.tv.save.VpsSettings
 import io.cobalt.vps.Problem
 import io.cobalt.vps.Setup
 import io.cobalt.vps.Target
@@ -69,11 +72,25 @@ class VpsTest : AppScenario() {
         back()
         assertTrue(vm.screen is Screen.Vps)
 
-        // Asked twice before it goes straight again.
+        // Asked about before it goes straight again.
         press("Switch it off")
+        waitForText("It is still on.")
+        press("Keep it on")
+        waitForText("Everything goes by the VPS")
         assertTrue(vm.vps.value.on)
-        press("Yes, go straight from here")
+        press("Switch it off")
+        press("Yes, switch it off")
         waitForText("Switched off")
         assertFalse(vm.ways().viaVps)
+
+        // And it stays off: out of the page and back, and for an app started afresh.
+        back()
+        press("VPS proxy")
+        waitForText("Switched off")
+        settle()
+        assertFalse(vm.vps.value.on)
+        assertFalse(vm.ways().viaVps)
+        val kept = VpsSettings(rule.activity.getSharedPreferences("vps", Context.MODE_PRIVATE), KeystoreSecrets("cobalt.vps"))
+        assertFalse(kept.read().first)
     }
 }
