@@ -2,7 +2,10 @@ package io.cobalt.tv
 
 import android.app.Application
 import android.content.Context
+import android.os.Build
 import android.util.Log
+import coil.ImageLoader
+import coil.ImageLoaderFactory
 import io.cobalt.catalog.CatalogStore
 import io.cobalt.catalog.RoomCatalogStore
 import io.cobalt.profiles.DataStoreProfileRepository
@@ -30,11 +33,17 @@ import io.cobalt.tv.save.PortalHub
 import io.cobalt.tv.save.PortalLinks
 import io.cobalt.tv.save.SaveToSettings
 import io.cobalt.tv.save.TransferService
+import io.cobalt.tv.save.VpsSettings
+import io.cobalt.vps.Mirrored
+import io.cobalt.vps.Named
+import io.cobalt.vps.Router
+import io.cobalt.vps.VpsProxy
 import io.cobalt.webdav.Share
 import io.cobalt.webdav.ShareInfo
 import io.cobalt.webdav.WebDavClient
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -42,7 +51,7 @@ import java.io.File
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
-class CobaltApp : Application() {
+class CobaltApp : Application(), ImageLoaderFactory {
     val graph: AppGraph by lazy { AppGraph(this) }
 
     override fun onCreate() {
@@ -50,6 +59,9 @@ class CobaltApp : Application() {
         // Whatever was being saved when the app last stopped is picked up again.
         graph.startSaving(this)
     }
+
+    /** Logos and posters come from the portals' servers too, and go the way everything else does. */
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this).okHttpClient { graph.pictures }.build()
 }
 
 /** The app's long-lived pieces, made once. DataStore and Room each want one instance per file. */
@@ -61,7 +73,13 @@ class AppGraph(context: Context) {
     val catalog: CatalogStore = RoomCatalogStore.create(context)
     /** What the app said to portals and heard back, for the Diagnostics screen. */
     val diagnostics = DiagnosticsLog()
-    val http: HttpClient = RecordingHttpClient(OkHttpTransport(), diagnostics)
+
+    /**
+     * The one way out to the portals: their API, streams and pictures all go
+     * by it, straight from here or by the VPS. The share does not: it is at home.
+     */
+    val router = Router()
+    val http: HttpClient = RecordingHttpClient(OkHttpTransport(router.route(OkHttpTransport.defaultClient())), diagnostics)
     val settings = AppSettings(context)
 
     /** How the user likes their lists set out: kept here, as the portal has nowhere to. */
@@ -91,12 +109,37 @@ class AppGraph(context: Context) {
         log = ::note,
     )
 
-    /** Streams and the share: no limit on a whole call, which may run for hours. */
-    private val streams: OkHttpClient = OkHttpClient.Builder()
+    /** The share: straight from here. No limit on a whole call, which may run for hours. */
+    private val direct: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .build()
+
+    /** The portals' stream servers, for the player and for saving. */
+    val streams: OkHttpClient = router.route(direct)
+    val pictures: OkHttpClient = router.route(OkHttpClient())
+
+    /**
+     * Going by a VPS. Made before anything can be fetched (nothing here has
+     * asked for anything yet), so that nothing goes out ahead of it.
+     */
+    val vps = VpsProxy(
+        scope = scope,
+        router = router,
+        store = VpsSettings(context.getSharedPreferences("vps", Context.MODE_PRIVATE), KeystoreSecrets("cobalt.vps")),
+        mirrored = {
+            profiles.profiles.first().map {
+                Mirrored(it.id, it.name, it.portalUrl, it.mac, it.model, it.serial.orEmpty(), it.deviceId.orEmpty(), it.deviceId2.orEmpty(), it.signature.orEmpty())
+            }
+        },
+        portals = { profiles.profiles.first().map { Named(it.name, it.portalConfig(TimeZone.getDefault().id)) } },
+        version = BuildConfig.VERSION_NAME,
+        timezone = { TimeZone.getDefault().id },
+        keyName = "cobalt-tv@" + Build.MODEL.orEmpty().replace(Regex("[^A-Za-z0-9._-]+"), "-").trim('-').ifEmpty { "android" },
+        turned = { scope.launch { portals.release() } },
+        log = ::note,
+    )
 
     /** What a link leads to: how long the file is, and of what kind. */
     val probe = SourceProbe(streams)
@@ -108,10 +151,11 @@ class AppGraph(context: Context) {
         share = saveTo::share,
         http = streams,
         log = ::note,
+        shareHttp = direct,
     )
 
     /** Asks [share] what it is: reachable, the password right, and taking files in parts. */
-    suspend fun testShare(share: Share): Result<ShareInfo> = runCatching { WebDavClient(share, streams).probe() }
+    suspend fun testShare(share: Share): Result<ShareInfo> = runCatching { WebDavClient(share, direct).probe() }
 
     /**
      * Resumes what was being saved, and from now on keeps the background
@@ -133,6 +177,7 @@ class AppGraph(context: Context) {
 
     /** Lets go of the stores. The process never needs this; a test that starts the app again does. */
     fun close() {
+        vps.close()
         scope.cancel()
     }
 }

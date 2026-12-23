@@ -48,6 +48,8 @@ export function problem(error, host) {
       return { title: 'The VPS won\u2019t carry connections', body: 'Its SSH server has AllowTcpForwarding switched off. Switch it on in /etc/ssh/sshd_config, restart ssh, and try again.' }
     case 'VPS_PROVIDER_BLOCKED':
       return { title: 'Your portal doesn\u2019t answer this VPS', body: `Your provider may be turning away addresses like this one, as some do for hosting companies. Nothing was installed. Stop anything that is playing and try again, or try a VPS somewhere else.${error.detail ? ` (${cut(error.detail, 160)})` : ''}` }
+    case 'VPS_PORTAL_FAILED':
+      return { title: 'Your portal isn\u2019t answering', body: `It worked neither from the VPS nor from home, so there is nothing to tell the two apart by. Nothing was installed. See that a channel plays here first, then stop it and try again.${error.detail ? ` (${cut(error.detail, 160)})` : ''}` }
     case 'VPS_INSTALL_FAILED':
       return { title: 'Cobalt TV could not be installed on the VPS', body: `It said: ${cut(error.detail || 'nothing', 400)}` }
     case 'VPS_SETTINGS_FAILED':

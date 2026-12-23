@@ -103,6 +103,9 @@ dependencies {
     // Saving to SAND: the share as a client sees it, and the transfers to it.
     implementation(project(":webdav"))
     implementation(project(":transfers"))
+    // Going by a VPS, and its key as a picture for a phone to read off a TV.
+    implementation(project(":vps"))
+    implementation(libs.zxing.core)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
@@ -135,5 +138,6 @@ dependencies {
     testImplementation(libs.coroutines.test)
     // A share that keeps SAND Harbor's contract, for the walkthrough to save to.
     testImplementation(project(":webdav-fake"))
+    testImplementation(project(":vps-fake"))
     debugImplementation(libs.compose.ui.test.manifest)
 }

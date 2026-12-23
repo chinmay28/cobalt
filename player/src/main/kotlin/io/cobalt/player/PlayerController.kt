@@ -8,7 +8,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -24,6 +24,8 @@ import io.cobalt.stalker.MagRequest
 import io.cobalt.stalker.Redact
 import io.cobalt.stalker.Stream
 import kotlinx.coroutines.CoroutineScope
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,13 +34,15 @@ import kotlinx.coroutines.flow.asStateFlow
  * The app's one ExoPlayer, driven by a [PlaybackSupervisor].
  *
  * Each link is played with the headers it came with ([Stream.headers]): the
- * MAG's User-Agent and cookie, which some stream servers check.
+ * MAG's User-Agent and cookie, which some stream servers check. Everything
+ * played here is fetched by [http], and by nothing else.
  */
 @OptIn(UnstableApi::class)
 public class PlayerController(
     context: Context,
     source: StreamSource,
     scope: CoroutineScope,
+    http: OkHttpClient,
     forceSoftwareDecoder: Boolean = false,
     policy: RetryPolicy = RetryPolicy(),
     private val log: (String) -> Unit = {},
@@ -48,6 +52,8 @@ public class PlayerController(
         .setLooper(Looper.getMainLooper())
         .build()
         .apply { playWhenReady = true }
+
+    private val http = http.newBuilder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
 
     private val supervisor = PlaybackSupervisor(source, this, scope, policy)
 
@@ -169,12 +175,9 @@ public class PlayerController(
             return
         }
         log("playing ${Redact.url(stream.url)}")
-        val http = DefaultHttpDataSource.Factory()
+        val http = OkHttpDataSource.Factory(http)
             .setUserAgent(stream.headers["User-Agent"] ?: MagRequest.USER_AGENT)
             .setDefaultRequestProperties(stream.headers - "User-Agent")
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(10_000)
-            .setReadTimeoutMs(15_000)
         val item = MediaItem.Builder().setUri(stream.url).apply {
             if (StreamKind.of(stream.url) == StreamKind.HLS) setMimeType(MimeTypes.APPLICATION_M3U8)
         }.build()

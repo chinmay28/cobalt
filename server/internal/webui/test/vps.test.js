@@ -44,6 +44,7 @@ test('it is said to be all right only when nothing went straight out', () => {
   const good = verdict({ viaVps: true, direct: 0, vps: 9 }, { up: true })
   assert.equal(good.tone, 'good')
   assert.match(good.body, /By the VPS: 9\. Straight from home: 0\./)
+  assert.match(verdict({ viaVps: true, direct: 0, vps: 0, home: 2 }, { up: true }).body, /On your own network: 2\./)
   assert.equal(verdict({ viaVps: true, direct: 0, vps: 9 }, { up: false }).tone, 'warn')
   assert.equal(verdict({ viaVps: true, direct: 1, vps: 9 }, { up: true }).tone, 'bad')
 })

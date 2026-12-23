@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,12 +35,14 @@ import io.cobalt.tv.BuildConfig
 import io.cobalt.tv.DiagnosticsCard
 import io.cobalt.tv.DiagnosticsText
 import io.cobalt.tv.Screen
+import io.cobalt.tv.VpsText
 import io.cobalt.tv.ui.components.Brand
 import io.cobalt.tv.ui.components.ButtonStyle
 import io.cobalt.tv.ui.components.CobaltButton
 import io.cobalt.tv.ui.components.CobaltSurface
 import io.cobalt.tv.ui.theme.Cobalt
 import io.cobalt.tv.ui.theme.screenPadding
+import kotlinx.coroutines.delay
 import java.util.TimeZone
 
 /**
@@ -75,6 +78,7 @@ fun DiagnosticsScreen(vm: AppViewModel, here: Screen.Diagnostics) {
             style = Cobalt.Small,
             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
         )
+        WhichWay(vm)
         if (entries.isEmpty()) {
             Text("Nothing yet. Log in to a portal, then come back here.", style = Cobalt.Lede)
         }
@@ -86,6 +90,36 @@ fun DiagnosticsScreen(vm: AppViewModel, here: Screen.Diagnostics) {
     }
     val touch = LocalLayout.current.touch
     LaunchedEffect(Unit) { if (!touch) runCatching { back.requestFocus() } }
+}
+
+/** Which way the portals' connections went: a headline, the counts, and the last few. */
+@Composable
+private fun WhichWay(vm: AppViewModel) {
+    val status by vm.vps.collectAsState()
+    var ways by remember { mutableStateOf(vm.ways()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            ways = vm.ways()
+            delay(1_000)
+        }
+    }
+    val verdict = VpsText.verdict(ways, status.tunnel)
+    Column(Modifier.padding(bottom = 12.dp)) {
+        Text(
+            verdict.title,
+            style = Cobalt.H2.copy(color = if (verdict.bad) Cobalt.Warn else if (verdict.good) Cobalt.AccentBright else Cobalt.Text),
+        )
+        Text(verdict.body, style = Cobalt.Lede)
+        if (ways.viaVps) {
+            Text(
+                "Every connection this app makes for a portal is counted here. Your portals see ${status.target.host}. Other apps are not counted, and go as they always did.",
+                style = Cobalt.Small,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        val hosts = ways.recent.asReversed().map { "${it.host}:${it.port}" + if (it.failure != null) " (did not open)" else "" }.distinct().take(3)
+        if (hosts.isNotEmpty()) Text("Last: " + hosts.joinToString(", "), style = Cobalt.Mono.copy(fontSize = 13.sp, color = Cobalt.Muted), modifier = Modifier.padding(top = 2.dp))
+    }
 }
 
 @Composable

@@ -24,6 +24,9 @@ func shell(t *testing.T, root, name string, vars ...string) string {
 	for _, tool := range []string{"useradd", "usermod"} {
 		os.WriteFile(filepath.Join(bin, tool), []byte(stub), 0o755)
 	}
+	// Knows a user once useradd has made one, whoever this machine really has.
+	knows := "#!/bin/sh\ngrep -q \"^useradd .*$1\" " + filepath.Join(root, "log") + " 2>/dev/null\n"
+	os.WriteFile(filepath.Join(bin, "id"), []byte(knows), 0o755)
 	script, err := scripts.ReadFile("remote/" + name + ".sh")
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +64,7 @@ func TestTheTunnelsUserMayOnlyCarryConnections(t *testing.T) {
 		t.Fatalf("authorized_keys:\n%s", got)
 	}
 	log := contents(t, filepath.Join(root, "log"))
-	if !strings.Contains(log, "useradd --system") || !strings.Contains(log, "usermod -p *") {
+	if strings.Count(log, "useradd --system") != 1 || !strings.Contains(log, "usermod -p *") {
 		t.Fatalf("ran:\n%s", log)
 	}
 }

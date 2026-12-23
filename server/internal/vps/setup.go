@@ -51,6 +51,7 @@ const (
 	NoCurl          = "VPS_NO_CURL"
 	NoForwarding    = "VPS_NO_FORWARDING"
 	ProviderBlocked = "VPS_PROVIDER_BLOCKED"
+	PortalFailed    = "VPS_PORTAL_FAILED"
 	InstallFailed   = "VPS_INSTALL_FAILED"
 	SettingsFailed  = "VPS_SETTINGS_FAILED"
 	TunnelFailed    = "VPS_TUNNEL_FAILED"
@@ -279,10 +280,16 @@ func (p *Proxy) runSetup(ctx context.Context, s *setup) error {
 	s.begin(stepProvider)
 	through := tunnel.Over(admin)
 	portals := p.o.Portals()
-	// From home, only while home is how the portals are reached anyway.
-	if err := tryAll(ctx, through, portals, !conf.On, s.say); err != nil {
+	var home route.Dialer
+	if !conf.On {
+		home = p.o.Router
+	}
+	if err := tryAll(ctx, through, home, portals, s.say); err != nil {
 		if forbids(ctx, through) {
 			return because(NoForwarding, err)
+		}
+		if errors.As(err, new(errPortal)) {
+			return because(PortalFailed, err)
 		}
 		return because(ProviderBlocked, err)
 	}

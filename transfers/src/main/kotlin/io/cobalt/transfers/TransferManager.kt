@@ -40,6 +40,8 @@ import java.util.concurrent.atomic.AtomicLong
  *   the share has said it holds.
  * - [share] is read each time a job starts, so a change in Settings counts
  *   from the next job. [clock] is the wall clock, for when recordings end.
+ * - [http] fetches from the portal's servers; [shareHttp] speaks to the share,
+ *   which is at home however far the streams come.
  */
 public class TransferManager internal constructor(
     private val scope: CoroutineScope,
@@ -50,6 +52,7 @@ public class TransferManager internal constructor(
     private val clock: () -> Long,
     private val log: (String) -> Unit,
     private val timing: Timing,
+    private val shareHttp: OkHttpClient = http,
 ) {
     public constructor(
         scope: CoroutineScope,
@@ -59,7 +62,8 @@ public class TransferManager internal constructor(
         http: OkHttpClient,
         clock: () -> Long = System::currentTimeMillis,
         log: (String) -> Unit = {},
-    ) : this(scope, store, links, share, http, clock, log, Timing())
+        shareHttp: OkHttpClient = http,
+    ) : this(scope, store, links, share, http, clock, log, Timing(), shareHttp)
 
     private val lock = Any()
     private val list = MutableStateFlow<List<TransferJob>>(emptyList())
@@ -259,7 +263,7 @@ public class TransferManager internal constructor(
                 }
             }
             val length = try {
-                Transfer(job, WebDavClient(to, http), source, timing, clock, endsAt::get, meter, log, { speed(id, it) }) {
+                Transfer(job, WebDavClient(to, shareHttp), source, timing, clock, endsAt::get, meter, log, { speed(id, it) }) {
                     progress(id, it)
                 }.run()
             } finally {
@@ -288,7 +292,7 @@ public class TransferManager internal constructor(
     private suspend fun discard(job: TransferJob) {
         val to = share() ?: return
         try {
-            withTimeoutOrNull(DISCARD_WITHIN) { WebDavClient(to, http).delete(job.path) }
+            withTimeoutOrNull(DISCARD_WITHIN) { WebDavClient(to, shareHttp).delete(job.path) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -3,6 +3,7 @@ package vps_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -50,6 +51,7 @@ type rig struct {
 	turned atomic.Int32
 	// straight counts connections made from home.
 	straight atomic.Int32
+	dead     atomic.Bool // the portal answers nobody
 }
 
 // fromHome is the internet as home sees it.
@@ -57,6 +59,9 @@ type fromHome struct{ r *rig }
 
 func (d fromHome) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
 	d.r.straight.Add(1)
+	if d.r.dead.Load() {
+		return nil, errors.New("no route to host")
+	}
 	return (&net.Dialer{}).DialContext(ctx, network, d.r.portal)
 }
 
@@ -358,14 +363,15 @@ func TestWhySetupStops(t *testing.T) {
 		code string
 		ran  []string
 	}{
-		"the key is not there":        {home: func(r *rig) { r.vps.Stop(); r.again() }, code: vps.KeyRefused},
-		"no way to be root":           {vps: func(o *vpsfake.Options) { o.NoRoot = true; o.AnyKey = true }, home: asUser, code: vps.NoRoot},
-		"no systemd":                  {vps: func(o *vpsfake.Options) { o.NoSystemd = true }, code: vps.NoSystemd, ran: []string{"check"}},
-		"no connections for anyone":   {vps: func(o *vpsfake.Options) { o.NoForwarding = true }, code: vps.NoForwarding, ran: []string{"check"}},
-		"the provider blocks the VPS": {vps: func(o *vpsfake.Options) { o.Hosts = nil }, code: vps.ProviderBlocked, ran: []string{"check"}},
-		"the installer fails":         {vps: func(o *vpsfake.Options) { o.Fail = "install" }, code: vps.InstallFailed, ran: []string{"check", "receive", "install"}},
-		"another Cobalt's password":   {vps: func(o *vpsfake.Options) { o.Password = "wrong" }, code: vps.SettingsFailed, ran: []string{"check", "receive", "install"}},
-		"the tunnel's user fails":     {vps: func(o *vpsfake.Options) { o.Fail = "tunnel" }, code: vps.TunnelFailed, ran: []string{"check", "receive", "install", "tunnel"}},
+		"the key is not there":          {home: func(r *rig) { r.vps.Stop(); r.again() }, code: vps.KeyRefused},
+		"no way to be root":             {vps: func(o *vpsfake.Options) { o.NoRoot = true; o.AnyKey = true }, home: asUser, code: vps.NoRoot},
+		"no systemd":                    {vps: func(o *vpsfake.Options) { o.NoSystemd = true }, code: vps.NoSystemd, ran: []string{"check"}},
+		"no connections for anyone":     {vps: func(o *vpsfake.Options) { o.NoForwarding = true }, code: vps.NoForwarding, ran: []string{"check"}},
+		"the provider blocks the VPS":   {vps: func(o *vpsfake.Options) { o.Hosts = nil }, code: vps.ProviderBlocked, ran: []string{"check"}},
+		"the portal works from nowhere": {vps: func(o *vpsfake.Options) { o.Hosts = nil }, home: func(r *rig) { r.dead.Store(true) }, code: vps.PortalFailed, ran: []string{"check"}},
+		"the installer fails":           {vps: func(o *vpsfake.Options) { o.Fail = "install" }, code: vps.InstallFailed, ran: []string{"check", "receive", "install"}},
+		"another Cobalt's password":     {vps: func(o *vpsfake.Options) { o.Password = "wrong" }, code: vps.SettingsFailed, ran: []string{"check", "receive", "install"}},
+		"the tunnel's user fails":       {vps: func(o *vpsfake.Options) { o.Fail = "tunnel" }, code: vps.TunnelFailed, ran: []string{"check", "receive", "install", "tunnel"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t, c.vps)
@@ -384,7 +390,7 @@ func TestWhySetupStops(t *testing.T) {
 			if s := r.router.Stats(); s.ViaVPS || r.proxy.Status().On {
 				t.Fatalf("%+v", s)
 			}
-			if err := r.fetch(); err != nil {
+			if err := r.fetch(); err != nil && !r.dead.Load() {
 				t.Fatal(err)
 			}
 		})
