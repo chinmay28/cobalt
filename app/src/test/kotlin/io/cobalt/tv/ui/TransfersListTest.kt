@@ -8,8 +8,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TransfersListTest {
-    private fun job(id: String, state: State, speed: Long = 0, at: Long = 0, finished: Long? = null) = TransferJob(
-        id = id, kind = Kind.FILE, title = id, folder = "Video club", profileId = "p",
+    private fun job(id: String, state: State, speed: Long = 0, at: Long = 0, finished: Long? = null, kind: Kind = Kind.FILE) = TransferJob(
+        id = id, kind = kind, title = id, folder = "Video club", profileId = "p",
         origin = Origin.Media("VOD", id, id, "cmd", "PLAYABLE"), path = listOf("Video club", "$id.mp4"),
         state = state, bytesPerSecond = speed, createdAt = at, finishedAt = finished,
     )
@@ -24,9 +24,10 @@ class TransfersListTest {
             job("waiting-2", State.QUEUED, at = 3),
             job("storing", State.STORING, at = 4),
             job("cancelled", State.CANCELLED, finished = 20),
+            job("paused", State.PAUSED, at = 5),
         )
         assertEquals(
-            listOf("running", "storing", "waiting-1", "waiting-2", "failed-late", "cancelled", "done-early"),
+            listOf("running", "storing", "waiting-1", "waiting-2", "paused", "failed-late", "cancelled", "done-early"),
             order(jobs).map { it.id },
         )
     }
@@ -47,7 +48,32 @@ class TransfersListTest {
                 ),
             ),
         )
+        assertEquals("2 paused · 1 saved", summary(listOf(job("a", State.PAUSED), job("b", State.PAUSED), job("c", State.DONE))))
         // Nothing measured yet: no speed is claimed.
         assertEquals("1 under way · 2 waiting", summary(listOf(job("a", State.RUNNING), job("b", State.QUEUED), job("c", State.QUEUED))))
+    }
+
+    @Test
+    fun `what can be done to the whole list`() {
+        assertEquals(ForAll(pause = false, resume = false, cancel = false), forAll(emptyList()))
+        // Files waiting or under way can be paused or cancelled.
+        assertEquals(ForAll(pause = true, resume = false, cancel = true), forAll(listOf(job("a", State.RUNNING), job("b", State.QUEUED))))
+        assertEquals(ForAll(pause = true, resume = false, cancel = true), forAll(listOf(job("a", State.STORING))))
+        // Paused ones can be resumed, or cancelled all the same.
+        assertEquals(ForAll(pause = false, resume = true, cancel = true), forAll(listOf(job("a", State.PAUSED))))
+        assertEquals(ForAll(pause = true, resume = true, cancel = true), forAll(listOf(job("a", State.PAUSED), job("b", State.QUEUED))))
+        // What is over is not counted, and nor is a recording: it is not a download.
+        assertEquals(
+            ForAll(pause = false, resume = false, cancel = false),
+            forAll(
+                listOf(
+                    job("a", State.DONE),
+                    job("b", State.FAILED),
+                    job("c", State.CANCELLED),
+                    job("d", State.RUNNING, kind = Kind.LIVE),
+                    job("e", State.QUEUED, kind = Kind.LIVE),
+                ),
+            ),
+        )
     }
 }

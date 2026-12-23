@@ -432,6 +432,12 @@ which outlives the request; the caller asks again until `Stored`. Every failure 
   there is no asking at all: the job fails at once in the words it carries, is no longer
   `retryable`, and goes with *Clear finished*, where other failures stay to be tried again.
 - **Files go one at a time**, oldest first; a recording starts at once, alongside.
+- **Pause all, Resume all and Cancel all** are for files. `pauseAll` sets every file waiting or
+  under way aside as `PAUSED`: the one under way stops where it is, the share keeps what it
+  holds, and nothing stays alive for a paused job. `resumeAll` has them wait their turn again,
+  each carrying on from what the share holds. `cancelAll` cancels every file waiting, under way
+  or paused in one step, so none of those waiting is started on the way. A recording is left
+  alone by all three: a channel does not wait, and one is cancelled, or stopped and kept, by name.
 - **Resume is the share's to say.** A job starts by asking the share how far the file has got
   (`ask`) and reads the source from there: a `Range` request for a file, the segment after the
   last whole one for HLS. A file the share already holds at that path and size is `Stored`

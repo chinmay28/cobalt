@@ -3,7 +3,7 @@
 import { html, useEffect, useState } from '../view.js'
 import { useApp, useNow, Button, Header, Bar } from '../ui.js'
 import { problem } from '../messages.js'
-import { isActive, summary, progressLine } from '../sizes.js'
+import { isActive, forAll, summary, progressLine } from '../sizes.js'
 
 /**
  * What is being saved, asked for again every `everyMs` while `on`: `{ jobs,
@@ -32,7 +32,9 @@ export function useTransfers(on, everyMs = 2000) {
   return { ...state, reload: () => setTurn((t) => t + 1) }
 }
 
-const mark = (job) => (job.state === 'done' ? '✓' : job.state === 'failed' ? '!' : job.kind === 'live' ? '●' : '↓')
+const mark = (job) => (job.state === 'done' ? '✓' : job.state === 'failed' ? '!' : job.state === 'paused' ? '‖' : job.kind === 'live' ? '●' : '↓')
+/** Waiting, under way or paused: there is still something to cancel. */
+const isOpen = (job) => isActive(job) || job.state === 'paused'
 
 export function Downloads({ active }) {
   const { api, nav } = useApp()
@@ -48,12 +50,16 @@ export function Downloads({ active }) {
   }
   const list = jobs ? [...jobs].reverse() : []
   // What Clear finished takes off: all that is over, but for what failed and may be tried again.
-  const finished = list.filter((j) => !isActive(j) && !(j.state === 'failed' && j.retryable)).length
+  const finished = list.filter((j) => !isOpen(j) && !(j.state === 'failed' && j.retryable)).length
+  const all = forAll(list)
   const touch = matchMedia('(pointer: coarse)').matches
 
   return html`<div class="page">
     <${Header} title="Downloads" under=${jobs ? (share ? summary(jobs) : 'Nowhere to save to yet: set SAND’s share in Settings.') : ''}>
       <span class="grow"></span>
+      ${all.pause && html`<${Button} kind="quiet" onPress=${() => act(() => api.allTransfers('pause'))}>Pause all<//>`}
+      ${all.resume && html`<${Button} kind="quiet" onPress=${() => act(() => api.allTransfers('resume'))}>Resume all<//>`}
+      ${all.cancel && html`<${Button} kind="quiet" onPress=${() => act(() => api.allTransfers('cancel'))}>Cancel all<//>`}
       ${finished > 0 && html`<${Button} kind="quiet" onPress=${() => act(() => api.clearTransfers())}>Clear finished<//>`}
     <//>
     <div class="column pad">
@@ -75,9 +81,9 @@ export function Downloads({ active }) {
           </div>
           <div class="job-buttons">
             ${isActive(job) && job.kind === 'live' && job.state === 'running' && html`<${Button} first=${index === 0} onPress=${() => act(() => api.transferAction(job.id, 'stop'))}>Stop and keep<//>`}
-            ${isActive(job) && html`<${Button} kind="quiet" first=${index === 0 && !(job.kind === 'live' && job.state === 'running')} onPress=${() => act(() => api.transferAction(job.id, 'cancel'))}>Cancel<//>`}
-            ${!isActive(job) && job.state !== 'done' && job.kind === 'file' && job.retryable && html`<${Button} first=${index === 0} onPress=${() => act(() => api.transferAction(job.id, 'retry'))}>Try again<//>`}
-            ${!isActive(job) && html`<${Button} kind="quiet" onPress=${() => act(() => api.removeTransfer(job.id))}>Remove<//>`}
+            ${isOpen(job) && html`<${Button} kind="quiet" first=${index === 0 && !(job.kind === 'live' && job.state === 'running')} onPress=${() => act(() => api.transferAction(job.id, 'cancel'))}>Cancel<//>`}
+            ${!isOpen(job) && job.state !== 'done' && job.kind === 'file' && job.retryable && html`<${Button} first=${index === 0} onPress=${() => act(() => api.transferAction(job.id, 'retry'))}>Try again<//>`}
+            ${!isOpen(job) && html`<${Button} kind="quiet" onPress=${() => act(() => api.removeTransfer(job.id))}>Remove<//>`}
           </div>
         </li>`)}
       </ul>

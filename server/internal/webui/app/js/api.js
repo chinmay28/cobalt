@@ -154,6 +154,8 @@ export class Api {
   transferAction(id, action) { return this.call('POST', `/api/transfers/${enc(id)}/${enc(action)}`, {}) }
   removeTransfer(id) { return this.call('DELETE', `/api/transfers/${enc(id)}`) }
   clearTransfers() { return this.call('POST', '/api/transfers/clear', {}) }
+  /** Does `action` ('cancel', 'pause' or 'resume') to every file it can be done to. */
+  allTransfers(action) { return this.call('POST', `/api/transfers/${enc(action)}`, {}) }
 
   /** Records a channel for `minutes` from now. Resolves with the job. */
   record(id, channel, minutes) { return this.call('POST', `/api/profiles/${enc(id)}/record`, { channel, minutes }) }

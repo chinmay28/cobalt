@@ -189,6 +189,7 @@ WebDAV share (`sand serve --webdav`), without keeping anything on the TV stick o
 4. **Downloads** (on the top bar on a TV, in the library and Settings on a phone; a **↓** and a
    count show beside it while something is being saved) shows what is under way, waiting and done, and how fast each active
    download is going, with Cancel, Try again and Remove; a recording can be stopped early and kept.
+   Pause all, Resume all and Cancel all do it to every download at once, and leave a recording alone.
 
 Files are read from the portal's stream server and sent on as they arrive, **in parts**: each part
 is held in memory, sent, and confirmed by SAND before the next. If the network drops, the app is

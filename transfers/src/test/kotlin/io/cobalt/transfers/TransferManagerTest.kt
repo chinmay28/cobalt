@@ -678,6 +678,104 @@ class TransferManagerTest {
     }
 
     @Test
+    fun `cancelling all stops every file, starts none, and leaves a recording be`() {
+        val film = bytes(640 * KIB)
+        portal.file("/one", film, slow = 32L * KIB to 25L)
+        portal.file("/two", film)
+        portal.file("/three", film)
+        portal.file("/news", bytes(4096 * KIB), type = "video/mp2t", slow = 16L * KIB to 20L, length = false)
+        val manager = manager()
+        val history = CopyOnWriteArrayList<List<TransferJob>>()
+        scopes.last().launch(Dispatchers.Unconfined) { manager.jobs.collect { history += it } }
+        val one = film("one", film.size.toLong(), at = 1)
+        manager.enqueue(listOf(one, film("two", film.size.toLong(), at = 2), film("three", film.size.toLong(), at = 3), recording("news", 500)))
+        manager.await("one") { it.sent >= 128 * KIB }
+
+        manager.cancelAll()
+        for (id in listOf("one", "two", "three")) {
+            val now = manager.jobs.value.first { it.id == id }
+            assertEquals(State.CANCELLED, now.state)
+            assertEquals(0L, now.bytesPerSecond)
+            assertTrue(now.finishedAt != null)
+        }
+        // What the share held of the one under way is dropped.
+        eventually { share.arrived(onShare(one)) == null }
+        // The recording is not a download, and goes on to its end.
+        manager.done("news")
+        eventually { !manager.active.value }
+        assertTrue(history.none { all -> all.any { it.id != "one" && it.kind == Kind.FILE && it.state == State.RUNNING } })
+        // With nothing left to cancel it does nothing.
+        manager.cancelAll()
+        assertEquals(State.DONE, manager.jobs.value.first { it.id == "news" }.state)
+
+        // Each can be tried again, as one cancelled by itself can.
+        manager.retry("one")
+        manager.done("one")
+        assertArrayEquals(film, stored(one))
+    }
+
+    @Test
+    fun `paused files wait where they are, and carry on from there when resumed`() {
+        val film = bytes(640 * KIB)
+        portal.file("/one", film, slow = 32L * KIB to 25L)
+        portal.file("/two", bytes(10 * KIB))
+        portal.file("/later", bytes(10 * KIB))
+        portal.file("/news", bytes(4096 * KIB), type = "video/mp2t", slow = 16L * KIB to 20L, length = false)
+        val store = MemoryTransferStore()
+        val manager = manager(store)
+        val one = film("one", film.size.toLong(), at = 1)
+        manager.enqueue(listOf(one, film("two", at = 2), recording("news", 300)))
+        manager.await("one") { it.sent >= 128 * KIB }
+
+        manager.pauseAll()
+        for (id in listOf("one", "two")) {
+            val now = manager.jobs.value.first { it.id == id }
+            assertEquals(State.PAUSED, now.state)
+            assertEquals(0L, now.bytesPerSecond)
+        }
+        // A channel does not wait: the recording goes on, and once it is over nothing is under way.
+        manager.done("news")
+        eventually { !manager.active.value }
+        // The share keeps what it had, and is sent no more.
+        assertTrue((share.arrived(onShare(one)) ?: 0L) >= 128 * KIB)
+        val parts = share.partSizes(onShare(one)).size
+        Thread.sleep(150)
+        assertEquals(parts, share.partSizes(onShare(one)).size)
+        // A paused job is not removed, and is written down as paused.
+        manager.remove("one")
+        eventually { store.load().filter { it.kind == Kind.FILE }.map { it.state } == listOf(State.PAUSED, State.PAUSED) }
+        // One asked for since is not paused.
+        manager.enqueue(listOf(film("later", at = 5)))
+        manager.done("later")
+        assertEquals(State.PAUSED, manager.jobs.value.first { it.id == "two" }.state)
+
+        manager.resumeAll()
+        manager.done("one")
+        manager.done("two")
+        assertArrayEquals(film, stored(one))
+        // From where it was: the front of the file was sent the once.
+        assertEquals(1, share.requests().count { it.method == "PUT" && it.path == onShare(one) && it.contentRange?.startsWith("bytes 0-") == true })
+    }
+
+    @Test
+    fun `a paused file is cancelled, and dropped from the share`() {
+        val film = bytes(640 * KIB)
+        portal.file("/one", film, slow = 32L * KIB to 25L)
+        val manager = manager()
+        val one = film("one", film.size.toLong(), at = 1)
+        manager.enqueue(listOf(one, film("two", at = 2)))
+        manager.await("one") { it.sent >= 128 * KIB }
+        manager.pauseAll()
+
+        manager.cancelAll()
+        assertEquals(listOf(State.CANCELLED, State.CANCELLED), manager.jobs.value.map { it.state })
+        eventually { share.arrived(onShare(one)) == null }
+        // Resuming finds nothing paused.
+        manager.resumeAll()
+        assertEquals(State.CANCELLED, manager.jobs.value.first { it.id == "one" }.state)
+    }
+
+    @Test
     fun `a job that failed says why, and can be tried again`() {
         val manager = manager()
         val job = film("night")

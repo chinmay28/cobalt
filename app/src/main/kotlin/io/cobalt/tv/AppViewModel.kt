@@ -983,6 +983,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearFinishedTransfers() = graph.transfers.clearFinished()
 
+    /** Gives up every file that is waiting, under way or paused. Recordings are left alone. */
+    fun cancelAllTransfers() = graph.transfers.cancelAll()
+
+    /** Sets every file that is waiting or under way aside, with what the share holds of it kept. */
+    fun pauseAllTransfers() = graph.transfers.pauseAll()
+
+    /** Has every paused file wait its turn again. */
+    fun resumeAllTransfers() = graph.transfers.resumeAll()
+
     /** Keeps the address and password, and asks the share whether they are right. */
     fun setSaveTo(url: String, password: String) {
         graph.saveTo.set(url, password)

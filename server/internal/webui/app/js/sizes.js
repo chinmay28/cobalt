@@ -35,7 +35,20 @@ const ACTIVE = new Set(['queued', 'running', 'storing'])
 /** Whether a job is still to do or under way. */
 export const isActive = (job) => ACTIVE.has(job.state)
 
-/** "1 under way at 3.2 MB/s · 3 waiting · 12 saved · 1 failed", leaving out what there is none of. */
+/**
+ * What can be done to the list as a whole: `{ pause, resume, cancel }`, each
+ * true when there is something for it. They are for files: a recording is
+ * stopped or cancelled by name, and a channel cannot be paused. Pause takes
+ * the files waiting or under way, Resume the paused ones, Cancel both.
+ */
+export function forAll(jobs) {
+  const files = jobs.filter((j) => j.kind === 'file')
+  const going = files.some(isActive)
+  const paused = files.some((j) => j.state === 'paused')
+  return { pause: going, resume: paused, cancel: going || paused }
+}
+
+/** "1 under way at 3.2 MB/s · 3 waiting · 2 paused · 12 saved · 1 failed", leaving out what there is none of. */
 export function summary(jobs) {
   const count = (...states) => jobs.filter((j) => states.includes(j.state)).length
   const rate = jobs.filter((j) => j.state === 'running').reduce((sum, j) => sum + (j.rate || 0), 0)
@@ -43,6 +56,7 @@ export function summary(jobs) {
   const parts = [
     under && `${under} under way${rate > 0 ? ` at ${speed(rate)}` : ''}`,
     count('queued') && `${count('queued')} waiting`,
+    count('paused') && `${count('paused')} paused`,
     count('done') && `${count('done')} saved`,
     count('failed') && `${count('failed')} failed`,
   ].filter(Boolean)
@@ -55,6 +69,8 @@ export function progressLine(job, now) {
   switch (job.state) {
     case 'queued':
       return job.bytes > 0 ? `Waiting · ${sent} sent so far` : 'Waiting'
+    case 'paused':
+      return job.bytes > 0 ? `Paused · ${sent} sent so far` : 'Paused'
     case 'storing':
       return 'SAND is storing it…'
     case 'done':

@@ -1125,6 +1125,141 @@ func TestACancelledJobStopsIsDroppedFromTheShareAndCanBeTriedAgain(t *testing.T)
 	same(t, data, r.stored(job))
 }
 
+func TestCancellingAllStopsEveryFileStartsNoneAndLeavesARecordingBe(t *testing.T) {
+	r := newRig(t)
+	data := randomBytes(640 * kib)
+	r.portal.file("/one", data, served{chunk: 32 * kib, every: 25 * time.Millisecond})
+	r.portal.file("/two", data)
+	r.portal.file("/three", data)
+	r.portal.file("/news", randomBytes(4096*kib), channel)
+	m := r.manager()
+	seen, stop := watch(m)
+	defer stop()
+	one := film("one", int64(len(data)), 1)
+	m.Add(one, film("two", int64(len(data)), 2), film("three", int64(len(data)), 3), recording("news", 500*time.Millisecond))
+	r.await(m, "one", func(j Job) bool { return j.Bytes >= 128*kib })
+
+	m.CancelAll()
+	for _, id := range []string{"one", "two", "three"} {
+		if now, _ := find(m, id); now.State != Cancelled || now.Rate != 0 || now.FinishedAt.IsZero() {
+			t.Errorf("cancelled with the rest, %s is %+v", id, now)
+		}
+	}
+	// What the share held of the one under way is dropped.
+	r.eventually(func() bool { _, there := r.share.Arrived(onShare(one)); return !there })
+	// The recording is not a download, and goes on to its end.
+	r.done(m, "news")
+	r.eventually(func() bool { return !m.Active() })
+	for _, jobs := range seen() {
+		for _, job := range jobs {
+			if job.ID != "one" && job.Kind == File && job.State == Running {
+				t.Fatalf("%s was started on the way to cancelling them all", job.ID)
+			}
+		}
+	}
+	// With nothing left to cancel it does nothing.
+	m.CancelAll()
+	if now, _ := find(m, "news"); now.State != Done {
+		t.Errorf("the recording is %s", now.State)
+	}
+
+	// Each can be tried again, as one cancelled by itself can.
+	m.Retry("one")
+	r.done(m, "one")
+	same(t, data, r.stored(one))
+}
+
+func TestPausedFilesWaitWhereTheyAreAndCarryOnFromThereWhenResumed(t *testing.T) {
+	r := newRig(t)
+	data := randomBytes(640 * kib)
+	r.portal.file("/one", data, served{chunk: 32 * kib, every: 25 * time.Millisecond})
+	r.portal.file("/two", randomBytes(10*kib))
+	r.portal.file("/later", randomBytes(10*kib))
+	r.portal.file("/news", randomBytes(4096*kib), channel)
+	store := MemoryStore()
+	m := r.manager(withStore(store))
+	one, two := film("one", int64(len(data)), 1), film("two", Unknown, 2)
+	m.Add(one, two, recording("news", 300*time.Millisecond))
+	r.await(m, "one", func(j Job) bool { return j.Bytes >= 128*kib })
+
+	m.PauseAll()
+	for _, id := range []string{"one", "two"} {
+		if now, _ := find(m, id); now.State != Paused || now.Rate != 0 {
+			t.Errorf("paused, %s is %+v", id, now)
+		}
+	}
+	// A channel does not wait: the recording goes on, and once it is over
+	// nothing is under way.
+	r.done(m, "news")
+	r.eventually(func() bool { return !m.Active() })
+	// The share keeps what it had, and is sent no more.
+	held, there := r.share.Arrived(onShare(one))
+	if !there || held < 128*kib {
+		t.Fatalf("paused, the share holds %d (%v)", held, there)
+	}
+	parts := len(r.share.PartSizes(onShare(one)))
+	time.Sleep(150 * time.Millisecond)
+	if now := len(r.share.PartSizes(onShare(one))); now != parts {
+		t.Errorf("%d more parts were sent after it was paused", now-parts)
+	}
+	// A paused job is neither removed nor queued a second time, and is written down as paused.
+	m.Remove("one")
+	twin := film("one-again", Unknown, 9)
+	twin.Path = one.Path
+	if again := m.Add(twin); len(again) != 0 {
+		t.Errorf("a file that is paused was queued again: %+v", again)
+	}
+	r.eventually(func() bool {
+		jobs, _ := store.Load()
+		return len(jobs) == 3 && jobs[0].State == Paused && jobs[1].State == Paused
+	})
+	// One asked for since is not paused.
+	m.Add(film("later", Unknown, 5))
+	r.done(m, "later")
+	if now, _ := find(m, "two"); now.State != Paused {
+		t.Errorf("with another file done, the paused one is %s", now.State)
+	}
+
+	m.ResumeAll()
+	r.done(m, "one")
+	r.done(m, "two")
+	same(t, data, r.stored(one))
+	// From where it was: the front of the file was sent the once.
+	fronts := 0
+	for _, req := range r.share.Requests() {
+		if req.Method == http.MethodPut && req.Path == onShare(one) && strings.HasPrefix(req.ContentRange, "bytes 0-") {
+			fronts++
+		}
+	}
+	if fronts != 1 {
+		t.Errorf("the front of the file was sent %d times", fronts)
+	}
+}
+
+func TestAPausedFileIsCancelledAndDroppedFromTheShare(t *testing.T) {
+	r := newRig(t)
+	data := randomBytes(640 * kib)
+	r.portal.file("/one", data, served{chunk: 32 * kib, every: 25 * time.Millisecond})
+	m := r.manager()
+	one := film("one", int64(len(data)), 1)
+	m.Add(one, film("two", Unknown, 2))
+	r.await(m, "one", func(j Job) bool { return j.Bytes >= 128*kib })
+	m.PauseAll()
+
+	m.CancelAll()
+	for _, id := range []string{"one", "two"} {
+		if now, _ := find(m, id); now.State != Cancelled {
+			t.Errorf("%s is %s", id, now.State)
+		}
+	}
+	r.eventually(func() bool { _, there := r.share.Arrived(onShare(one)); return !there })
+	// Resuming finds nothing paused.
+	m.ResumeAll()
+	if now, _ := find(m, "one"); now.State != Cancelled {
+		t.Errorf("resumed, the cancelled file is %s", now.State)
+	}
+}
+
 func TestAJobThatFailedSaysWhyAndCanBeTriedAgain(t *testing.T) {
 	r := newRig(t)
 	m := r.manager()

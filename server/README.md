@@ -259,6 +259,8 @@ in a pocket, and nothing is ever stored on the Pi or the phone.
    to twelve hours, or to the end of the programme on now.
 4. **Downloads** (on the rail; on a phone, the ↓ chip in the Library) shows what is under way,
    waiting and done, with *Cancel*, *Try again*, *Remove*, and *Stop and keep* for a recording.
+   *Pause all*, *Resume all* and *Cancel all* do it to every download at once, and leave a
+   recording alone.
 
 One file is sent at a time, in parts of at most 16 MiB, and picked up from the last whole part
 after a dropped network or a restart of the server. A file lands as

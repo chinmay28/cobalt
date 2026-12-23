@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bytes, speed, left, minutes, summary, progressLine, isActive } from '../app/js/sizes.js'
+import { bytes, speed, left, minutes, summary, progressLine, isActive, forAll } from '../app/js/sizes.js'
 
 test('bytes to three figures', () => {
   assert.equal(bytes(0), '0 B')
@@ -33,6 +33,7 @@ test('the list in a line, leaving out what there is none of', () => {
   assert.equal(summary([
     job({ rate: 1024 * 1024 }), job({ state: 'storing' }), job({ state: 'queued' }), job({ state: 'failed' }), job({ state: 'cancelled' }),
   ]), '2 under way at 1.00 MB/s · 1 waiting · 1 failed')
+  assert.equal(summary([job({ state: 'paused' }), job({ state: 'paused' }), job({ state: 'done' })]), '2 paused · 1 saved')
 })
 
 test('a job in a line', () => {
@@ -43,6 +44,8 @@ test('a job in a line', () => {
   assert.equal(progressLine(job({ bytes: 50 * MB, total: 200 * MB }), 0), '50.0 MB of 200 MB · starting…')
   assert.equal(progressLine(job({ bytes: 50 * MB, rate: MB }), 0), '50.0 MB · 1.00 MB/s')
   assert.equal(progressLine(job({ state: 'storing' }), 0), 'SAND is storing it…')
+  assert.equal(progressLine(job({ state: 'paused' }), 0), 'Paused')
+  assert.equal(progressLine(job({ state: 'paused', bytes: 5 * MB }), 0), 'Paused · 5.00 MB sent so far')
   assert.equal(progressLine(job({ state: 'done', bytes: 3 * MB }), 0), 'Saved · 3.00 MB')
   assert.equal(progressLine(job({ state: 'done', kind: 'live', bytes: 3 * MB }), 0), 'Recorded · 3.00 MB')
   assert.equal(progressLine(job({ state: 'failed', error: 'SAND is full' }), 0), 'SAND is full')
@@ -56,4 +59,20 @@ test('what is still to do', () => {
   assert.ok(isActive(job({ state: 'storing' })))
   assert.ok(!isActive(job({ state: 'done' })))
   assert.ok(!isActive(job({ state: 'failed' })))
+  assert.ok(!isActive(job({ state: 'paused' })))
+})
+
+test('what can be done to the whole list', () => {
+  assert.deepEqual(forAll([]), { pause: false, resume: false, cancel: false })
+  // Files waiting or under way can be paused or cancelled.
+  assert.deepEqual(forAll([job({ state: 'running' }), job({ state: 'queued' })]), { pause: true, resume: false, cancel: true })
+  assert.deepEqual(forAll([job({ state: 'storing' })]), { pause: true, resume: false, cancel: true })
+  // Paused ones can be resumed, or cancelled all the same.
+  assert.deepEqual(forAll([job({ state: 'paused' })]), { pause: false, resume: true, cancel: true })
+  assert.deepEqual(forAll([job({ state: 'paused' }), job({ state: 'queued' })]), { pause: true, resume: true, cancel: true })
+  // What is over is not counted, and nor is a recording: it is not a download.
+  assert.deepEqual(
+    forAll([job({ state: 'done' }), job({ state: 'failed' }), job({ state: 'cancelled' }), job({ kind: 'live' }), job({ kind: 'live', state: 'queued' })]),
+    { pause: false, resume: false, cancel: false },
+  )
 })

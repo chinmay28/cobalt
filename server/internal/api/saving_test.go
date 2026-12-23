@@ -1446,6 +1446,107 @@ func TestADownloadIsCancelledWhileTheShareStoresItAndBegunAgain(t *testing.T) {
 	}
 }
 
+// states is the state of every job, in the list's order.
+func (r *savingRig) states() []string {
+	r.t.Helper()
+	var out []string
+	for _, job := range r.transfers().Jobs {
+		out = append(out, job.State)
+	}
+	return out
+}
+
+func TestEveryDownloadIsPausedAndResumedAtOnce(t *testing.T) {
+	r := newSavingRig(t)
+	id := r.profile("00:1A:79:00:00:01")
+	r.setShare("")
+	series := r.named(r.items(id, map[string]string{"section": "vod"}), "Harbour Lights")
+	plan, _ := r.plan(id, map[string]any{"item": series, "under": []string{"Video club"}})
+
+	// The share takes its time over the first episode, and the rest wait.
+	r.fake.SetStoringAsks(1000)
+	r.want(http.StatusOK, "POST", "/api/plans/"+plan+"/queue", map[string]any{}, nil)
+	first := r.transfers().Jobs[0]
+	r.await(first.ID, "storing")
+
+	all := func(state string) bool {
+		states := r.states()
+		for _, s := range states {
+			if s != state {
+				return false
+			}
+		}
+		return len(states) == 8
+	}
+	r.want(http.StatusNoContent, "POST", "/api/transfers/pause", map[string]any{}, nil)
+	if !all("paused") {
+		t.Fatalf("paused, the jobs are %v", r.states())
+	}
+	// Paused is not over: it is cancelled before it is removed.
+	r.refused(http.StatusConflict, "TRANSFER_ACTIVE", "DELETE", "/api/transfers/"+first.ID, nil)
+	// Nor is it cleared, or forgotten by a restart.
+	r.want(http.StatusNoContent, "POST", "/api/transfers/clear", map[string]any{}, nil)
+	r.restart()
+	if !all("paused") {
+		t.Fatalf("after a restart, the jobs are %v", r.states())
+	}
+	// A second pause changes nothing.
+	r.want(http.StatusNoContent, "POST", "/api/transfers/pause", map[string]any{}, nil)
+
+	r.fake.SetStoringAsks(0)
+	r.want(http.StatusNoContent, "POST", "/api/transfers/resume", map[string]any{}, nil)
+	r.eventually("every episode was saved once resumed", func() bool { return all("done") })
+	if stored, _ := r.fake.File(first.Path); !bytes.Equal(stored, r.theFilm()) {
+		t.Errorf("the episode that was paused is %d bytes on the share", len(stored))
+	}
+}
+
+func TestEveryDownloadIsCancelledAtOnce(t *testing.T) {
+	r := newSavingRig(t)
+	id := r.profile("00:1A:79:00:00:01")
+	r.setShare("")
+	// With nothing to cancel, pause or resume, each does nothing.
+	for _, what := range []string{"cancel", "pause", "resume"} {
+		r.want(http.StatusNoContent, "POST", "/api/transfers/"+what, map[string]any{}, nil)
+	}
+	series := r.named(r.items(id, map[string]string{"section": "vod"}), "Harbour Lights")
+	plan, _ := r.plan(id, map[string]any{"item": series, "under": []string{"Video club"}})
+	r.fake.SetStoringAsks(1000)
+	r.want(http.StatusOK, "POST", "/api/plans/"+plan+"/queue", map[string]any{}, nil)
+	first := r.transfers().Jobs[0]
+	r.await(first.ID, "storing")
+
+	r.want(http.StatusNoContent, "POST", "/api/transfers/cancel", map[string]any{}, nil)
+	states := r.states()
+	for _, state := range states {
+		if state != "cancelled" {
+			t.Fatalf("cancelled, the jobs are %v", states)
+		}
+	}
+	if len(states) != 8 {
+		t.Fatalf("%d jobs", len(states))
+	}
+	r.eventually("the share dropped what it held", func() bool {
+		_, stored := r.fake.File(first.Path)
+		_, arriving := r.fake.Arrived(first.Path)
+		return !stored && !arriving
+	})
+
+	// Paused ones are cancelled with the rest.
+	r.want(http.StatusOK, "POST", "/api/transfers/"+first.ID+"/retry", map[string]any{}, nil)
+	r.await(first.ID, "storing")
+	r.want(http.StatusNoContent, "POST", "/api/transfers/pause", map[string]any{}, nil)
+	r.want(http.StatusNoContent, "POST", "/api/transfers/cancel", map[string]any{}, nil)
+	if job, _ := r.job(first.ID); job.State != "cancelled" {
+		t.Errorf("paused and then cancelled, it is %s", job.State)
+	}
+	// And all of them go when the list is cleared.
+	r.want(http.StatusNoContent, "POST", "/api/transfers/clear", map[string]any{}, nil)
+	if jobs := r.transfers().Jobs; len(jobs) != 0 {
+		t.Errorf("%d jobs after clearing", len(jobs))
+	}
+}
+
 func TestWhatWasUnderWayIsCarriedOnWithAfterARestart(t *testing.T) {
 	r := newSavingRig(t)
 	id := r.profile("00:1A:79:00:00:01")
