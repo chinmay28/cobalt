@@ -14,6 +14,49 @@ the version that commit builds; any other push is an ordinary commit. So a
 release commit adds its own section, with the number that commit will have on
 `main` (merge it as it is, without squashing, or the count changes).
 
+## v2026.12.44
+
+### VPS proxy
+
+**Settings → Set up VPS proxy**, in the Android app and the web app, sends
+everything Cobalt TV fetches from your portals through a server of your own,
+over SSH.
+
+- Say which VPS, add the key you are shown to it (a TV shows it as a QR code
+  too), and the app does the rest with a bar to watch: it checks that your
+  portal answers from there, installs Cobalt TV, copies your portals, starts
+  the tunnel and checks it. Debian or Ubuntu, with root or `sudo`.
+- Nothing goes round the tunnel: when it is down, things stop. *Diagnostics*
+  counts what went by the VPS and what went straight.
+- Casting is off while it is on: a Chromecast fetches the video itself.
+- Between the VPS and a portal that speaks `http` it is still `http`.
+- New, and not yet tried with every VPS or provider: some providers turn away
+  the addresses of hosting companies, which setup finds out before it installs
+  anything.
+
+### Cobalt TV in a browser
+
+A server for a Raspberry Pi, and the page it serves to a television's
+browser, a laptop or an iPhone: live TV, guide, library, search and saving to
+SAND, as in the Android app. See `server/README.md`.
+
+### Getting around
+
+- Live TV, Guide, Library and Search are one step from anywhere: along the top
+  on a TV, along the bottom on a phone.
+- **Categories** can be pinned, put in order, hidden and found by name, and
+  **Recent** lists the channels watched last.
+- **Continue watching**: films and episodes left part-way start where they
+  were left, and the episodes either side are offered, by name.
+- The guide is a **grid** on a TV, and the library a **wall of posters** where
+  the portal has them.
+
+### Fixes
+
+- The episode that was picked is the one that plays, on portals that give
+  every episode of a season the same command.
+- Episodes the portal cannot be asked for are no longer queued to fail.
+
 ## v2026.12.30
 
 ### Save to SAND
