@@ -10,6 +10,8 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketAddress
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.SocketFactory
 import kotlin.concurrent.thread
 
@@ -98,10 +100,22 @@ public class Router(private val clock: () -> Long = System::currentTimeMillis) {
     private val names = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> {
             val away = synchronized(lock) { via != null } && !atHome(hostname)
-            // Not looked up: an address nobody has (RFC 1112's class E), which
-            // only carries the name to the socket.
-            return if (away) listOf(InetAddress.getByAddress(hostname, byteArrayOf(240.toByte(), 0, 0, 1))) else Dns.SYSTEM.lookup(hostname)
+            return if (away) listOf(InetAddress.getByAddress(hostname, stand(hostname))) else Dns.SYSTEM.lookup(hostname)
         }
+
+        /**
+         * Not looked up: an address nobody has (RFC 1112's class E), which
+         * only carries the name to the socket. A different one for each host,
+         * for OkHttp takes two hosts at one address to be one server, and may
+         * send what is for one down its connection to the other.
+         */
+        private fun stand(hostname: String): ByteArray {
+            val n = stands.computeIfAbsent(hostname.lowercase()) { count.incrementAndGet() }
+            return byteArrayOf((240 + (n shr 24) % 15).toByte(), (n shr 16).toByte(), (n shr 8).toByte(), n.toByte())
+        }
+
+        private val stands = ConcurrentHashMap<String, Int>()
+        private val count = AtomicInteger()
     }
 
     private val sockets = object : SocketFactory() {
