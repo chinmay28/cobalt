@@ -295,7 +295,7 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
     }
     if (finding) {
         FindInSection(
-            state.section,
+            state,
             onFind = { text -> finding = false; browser.find(text) },
             onDismiss = { finding = false },
         )
@@ -304,7 +304,7 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
 
 /**
  * What can be done with the list on show, wherever in the section it is:
- * look for a title in the whole section, save the list, see what is saving.
+ * look for a title in the category it is in, save the list, see what is saving.
  */
 @Composable
 private fun ListActions(vm: AppViewModel, state: LibraryUi, wall: Boolean?, onFind: () -> Unit) {
@@ -329,9 +329,10 @@ private fun ListActions(vm: AppViewModel, state: LibraryUi, wall: Boolean?, onFi
     if (LocalLayout.current.compact) CobaltButton("Downloads", onClick = vm::openTransfers, style = ButtonStyle.Ghost, compact = true)
 }
 
-/** Asks what to look for in [section]; the keyboard's Done, or Find, sends it. */
+/** Asks what to look for in the category of [state]; the keyboard's Done, or Find, sends it. */
 @Composable
-private fun FindInSection(section: MediaSection, onFind: (String) -> Unit, onDismiss: () -> Unit) {
+private fun FindInSection(state: LibraryUi, onFind: (String) -> Unit, onDismiss: () -> Unit) {
+    val all = state.within == state.section.title
     var text by remember { mutableStateOf("") }
     val box = remember { FocusRequester() }
     val touch = LocalLayout.current.touch
@@ -343,14 +344,14 @@ private fun FindInSection(section: MediaSection, onFind: (String) -> Unit, onDis
         runCatching { box.requestFocus() }
     }
     Overlay(onDismiss = onDismiss, maxWidth = 520.dp) {
-        Text("Search ${section.title}", style = Cobalt.H2)
+        Text("Search ${state.within}", style = Cobalt.H2)
         TvTextField(
             "Title",
             text,
             { text = it },
             modifier = Modifier.padding(top = 12.dp),
             placeholder = if (touch) "Tap to type" else "OK to type",
-            note = "Looks through every category of ${section.title}. Back returns to this list.",
+            note = (if (all) "Looks through every category of ${state.within}." else "Looks through ${state.within} only.") + " Back returns to this list.",
             outerRequester = box,
             onDone = send,
         )

@@ -293,6 +293,29 @@ describe('with a remote, on a television', () => {
     await visible(page, '.cards .card-item').nth(4).waitFor()
   })
 
+  it('finds within the category that is open, not the whole section', async () => {
+    const group = (name) => visible(page, '.tab-library .groups .button').filter({ hasText: name })
+    await ok(page, group('Comedy'))
+    const box = visible(page, '.tab-library input.find')
+    assert.equal(await box.getAttribute('placeholder'), 'Find in Comedy')
+    // A film of another category is not found from this one.
+    await box.fill('harbour')
+    await visible(page, '.tab-library .empty').waitFor()
+    assert.match(await text(page, '.tab-library .empty'), /Nothing in Comedy matches “harbour”/)
+    await box.fill('lantern')
+    await page.waitForFunction(() => document.querySelectorAll('.tab-library .card-item').length === 1)
+    assert.match(await text(page, '.tab-library .card-item'), /A Lantern at Sea/)
+    // All is every category, and another category starts with nothing typed.
+    await ok(page, group('All'))
+    await visible(page, '.cards .card-item').nth(4).waitFor()
+    assert.equal(await visible(page, '.tab-library input.find').inputValue(), '')
+    await visible(page, '.tab-library input.find').fill('harbour')
+    await page.waitForFunction(() => document.querySelectorAll('.tab-library .card-item').length === 1)
+    assert.match(await text(page, '.tab-library .card-item'), /The Long Harbour/)
+    await visible(page, '.tab-library input.find').fill('')
+    await visible(page, '.cards .card-item').nth(4).waitFor()
+  })
+
   it('opens a series into seasons and episodes, and offers the next one at the end', async () => {
     await ok(page, visible(page, '.cards .card-item').filter({ hasText: 'Harbour Lights' }))
     await visible(page, '.rows .row-item').first().waitFor()

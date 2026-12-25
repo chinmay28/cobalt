@@ -101,14 +101,19 @@ var channels = []channel{
 	{501, "Dune FM Live", "5"},
 }
 
-type film struct{ id, name, year string }
+// A film, and the category a search finds it in: every category lists every
+// film, but a search of one looks only through its own, as a real portal's does.
+type film struct{ id, name, year, category string }
 
 var films = []film{
-	{"11", "The Long Harbour", "2019"},
-	{"12", "Salt and Iron", "2017"},
-	{"130", "A Lantern at Sea", "2022"},
-	{"14", "Northbound", "2015"},
+	{"11", "The Long Harbour", "2019", "7"},
+	{"12", "Salt and Iron", "2017", "7"},
+	{"130", "A Lantern at Sea", "2022", "8"},
+	{"14", "Northbound", "2015", "8"},
 }
+
+// seriesCategory is the category a search finds the series in.
+const seriesCategory = "7"
 
 type show struct{ title, descr string }
 
@@ -380,13 +385,15 @@ func (p *Portal) vod(q url.Values, here string) string {
 	series := `{"id":"90","name":"Harbour Lights","is_series":1,"year":"2021","genres_str":"Drama series","description":"Six lives around one harbour.","screenshot_uri":"` + posterURL("90") + `"}`
 	if search := strings.ToLower(q.Get("search")); search != "" && movie == "" {
 		var found []string
+		category := q.Get("category")
+		in := func(c string) bool { return category == "" || category == "*" || category == c }
 		if q.Get("type") == "series" {
-			if strings.Contains("harbour lights", search) {
+			if strings.Contains("harbour lights", search) && in(seriesCategory) {
 				found = append(found, series)
 			}
 		} else {
 			for _, f := range films {
-				if strings.Contains(strings.ToLower(f.name), search) {
+				if strings.Contains(strings.ToLower(f.name), search) && in(f.category) {
 					found = append(found, fmt.Sprintf(`{"id":"%s","name":"%s","year":"%s","cmd":"film%s","screenshot_uri":"%s"}`,
 						f.id, f.name, f.year, f.id, posterURL(f.id)))
 				}

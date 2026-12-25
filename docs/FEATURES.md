@@ -64,7 +64,7 @@ where it also fails a change to either app's code that neither changes this file
 | Video club, Series, Radio, Karaoke and Audio club, whichever the portal offers | yes | yes | |
 | Categories per section, pinned and hidden the same way as live TV's | yes | yes | |
 | A wall of posters or a list, the choice remembered | yes | yes | |
-| Search within the section that is open, at every level | yes | yes | |
+| Search within the category that is open, and no further; in All, the whole section | yes | yes | |
 | A series opens into its seasons and episodes | yes | yes | |
 | A film or episode left part-way starts there next time; one watched to its end is forgotten | yes | yes | |
 | Continue watching as the first category, and a mark on a title left part-way wherever it is listed | yes | yes | |
