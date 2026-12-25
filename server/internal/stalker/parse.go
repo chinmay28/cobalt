@@ -204,7 +204,7 @@ func parseMediaPage(js any, q Query, base string, page int) (Page, error) {
 				continue
 			}
 			if it, ok := parseMediaItem(o, q, base); ok {
-				out = append(out, numbered{it, episodeNumber(o)})
+				out = append(out, numbered{numberEpisodeFiles(it, episodeNumber(o)), episodeNumber(o)})
 			}
 		}
 		return out
@@ -250,6 +250,21 @@ func episodeNumber(o map[string]any) int {
 		}
 	}
 	return 0
+}
+
+// numberEpisodeFiles: some portals list an episode's files, each with a cmd
+// of its own, and still play by number: create_link asked with a file's cmd
+// alone plays the same episode, whichever file was chosen. So an episode that
+// opens into its files keeps the portal's number for it (number), its list is
+// asked for with that number, and each file of that list is asked for by it.
+func numberEpisodeFiles(it Item, number int) Item {
+	switch {
+	case it.Kind == KindEpisode && !it.Playable():
+		it.Number = number
+	case it.Parent.EpisodeID != "" && it.Playable() && it.Episode == 0:
+		it.Episode = it.Parent.EpisodeNumber
+	}
+	return it
 }
 
 // numberSharedEpisodes: some portals list a season's episodes one by one and

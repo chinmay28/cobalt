@@ -53,6 +53,11 @@ public data class MediaQuery(
     val seasonId: String? = null,
     val episodeId: String? = null,
     val albumId: String? = null,
+    /**
+     * The portal's own number for the episode [episodeId] is, where it listed
+     * one: what `create_link` is asked for along with one of the episode's files.
+     */
+    val episodeNumber: Int? = null,
 )
 
 public enum class MediaKind {
@@ -90,8 +95,10 @@ public data class MediaItem(
     val people: String? = null,
     /** An older portal's numbered episodes of a series, each asked for through this item's [cmd]. */
     val episodes: List<Int> = emptyList(),
-    /** The episode number to ask `create_link` for, on such a series. */
+    /** The episode number to ask `create_link` for: on such a series, and for a file of an episode the portal numbered. */
     val episode: Int? = null,
+    /** The portal's own number for an episode that opens into its files: the files are asked for by it, as [episode] says. */
+    val number: Int? = null,
 ) : Playable {
     override val title: String get() = name
     override val isLive: Boolean get() = section.live
@@ -119,9 +126,9 @@ public data class MediaItem(
         if (kind == MediaKind.EPISODE && episode != null) return null
         val within = parent.copy(search = null)
         return when (kind) {
-            MediaKind.SERIES -> within.copy(movieId = id, seasonId = null, episodeId = null)
-            MediaKind.SEASON -> within.copy(seasonId = id, episodeId = null)
-            MediaKind.EPISODE -> within.copy(episodeId = id)
+            MediaKind.SERIES -> within.copy(movieId = id, seasonId = null, episodeId = null, episodeNumber = null)
+            MediaKind.SEASON -> within.copy(seasonId = id, episodeId = null, episodeNumber = null)
+            MediaKind.EPISODE -> within.copy(episodeId = id, episodeNumber = number)
             MediaKind.FOLDER -> within.copy(albumId = id)
             MediaKind.PLAYABLE -> null
         }
