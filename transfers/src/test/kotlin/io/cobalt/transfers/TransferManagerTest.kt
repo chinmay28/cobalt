@@ -834,6 +834,30 @@ class TransferManagerTest {
     }
 
     @Test
+    fun `clearing what failed takes every failure and nothing else`() {
+        portal.file("/saved", bytes(10 * KIB))
+        val manager = manager(
+            links = { job ->
+                when (job.id) {
+                    "refused" -> throw IllegalStateException("portal says no")
+                    "never" -> throw Unobtainable("Queued without a cmd")
+                    else -> portal.links.link(job)
+                }
+            },
+        )
+        manager.enqueue(listOf(film("saved"), film("refused", at = 2), film("never", at = 3)))
+        manager.done("saved")
+        assertTrue(manager.failed("refused").retryable)
+        assertFalse(manager.failed("never").retryable)
+
+        manager.clearFailed()
+        assertEquals(listOf("saved"), manager.jobs.value.map { it.id })
+        // With nothing failed there is nothing to take.
+        manager.clearFailed()
+        assertEquals(listOf("saved"), manager.jobs.value.map { it.id })
+    }
+
+    @Test
     fun `no share, or one that will not have us, fails the job in plain words`() {
         portal.file("/night", bytes(10 * KIB))
         val none = manager(to = { null })

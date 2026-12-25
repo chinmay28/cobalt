@@ -54,6 +54,22 @@ class TransfersListTest {
     }
 
     @Test
+    fun `what there is to clear`() {
+        assertEquals(Clears(finished = false, failed = false), clears(emptyList()))
+        // What is waiting, under way or paused is not for clearing.
+        assertEquals(
+            Clears(finished = false, failed = false),
+            clears(listOf(job("a", State.RUNNING), job("b", State.QUEUED), job("c", State.PAUSED))),
+        )
+        assertEquals(Clears(finished = true, failed = false), clears(listOf(job("a", State.DONE))))
+        assertEquals(Clears(finished = true, failed = false), clears(listOf(job("a", State.CANCELLED))))
+        // A failure that may be tried again stays at Clear finished, and goes with Clear failed.
+        assertEquals(Clears(finished = false, failed = true), clears(listOf(job("a", State.FAILED))))
+        // One that may not goes with either.
+        assertEquals(Clears(finished = true, failed = true), clears(listOf(job("a", State.FAILED).copy(retryable = false))))
+    }
+
+    @Test
     fun `what can be done to the whole list`() {
         assertEquals(ForAll(pause = false, resume = false, cancel = false), forAll(emptyList()))
         // Files waiting or under way can be paused or cancelled.

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bytes, speed, left, minutes, summary, progressLine, isActive, forAll } from '../app/js/sizes.js'
+import { bytes, speed, left, minutes, summary, progressLine, isActive, forAll, clears } from '../app/js/sizes.js'
 
 test('bytes to three figures', () => {
   assert.equal(bytes(0), '0 B')
@@ -60,6 +60,18 @@ test('what is still to do', () => {
   assert.ok(!isActive(job({ state: 'done' })))
   assert.ok(!isActive(job({ state: 'failed' })))
   assert.ok(!isActive(job({ state: 'paused' })))
+})
+
+test('what there is to clear', () => {
+  assert.deepEqual(clears([]), { finished: false, failed: false })
+  // What is waiting, under way or paused is not for clearing.
+  assert.deepEqual(clears([job({ state: 'running' }), job({ state: 'queued' }), job({ state: 'paused' })]), { finished: false, failed: false })
+  assert.deepEqual(clears([job({ state: 'done' })]), { finished: true, failed: false })
+  assert.deepEqual(clears([job({ state: 'cancelled' })]), { finished: true, failed: false })
+  // A failure that may be tried again stays at Clear finished, and goes with Clear failed.
+  assert.deepEqual(clears([job({ state: 'failed', retryable: true })]), { finished: false, failed: true })
+  // One that may not goes with either.
+  assert.deepEqual(clears([job({ state: 'failed', retryable: false })]), { finished: true, failed: true })
 })
 
 test('what can be done to the whole list', () => {

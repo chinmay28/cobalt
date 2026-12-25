@@ -244,6 +244,14 @@ public class TransferManager internal constructor(
         change { now -> now.filterNot { it.state == State.DONE || it.state == State.CANCELLED || it.state == State.FAILED && !it.retryable } }
     }
 
+    /**
+     * Takes every job that failed off the list, those that could be tried
+     * again among them. What is done, cancelled, waiting or under way stays.
+     */
+    public fun clearFailed() {
+        change { now -> now.filterNot { it.state == State.FAILED } }
+    }
+
     // ---------------------------------------------------------------------
 
     /** Must hold [lock]. */

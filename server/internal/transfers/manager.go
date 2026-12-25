@@ -513,6 +513,12 @@ func (m *Manager) ClearFinished() {
 	})
 }
 
+// ClearFailed takes every job that failed off the list, those that could be
+// tried again among them. What is done, cancelled, waiting or under way stays.
+func (m *Manager) ClearFailed() {
+	m.drop(func(job Job) bool { return job.State == Failed })
+}
+
 // ---------------------------------------------------------------------------
 
 // drop takes the jobs gone says to off the list.
