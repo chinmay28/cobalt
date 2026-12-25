@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"reflect"
 	"strings"
 	"sync"
@@ -632,5 +633,61 @@ func TestAPlanReadIsACopy(t *testing.T) {
 	plan.Files = plan.Files[:1]
 	if again := p.Plan(); len(again.Files) != 10 || again.Files[0].Bytes != 1000 {
 		t.Errorf("the planner's own plan changed: %d files, first %d bytes", len(again.Files), again.Files[0].Bytes)
+	}
+}
+
+// A season saved whole from a portal that lists each episode with files of its
+// own, and yet chooses what to send by the series number: every file must be
+// asked for by its episode's number, when it is measured and again when it is
+// saved, or the same episode is saved under every name.
+func TestEachEpisodeOfASeasonIsAskedForByItsNumberMeasuredAndSaved(t *testing.T) {
+	var mu sync.Mutex
+	links := map[string]string{} // create_link as it was asked: the file, and the number with it
+	portal := stalker.New(
+		stalker.Config{URL: "http://h/stalker_portal/c/", Endpoint: "http://h/stalker_portal/server/load.php", Identity: stalker.Identity{MAC: "00:1A:79:00:00:01"}},
+		stalker.DoerFunc(func(_ context.Context, address string, _ map[string]string) (int, []byte, error) {
+			u, _ := url.Parse(address)
+			q := u.Query()
+			episode := q.Get("episode_id")
+			js := `{"total_items":"3","max_page_items":14,"data":[
+				{"id":"13","series_number":"3","series":["3","2","1"],"name":"Episode 3","is_episode":true},
+				{"id":"12","series_number":"2","series":["3","2","1"],"name":"Episode 2","is_episode":true},
+				{"id":"11","series_number":"1","series":["3","2","1"],"name":"Episode 1","is_episode":true}]}`
+			switch {
+			case q.Get("action") == "handshake":
+				js = `{"token":"T"}`
+			case q.Get("action") == "get_profile":
+				js = `{"id":"1","status":0}`
+			case q.Get("action") == "create_link":
+				mu.Lock()
+				links[q.Get("cmd")] = q.Get("series")
+				mu.Unlock()
+				js = `{"id":851024,"cmd":"http://stream/` + q.Get("series") + `/index.m3u8"}`
+			case episode != "" && episode != "0":
+				js = `{"total_items":"1","max_page_items":14,"data":[{"id":"f` + episode + `","series_id":"` + episode + `","name":"Hindi / 1080","is_file":true,"cmd":"/media/file_` + episode + `.mpg"}]}`
+			}
+			return 200, []byte(`{"js":` + js + `}`), nil
+		}),
+	)
+	if _, err := portal.Open(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	season := stalker.Item{Section: stalker.VOD, ID: "444101", Name: "Season 1", Kind: stalker.KindSeason, Parent: stalker.Query{Section: stalker.VOD, MovieID: "851024"}}
+	plan := planned(t, portal, OneItem(season, "Show"), stalker.VOD)
+	want := map[string]string{"/media/file_13.mpg": "3", "/media/file_12.mpg": "2", "/media/file_11.mpg": "1"}
+	if !reflect.DeepEqual(links, want) {
+		t.Fatalf("measured: asked for %v", links)
+	}
+
+	// What a transfer asks for, once the job has been kept and read back.
+	jobs := plan.Jobs("p", time.Time{}, nil)
+	links = map[string]string{}
+	for _, job := range jobs {
+		if _, err := portal.MediaStream(context.Background(), MediaItem(*job.Origin.Media)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(jobs) != 3 || !reflect.DeepEqual(links, want) {
+		t.Fatalf("saved: %d jobs asked for %v", len(jobs), links)
 	}
 }

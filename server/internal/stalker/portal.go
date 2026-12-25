@@ -500,7 +500,7 @@ func byIDCmd(item Item) string {
 // is a file's: asked about as a film, it would play some other title.
 func isFilm(item Item) bool {
 	q := item.Parent
-	return item.Section == VOD && item.Kind == KindPlayable &&
+	return item.Section == VOD && item.Kind == KindPlayable && item.Episode == 0 &&
 		q.MovieID == "" && q.SeasonID == "" && q.EpisodeID == "" && q.AlbumID == ""
 }
 
