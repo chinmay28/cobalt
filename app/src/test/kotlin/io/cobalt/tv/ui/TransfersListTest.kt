@@ -49,6 +49,12 @@ class TransfersListTest {
             ),
         )
         assertEquals("2 paused · 1 saved", summary(listOf(job("a", State.PAUSED), job("b", State.PAUSED), job("c", State.DONE))))
+        // What SAND held already, and was not sent, is counted apart.
+        assertEquals(
+            "1 saved · 2 already there",
+            summary(listOf(job("a", State.DONE), job("b", State.DONE).copy(skipped = true), job("c", State.DONE).copy(skipped = true))),
+        )
+        assertEquals("1 already there", summary(listOf(job("a", State.DONE).copy(skipped = true))))
         // Nothing measured yet: no speed is claimed.
         assertEquals("1 under way · 2 waiting", summary(listOf(job("a", State.RUNNING), job("b", State.QUEUED), job("c", State.QUEUED))))
     }

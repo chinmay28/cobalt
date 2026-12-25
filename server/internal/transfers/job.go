@@ -171,6 +171,14 @@ type Job struct {
 	Cursor string `json:"cursor,omitempty"`
 	// Origin is what the portal is asked for, each time a link is needed.
 	Origin Origin `json:"origin"`
+	// Replace has the job send the file even though the share already holds
+	// one at Path of the same length, and put it in that one's place.
+	// Without it such a file is left as it is, and the job is done with
+	// nothing sent.
+	Replace bool `json:"replace,omitempty"`
+	// Skipped is set on a job that is Done because the share already held
+	// the file, at Path and of the same length: nothing was sent.
+	Skipped bool `json:"skipped,omitempty"`
 }
 
 // Active reports whether the job is waiting or under way.

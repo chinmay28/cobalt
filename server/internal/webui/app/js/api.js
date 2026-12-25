@@ -168,7 +168,8 @@ export class Api {
   /** `{ files, bytes, sized, unknown, listing, measuring, truncated, error, folder }`. */
   plan(planId, signal) { return this.call('GET', `/api/plans/${enc(planId)}`, undefined, signal) }
   /** Queues what the plan found. Resolves with `{ queued }`. */
-  queuePlan(planId) { return this.call('POST', `/api/plans/${enc(planId)}/queue`, {}) }
+  /** Queues what a plan found. `replace` has files SAND already holds, at the same name and size, sent again. */
+  queuePlan(planId, { replace = false } = {}) { return this.call('POST', `/api/plans/${enc(planId)}/queue`, { replace }) }
   async dropPlan(planId) {
     try {
       await this.call('DELETE', `/api/plans/${enc(planId)}`)

@@ -265,6 +265,82 @@ class TransferManagerTest {
     }
 
     @Test
+    fun `a file already there is marked skipped, and one that is sent is not`() {
+        val film = bytes(100 * KIB)
+        val there = film("night", total = film.size.toLong())
+        share.put(onShare(there), film)
+        portal.file("/other", film)
+        val sent = film("other", total = film.size.toLong(), at = 2)
+        val manager = manager()
+        manager.enqueue(listOf(there, sent))
+        assertTrue(manager.done("night").skipped)
+        assertFalse(manager.done("other").skipped)
+    }
+
+    @Test
+    fun `a file already there whose length is learnt late is not sent`() {
+        val film = bytes(100 * KIB)
+        portal.file("/night", film)
+        val job = film("night")
+        share.put(onShare(job), film)
+        val manager = manager()
+        manager.enqueue(listOf(job))
+        val done = manager.done("night")
+        assertTrue(done.skipped)
+        assertEquals(film.size.toLong(), done.sent)
+        assertEquals(film.size.toLong(), done.total)
+        assertTrue(share.partSizes(onShare(job)).isEmpty())
+    }
+
+    @Test
+    fun `a file of the same name and another length is sent and replaces it`() {
+        val film = bytes(100 * KIB)
+        portal.file("/known", film)
+        portal.file("/late", film)
+        val known = film("known", total = film.size.toLong())
+        val late = film("late", at = 2)
+        share.put(onShare(known), bytes(60 * KIB))
+        share.put(onShare(late), bytes(60 * KIB))
+        val manager = manager()
+        manager.enqueue(listOf(known, late))
+        assertFalse(manager.done("known").skipped)
+        assertFalse(manager.done("late").skipped)
+        assertArrayEquals(film, stored(known))
+        assertArrayEquals(film, stored(late))
+    }
+
+    @Test
+    fun `a job that replaces sends a file that is already there`() {
+        val film = bytes(100 * KIB)
+        portal.file("/known", film)
+        portal.file("/late", film)
+        val known = film("known", total = film.size.toLong()).copy(replace = true)
+        val late = film("late", at = 2).copy(replace = true)
+        // The same length, and other bytes: only sending it makes it match.
+        share.put(onShare(known), bytes(100 * KIB, seed = 7))
+        share.put(onShare(late), bytes(100 * KIB, seed = 7))
+        val manager = manager()
+        manager.enqueue(listOf(known, late))
+        assertFalse(manager.done("known").skipped)
+        assertFalse(manager.done("late").skipped)
+        assertArrayEquals(film, stored(known))
+        assertArrayEquals(film, stored(late))
+    }
+
+    @Test
+    fun `a job that replaces is not sent twice once it is stored`() {
+        val film = bytes(100 * KIB)
+        // As the app finds it after a restart: every byte confirmed, and the
+        // share has since stored the file.
+        val job = film("night", total = film.size.toLong()).copy(replace = true, state = State.RUNNING, sent = film.size.toLong())
+        share.put(onShare(job), film)
+        val manager = manager()
+        manager.enqueue(listOf(job))
+        assertFalse(manager.done("night").skipped)
+        assertTrue(share.partSizes(onShare(job)).isEmpty())
+    }
+
+    @Test
     fun `a file all there but not yet stored waits as storing`() {
         val film = bytes(100 * KIB)
         portal.file("/night", film)

@@ -928,10 +928,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Download, on the preview: queues every file found. */
-    fun confirmDownload() {
+    /**
+     * Queues what the plan found. A file SAND already holds, with the same
+     * name and size, is skipped unless [replace] says to send it again.
+     */
+    fun confirmDownload(replace: Boolean = false) {
         val s = session ?: return
         val plan = downloadPlan.value?.takeIf { it.ready } ?: return
-        val jobs = plan.jobs(s.profile.id, System.currentTimeMillis()) { UUID.randomUUID().toString() }
+        val jobs = plan.jobs(s.profile.id, System.currentTimeMillis(), replace) { UUID.randomUUID().toString() }
         graph.transfers.enqueue(jobs)
         dismissDialog()
         showToast(if (jobs.size == 1) "Saving ${jobs.first().title} to SAND" else "Saving ${jobs.size} files to SAND")

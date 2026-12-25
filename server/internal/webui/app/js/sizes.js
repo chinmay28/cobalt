@@ -48,16 +48,22 @@ export function forAll(jobs) {
   return { pause: going, resume: paused, cancel: going || paused }
 }
 
-/** "1 under way at 3.2 MB/s · 3 waiting · 2 paused · 12 saved · 1 failed", leaving out what there is none of. */
+/**
+ * "1 under way at 3.2 MB/s · 3 waiting · 2 paused · 12 saved · 4 already there · 1 failed", leaving out
+ * what there is none of. "Already there" are the files SAND held before, which were not sent.
+ */
 export function summary(jobs) {
   const count = (...states) => jobs.filter((j) => states.includes(j.state)).length
   const rate = jobs.filter((j) => j.state === 'running').reduce((sum, j) => sum + (j.rate || 0), 0)
   const under = count('running', 'storing')
+  const skipped = jobs.filter((j) => j.state === 'done' && j.skipped).length
+  const saved = count('done') - skipped
   const parts = [
     under && `${under} under way${rate > 0 ? ` at ${speed(rate)}` : ''}`,
     count('queued') && `${count('queued')} waiting`,
     count('paused') && `${count('paused')} paused`,
-    count('done') && `${count('done')} saved`,
+    saved && `${saved} saved`,
+    skipped && `${skipped} already there`,
     count('failed') && `${count('failed')} failed`,
   ].filter(Boolean)
   return parts.length ? parts.join(' · ') : 'Nothing under way'
@@ -74,6 +80,7 @@ export function progressLine(job, now) {
     case 'storing':
       return 'SAND is storing it…'
     case 'done':
+      if (job.skipped) return `Already on SAND · ${sent}`
       return job.kind === 'live' ? `Recorded · ${sent}` : `Saved · ${sent}`
     case 'cancelled':
       return 'Cancelled'

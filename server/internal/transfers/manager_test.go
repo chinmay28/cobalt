@@ -510,6 +510,100 @@ func TestAFileTheShareAlreadyHasIsDoneWithoutAByteSent(t *testing.T) {
 	}
 }
 
+func TestAFileAlreadyThereIsMarkedSkipped(t *testing.T) {
+	r := newRig(t)
+	data := randomBytes(100 * kib)
+	job := film("night", int64(len(data)))
+	r.share.Put(onShare(job), data)
+	m := r.manager()
+	m.Add(job)
+	if done := r.done(m, "night"); !done.Skipped {
+		t.Error("a file that was there already is not marked as skipped")
+	}
+}
+
+func TestAFileThatIsSentIsNotMarkedSkipped(t *testing.T) {
+	r := newRig(t)
+	data := randomBytes(100 * kib)
+	r.portal.file("/night", data, served{})
+	m := r.manager()
+	m.Add(film("night", int64(len(data))))
+	if done := r.done(m, "night"); done.Skipped {
+		t.Error("a file that was sent is marked as skipped")
+	}
+}
+
+func TestAFileAlreadyThereWhoseLengthIsLearntLateIsNotSent(t *testing.T) {
+	r := newRig(t)
+	data := randomBytes(100 * kib)
+	r.portal.file("/night", data, served{})
+	job := film("night", Unknown)
+	r.share.Put(onShare(job), data)
+	m := r.manager()
+	m.Add(job)
+	done := r.done(m, "night")
+	if !done.Skipped || done.Bytes != int64(len(data)) || done.Total != int64(len(data)) {
+		t.Errorf("done as %+v, want skipped at %d bytes", done, len(data))
+	}
+	if parts := r.share.PartSizes(onShare(job)); len(parts) != 0 {
+		t.Errorf("parts %v were sent", parts)
+	}
+}
+
+func TestAFileOfTheSameNameAndAnotherLengthIsSentAndReplacesIt(t *testing.T) {
+	for _, total := range []int64{100 * kib, Unknown} {
+		r := newRig(t)
+		data := randomBytes(100 * kib)
+		r.portal.file("/night", data, served{})
+		job := film("night", total)
+		r.share.Put(onShare(job), randomBytes(60*kib))
+		m := r.manager()
+		m.Add(job)
+		if done := r.done(m, "night"); done.Skipped {
+			t.Errorf("total %d: skipped, with a file of another length there", total)
+		}
+		same(t, data, r.stored(job))
+	}
+}
+
+func TestAJobThatReplacesSendsAFileThatIsAlreadyThere(t *testing.T) {
+	for _, total := range []int64{100 * kib, Unknown} {
+		r := newRig(t)
+		data := randomBytes(100 * kib)
+		r.portal.file("/night", data, served{})
+		job := film("night", total)
+		job.Replace = true
+		// The same length, and other bytes: only sending it makes it match.
+		r.share.Put(onShare(job), randomBytes(100*kib))
+		m := r.manager()
+		m.Add(job)
+		done := r.done(m, "night")
+		if done.Skipped || done.Bytes != int64(len(data)) {
+			t.Errorf("total %d: done as %+v, want sent", total, done)
+		}
+		same(t, data, r.stored(job))
+	}
+}
+
+func TestAJobThatReplacesIsNotSentTwiceOnceItIsStored(t *testing.T) {
+	r := newRig(t)
+	data := randomBytes(100 * kib)
+	job := film("night", int64(len(data)))
+	job.Replace = true
+	// As the server finds it after a restart: every byte confirmed, and the
+	// share has since stored the file.
+	job.State, job.Bytes = Running, int64(len(data))
+	r.share.Put(onShare(job), data)
+	m := r.manager()
+	m.Add(job)
+	if done := r.done(m, "night"); done.Skipped {
+		t.Error("marked as skipped, though this job sent it")
+	}
+	if parts := r.share.PartSizes(onShare(job)); len(parts) != 0 {
+		t.Errorf("parts %v were sent again", parts)
+	}
+}
+
 func TestAFileAllThereButNotYetStoredWaitsAsStoring(t *testing.T) {
 	r := newRig(t)
 	data := randomBytes(100 * kib)

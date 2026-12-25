@@ -441,7 +441,10 @@ which outlives the request; the caller asks again until `Stored`. Every failure 
 - **Resume is the share's to say.** A job starts by asking the share how far the file has got
   (`ask`) and reads the source from there: a `Range` request for a file, the segment after the
   last whole one for HLS. A file the share already holds at that path and size is `Stored`
-  without a byte sent.
+  without a byte sent, and its job ends `DONE` and `skipped`. A size nobody knew when the job
+  was queued is asked after again once the source has opened and said it, before the first
+  part. A job queued to `replace` (the box in the download preview) asks without the size until
+  it has sent something itself, so the stored file is no answer and the new one takes its place.
 - **Part size** (`PartSize.choose`): about eight seconds of the measured throughput, 4 MiB
   before there is a measurement, never fewer bytes than a two-thousandth of the file, between
   1 MiB and the smaller of the share's limit and 16 MiB. A part is the unit of loss: on a slow

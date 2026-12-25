@@ -83,8 +83,12 @@ data class DownloadPlan(
      * The jobs that save this plan, in the order found. Each goes under the
      * section's folder, then its own; names that would collide in one folder
      * are numbered.
+     *
+     * A file the share already holds, at the same path and of the same size,
+     * is left as it is and its job is done with nothing sent; [replace] has
+     * every file sent and put in the old one's place.
      */
-    fun jobs(profileId: String, now: Long, newId: () -> String): List<TransferJob> {
+    fun jobs(profileId: String, now: Long, replace: Boolean = false, newId: () -> String): List<TransferJob> {
         val names = files.groupBy { it.folders }.flatMap { (_, group) ->
             val distinct = Names.distinct(group.map { Names.file(it.item) })
             group.zip(distinct)
@@ -102,6 +106,7 @@ data class DownloadPlan(
                 path = listOf(Names.safe(section.title)) + folders + "${names.getValue(file)}.$extension",
                 total = file.bytes,
                 createdAt = now,
+                replace = replace,
             )
         }
     }

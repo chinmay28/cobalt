@@ -122,6 +122,7 @@ export function SaveDialog({ what, onClose }) {
   const [state, setState] = useState({ busy: false, error: null })
   const planId = useRef(null)
   const queued = useRef(false)
+  const [replace, setReplace] = useState(false)
 
   useEffect(() => {
     if (!share || !share.url) return undefined
@@ -152,9 +153,10 @@ export function SaveDialog({ what, onClose }) {
   const download = async () => {
     setState({ busy: true, error: null })
     try {
-      const got = await api.queuePlan(planId.current)
+      const got = await api.queuePlan(planId.current, { replace })
       queued.current = true
-      nav.toast(got.queued === 1 ? 'Queued to save to SAND' : `${got.queued} files queued to save to SAND`)
+      nav.toast(got.queued === 0 ? 'Already queued to save to SAND'
+        : got.queued === 1 ? 'Queued to save to SAND' : `${got.queued} files queued to save to SAND`)
       onClose()
     } catch (error) {
       setState({ busy: false, error })
@@ -188,12 +190,19 @@ export function SaveDialog({ what, onClose }) {
       ${!plan && !failure && html`<${Spinner}>Looking…<//>`}
       <p class="muted small">Sent to SAND as it is read, in parts, by the Cobalt server; nothing is kept on this device. It carries on
         with this page closed, and picks up from the last whole part if the network drops.</p>
+      <p class="muted small">${replace
+        ? 'Every file is sent, and takes the place of one of the same name already on SAND.'
+        : 'A file SAND already has, with the same name and size, is skipped.'}</p>
       ${failure && html`<p class="field-error">${failure.title}. ${failure.body}</p>`}
       <div class="row">
         <${Button} kind="primary" first onPress=${download} disabled=${state.busy || !files.length}>
           ${files.length > 1 ? `Download ${files.length} files` : 'Download'}
         <//>
         <${Button} onPress=${onClose}>Cancel<//>
+        <${Button} kind="check" role="checkbox" aria-checked=${replace ? 'true' : 'false'}
+          onPress=${() => setReplace(!replace)} disabled=${state.busy}>
+          <span class="check-box" aria-hidden="true">${replace ? '✓' : ''}</span>Replace existing files
+        <//>
       </div>
     </div>
   <//>`

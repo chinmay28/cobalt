@@ -230,6 +230,7 @@ type jobSeen struct {
 	Bytes, Total, Rate                            int64
 	Error                                         string
 	Retryable                                     bool
+	Skipped                                       bool
 	EndsAt, CreatedAt, FinishedAt                 string
 }
 
@@ -748,6 +749,24 @@ func TestAFilmIsPlannedSizedAndSaved(t *testing.T) {
 	r.await(list.Jobs[1].ID, "done")
 	if again := len(r.fake.PartSizes("Cobalt/Video club/The Long Harbour (2019).mp4")); again != parts {
 		t.Errorf("%d parts sent for a film already there", again-parts)
+	}
+	if list = r.transfers(); !list.Jobs[1].Skipped || list.Jobs[0].Skipped {
+		t.Errorf("skipped: the first %v, the second %v; want only the second", list.Jobs[0].Skipped, list.Jobs[1].Skipped)
+	}
+
+	// Saved once more, to replace what is there: sent again.
+	plan, _ = r.plan(id, map[string]any{"item": film, "under": []string{"Video club"}})
+	r.want(http.StatusOK, "POST", "/api/plans/"+plan+"/queue", map[string]any{"replace": true}, &queued)
+	list = r.transfers()
+	if queued.Queued != 1 || len(list.Jobs) != 3 {
+		t.Fatalf("queued %d, %d jobs", queued.Queued, len(list.Jobs))
+	}
+	r.await(list.Jobs[2].ID, "done")
+	if again := len(r.fake.PartSizes("Cobalt/Video club/The Long Harbour (2019).mp4")); again <= parts {
+		t.Error("nothing was sent for a film that was to be replaced")
+	}
+	if list = r.transfers(); list.Jobs[2].Skipped {
+		t.Error("a film that was sent again is marked as skipped")
 	}
 }
 

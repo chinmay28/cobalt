@@ -173,7 +173,7 @@ func (s *Saving) log(m string) {
 //	POST   /api/profiles/{id}/record        record {channel, minutes} from now
 //	POST   /api/profiles/{id}/plans         work out what saving {item, under} or {query, title, under} holds: {id}
 //	GET    /api/plans/{id}                  how far that has got
-//	POST   /api/plans/{id}/queue            queue what it found: {queued}
+//	POST   /api/plans/{id}/queue            queue what it found, {replace} to send again what the share already holds: {queued}
 //	DELETE /api/plans/{id}                  done with it
 func (s *Saving) Routes(mux *http.ServeMux, guard func(http.HandlerFunc) http.HandlerFunc) {
 	if guard == nil {
@@ -365,6 +365,9 @@ type transferView struct {
 	Rate      int64  `json:"rate"`
 	Error     string `json:"error"`
 	Retryable bool   `json:"retryable"`
+	// Skipped is true for a job that is done with nothing sent: the share
+	// already held the file, at that path and of that length.
+	Skipped bool `json:"skipped"`
 	// The times are RFC 3339, to the millisecond; those not set are left out.
 	EndsAt     *time.Time `json:"endsAt,omitempty"`
 	CreatedAt  time.Time  `json:"createdAt"`
@@ -382,7 +385,7 @@ func viewOf(job transfers.Job) transferView {
 	v := transferView{
 		ID: job.ID, Profile: job.Profile, Kind: job.Kind, State: job.State, Title: job.Title,
 		Folder: job.Folder, Path: job.Path, Bytes: job.Bytes, Total: job.Total, Rate: job.Rate,
-		Error: job.Error, Retryable: job.Retryable,
+		Error: job.Error, Retryable: job.Retryable, Skipped: job.Skipped,
 		EndsAt: at(job.EndsAt), FinishedAt: at(job.FinishedAt),
 		CreatedAt: job.CreatedAt.UTC().Truncate(time.Millisecond),
 	}
@@ -752,6 +755,10 @@ func (s *Saving) getPlan(w http.ResponseWriter, r *http.Request) {
 
 // queuePlan queues what a plan found, once it has found it all, and is done
 // with the plan. Sizes not asked yet are found out as each file is saved.
+//
+// A file the share already holds, at the same path and of the same size, is
+// left as it is and its job is done with nothing sent; {"replace": true} has
+// every file sent and put in the old one's place.
 func (s *Saving) queuePlan(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	profile, planner, ok := s.plans.get(id)
@@ -760,6 +767,12 @@ func (s *Saving) queuePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.configured(w) {
+		return
+	}
+	var body struct {
+		Replace bool `json:"replace"`
+	}
+	if !read(w, r, &body) {
 		return
 	}
 	select {
@@ -771,6 +784,9 @@ func (s *Saving) queuePlan(w http.ResponseWriter, r *http.Request) {
 	if len(jobs) == 0 {
 		fail(w, http.StatusConflict, "NOTHING_TO_SAVE", "there is nothing here to save")
 		return
+	}
+	for i := range jobs {
+		jobs[i].Replace = body.Replace
 	}
 	added := s.manager.Add(jobs...)
 	s.plans.drop(id)

@@ -73,6 +73,14 @@ public data class TransferJob(
     val endsAt: Long? = null,
     val finishedAt: Long? = null,
     val retryable: Boolean = true,
+    /**
+     * Send the file even though the share already holds one at [path] of the
+     * same length, and put it in that one's place. Without it such a file is
+     * left as it is, and the job is done with nothing sent.
+     */
+    val replace: Boolean = false,
+    /** Done because the share already held the file, at [path] and of the same length: nothing was sent. */
+    val skipped: Boolean = false,
 ) {
     /** Waiting or under way: something the app must stay alive for. */
     val active: Boolean get() = state == State.QUEUED || state == State.RUNNING || state == State.STORING

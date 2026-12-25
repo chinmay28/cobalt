@@ -47,6 +47,10 @@ internal class Transfer(
     /** What the last parts managed end to end: what the next part's size goes by. */
     private var pace: Long? = null
 
+    /** Set once the share turned out to hold the file already, at this path and length, before this job sent any of it. */
+    var skipped: Boolean = false
+        private set
+
     /** The share lost a file that was all there. Thrown to begin it again. */
     private class Lost : Exception()
 
@@ -92,8 +96,17 @@ internal class Transfer(
 
         // Where the share is. Asked with the length, a file that is already
         // stored says so, and one that is all there gets stored.
-        val asked = patiently { client.ask(path, total) }
-        if (asked is PartAnswer.Stored) return total ?: sent
+        //
+        // A job that replaces what is there asks without the length, until
+        // it has sent something itself: the share then says only how much of
+        // this upload it holds, and a file stored there before is no answer.
+        val first = total.takeUnless { job.replace && sent == 0L }
+        val asked = patiently { client.ask(path, first) }
+        if (asked is PartAnswer.Stored) {
+            // Stored with nothing sent: it was there before this job began.
+            skipped = sent == 0L
+            return total ?: sent
+        }
         var at = (asked as PartAnswer.At).offset
 
         if (live) {
@@ -111,6 +124,16 @@ internal class Transfer(
             total = source.total
             // A different length is a different file: none of the old one is any use.
             if (at > 0 && known != null && total != null && known != total) at = source.start(0, null)
+            // A length nobody knew when the share was first asked is known now
+            // the source has opened. Ask again with it, before a byte is sent:
+            // a file the share already holds at that length is not sent again.
+            val learnt = total
+            if (known == null && learnt != null && at == 0L && sent == 0L && !job.replace) {
+                if (patiently { client.ask(path, learnt) } is PartAnswer.Stored) {
+                    skipped = true
+                    return learnt
+                }
+            }
         }
         landed(at, State.RUNNING)
 

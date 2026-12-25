@@ -51,6 +51,9 @@ type transfer struct {
 	// pace is what the last parts managed end to end: what the next part's
 	// size goes by. 0 before any.
 	pace int64
+	// skipped is set once the share turned out to hold the file already, at
+	// this path and length, before this job had sent any of it.
+	skipped bool
 }
 
 func newTransfer(e env, job Job, client *webdav.Client, src source, endsAt func() time.Time, m *meter,
@@ -133,15 +136,25 @@ func (t *transfer) once(ctx context.Context) (int64, error) {
 
 	// Where the share is. Asked with the length, a file that is already
 	// stored says so, and one that is all there gets stored.
+	//
+	// A job that replaces what is there asks without the length, until it
+	// has sent something itself: the share then says only how much of this
+	// upload it holds, and a file stored there before is no answer.
+	first := t.total
+	if t.job.Replace && t.sent == 0 {
+		first = Unknown
+	}
 	var asked webdav.Progress
 	err = t.patiently(ctx, func() (err error) {
-		asked, err = t.client.Ask(ctx, t.path, t.total)
+		asked, err = t.client.Ask(ctx, t.path, first)
 		return err
 	})
 	if err != nil {
 		return 0, err
 	}
 	if asked.Stored {
+		// Stored with nothing sent: it was there before this job began.
+		t.skipped = t.sent == 0
 		if t.total >= 0 {
 			return t.total, nil
 		}
@@ -198,6 +211,23 @@ func (t *transfer) once(ctx context.Context) (int64, error) {
 		if at > 0 && known >= 0 && t.total >= 0 && known != t.total {
 			if at, err = t.src.start(ctx, 0, ""); err != nil {
 				return 0, err
+			}
+		}
+		// A length nobody knew when the share was first asked is known now
+		// the source has opened. Ask again with it, before a byte is sent: a
+		// file the share already holds at that length is not sent again.
+		if known < 0 && t.total >= 0 && at == 0 && t.sent == 0 && !t.job.Replace {
+			var held webdav.Progress
+			err = t.patiently(ctx, func() (err error) {
+				held, err = t.client.Ask(ctx, t.path, t.total)
+				return err
+			})
+			if err != nil {
+				return 0, err
+			}
+			if held.Stored {
+				t.skipped = true
+				return t.total, nil
 			}
 		}
 	}

@@ -84,6 +84,26 @@ class PhoneSaveTest : AppScenario() {
             share.file("/Media/Video club/The Long Harbour (2019).mp4"),
         )
         back()
+
+        // Saved again as it is: SAND has it already, and nothing is sent.
+        longPress("The Long Harbour")
+        rule.waitUntil(10_000) { vm.dialog == SaveDialog.Download }
+        rule.waitUntil(20_000) { vm.downloadPlan.value?.let { it.ready && !it.measuring } == true }
+        waitForText("☐ Replace existing files")
+        tap("Download")
+        rule.waitUntil(30_000) { vm.transfers.value.size == 2 && vm.transfers.value.all { it.state == State.DONE } }
+        assertEquals(1, vm.transfers.value.count { it.skipped })
+
+        // With the box ticked it is sent again.
+        longPress("The Long Harbour")
+        rule.waitUntil(10_000) { vm.dialog == SaveDialog.Download }
+        rule.waitUntil(20_000) { vm.downloadPlan.value?.let { it.ready && !it.measuring } == true }
+        tap("☐ Replace existing files")
+        waitForText("☑ Replace existing files")
+        tap("Download")
+        rule.waitUntil(120_000) { vm.transfers.value.size == 3 && vm.transfers.value.all { it.state == State.DONE } }
+        assertEquals(1, vm.transfers.value.count { it.skipped })
+        assertEquals(1, vm.transfers.value.count { it.replace })
         back()
         rule.waitUntil(10_000) { vm.screen == Screen.Browse }
 

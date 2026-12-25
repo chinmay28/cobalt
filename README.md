@@ -197,7 +197,8 @@ killed or the device restarts, the transfer asks SAND how far the file got and c
 last whole part; the part that was cut off is discarded and sent again. The part size follows the
 link (about eight seconds of it, between 1 and 16 MiB), so a slow link repeats little and a fast one
 wastes no round trips. A file SAND already holds at the same path and size is not sent again, so
-saving a folder twice only fetches what is new.
+saving a folder twice only fetches what is new; it is listed as already there. Tick *Replace
+existing files* when downloading to have every file sent again, in place of the one there.
 
 Saving carries on **with the app closed**: a foreground service keeps the process, the CPU and the
 Wi-Fi up, shows progress in a notification, and keeps the portal session alive. Films go one at a

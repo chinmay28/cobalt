@@ -235,7 +235,7 @@ object TransferText {
             State.QUEUED -> if (job.sent > 0) "Waiting · ${Sizes.bytes(job.sent)} saved so far" else "Waiting"
             State.PAUSED -> if (job.sent > 0) "Paused · ${Sizes.bytes(job.sent)} saved so far" else "Paused"
             State.STORING -> "Being stored on SAND · ${Sizes.bytes(job.sent)}"
-            State.DONE -> "Saved · ${Sizes.bytes(job.sent)}"
+            State.DONE -> if (job.skipped) "Already on SAND · ${Sizes.bytes(job.sent)}" else "Saved · ${Sizes.bytes(job.sent)}"
             State.CANCELLED -> "Cancelled"
             State.FAILED -> job.error ?: "Failed"
             State.RUNNING -> listOfNotNull(

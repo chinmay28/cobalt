@@ -108,6 +108,7 @@ where it also fails a change to either app's code that neither changes this file
 | Downloads: under way, waiting and done, how fast, cancel, try again, remove, stop a recording and keep it | yes | yes | |
 | Pause all, Resume all and Cancel all, for every download at once; a recording is left alone | yes | yes | |
 | Sent in parts and carried on after a dropped network or a restart; what the share already has is not sent again | yes | yes | |
+| A file the share already holds, with the same name and size, is skipped and listed as already there; *Replace existing files*, ticked when downloading, sends it again | yes | yes | A film that comes in segments (HLS) has no size to compare, and is always sent. |
 | Carries on with the app closed | yes | yes | On the web it is the server that fetches and sends, so the page can be closed and the phone put away. |
 
 ## The device in hand

@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -19,6 +20,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,6 +92,7 @@ private fun DownloadPreview(vm: AppViewModel, plan: DownloadPlan) {
     val saveTo by vm.saveTo.collectAsState()
     val download = remember { FocusRequester() }
     val cancel = remember { FocusRequester() }
+    var replace by remember { mutableStateOf(false) }
     Overlay(onDismiss = vm::dismissDialog) {
         Kicker("Save to SAND")
         Text(plan.title, style = Cobalt.H1, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
@@ -124,20 +131,45 @@ private fun DownloadPreview(vm: AppViewModel, plan: DownloadPlan) {
             style = Cobalt.Small,
             modifier = Modifier.padding(top = 10.dp),
         )
+        Text(replaceNote(replace), style = Cobalt.Small, modifier = Modifier.padding(top = 10.dp))
 
-        Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // The box wraps under the buttons where a phone has no room for it beside them.
+        FlowRow(
+            Modifier.padding(top = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             CobaltButton(
                 if (plan.files.size > 1) "Download ${plan.files.size} files" else "Download",
-                onClick = vm::confirmDownload,
+                onClick = { vm.confirmDownload(replace) },
                 style = ButtonStyle.Primary,
                 enabled = plan.ready,
                 modifier = Modifier.focusRequester(download),
             )
             CobaltButton("Cancel", onClick = vm::dismissDialog, modifier = Modifier.focusRequester(cancel))
+            CobaltButton(
+                replaceLabel(replace),
+                onClick = { replace = !replace },
+                modifier = Modifier.semantics {
+                    role = Role.Checkbox
+                    toggleableState = if (replace) ToggleableState.On else ToggleableState.Off
+                },
+            )
         }
     }
     FocusOn(if (plan.ready) download else cancel, key = plan.ready)
 }
+
+/** The box that has files SAND already holds sent again: ticked or not, at the end of the row. */
+internal fun replaceLabel(replace: Boolean): String = (if (replace) "☑" else "☐") + " Replace existing files"
+
+/** What becomes of a file SAND already has, as the box stands. */
+internal fun replaceNote(replace: Boolean): String =
+    if (replace) {
+        "Every file is sent, and takes the place of one of the same name already on SAND."
+    } else {
+        "A file SAND already has, with the same name and size, is skipped."
+    }
 
 private const val SHOWN = 4
 

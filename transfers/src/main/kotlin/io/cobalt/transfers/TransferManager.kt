@@ -225,7 +225,7 @@ public class TransferManager internal constructor(
     public fun retry(id: String) {
         edit(id) {
             if (it.state != State.FAILED && it.state != State.CANCELLED || !it.retryable) return@edit null
-            it.copy(state = State.QUEUED, error = null, finishedAt = null, bytesPerSecond = 0)
+            it.copy(state = State.QUEUED, error = null, finishedAt = null, bytesPerSecond = 0, skipped = false)
         }
         schedule()
     }
@@ -313,15 +313,16 @@ public class TransferManager internal constructor(
                     }
                 }
             }
+            val transfer = Transfer(job, WebDavClient(to, shareHttp), source, timing, clock, endsAt::get, meter, log, { speed(id, it) }) {
+                progress(id, it)
+            }
             val length = try {
-                Transfer(job, WebDavClient(to, shareHttp), source, timing, clock, endsAt::get, meter, log, { speed(id, it) }) {
-                    progress(id, it)
-                }.run()
+                transfer.run()
             } finally {
                 synchronized(lock) { recorders.remove(id) }
                 source.close()
             }
-            end(id) { it.copy(state = State.DONE, sent = length, total = length, error = null) }
+            end(id) { it.copy(state = State.DONE, sent = length, total = length, error = null, skipped = transfer.skipped) }
         } catch (e: CancellationException) {
             // Cancelled by hand, the share is told to drop it. Stopped with the
             // app, it is left as it is, to be carried on with next time.

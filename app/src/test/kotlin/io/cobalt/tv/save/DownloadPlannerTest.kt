@@ -100,6 +100,9 @@ class DownloadPlannerTest {
         assertEquals(Kind.FILE, job.kind)
         assertEquals(listOf("Video club", "Film 3 (2003).mkv"), job.path)
         assertEquals(3000L, job.total)
+        // What the share already has is skipped, unless the plan is queued to replace it.
+        assertFalse(job.replace)
+        assertTrue(plan.jobs("p1", now = 77, replace = true) { "id" }.all { it.replace })
         assertEquals("p1", job.profileId)
         assertEquals(77, job.createdAt)
         assertEquals(Origin.Media("VOD", "f3", "Film 3", "film3", "PLAYABLE"), job.origin)

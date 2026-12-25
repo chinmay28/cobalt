@@ -137,15 +137,20 @@ internal fun forAll(jobs: List<TransferJob>): ForAll {
     return ForAll(pause = going, resume = paused, cancel = going || paused)
 }
 
-/** "1 under way · 3 waiting · 2 paused · 12 saved · 1 failed", leaving out what there is none of. */
+/**
+ * "1 under way · 3 waiting · 2 paused · 12 saved · 4 already there · 1 failed", leaving out what there is
+ * none of. "Already there" are the files SAND held before, which were not sent.
+ */
 internal fun summary(jobs: List<TransferJob>): String {
     fun count(vararg states: State) = jobs.count { it.state in states }
     val speed = jobs.filter { it.state == State.RUNNING }.sumOf { it.bytesPerSecond }
+    val skipped = jobs.count { it.state == State.DONE && it.skipped }
     val parts = listOfNotNull(
         count(State.RUNNING, State.STORING).takeIf { it > 0 }?.let { "$it under way" + if (speed > 0) " at ${Sizes.speed(speed)}" else "" },
         count(State.QUEUED).takeIf { it > 0 }?.let { "$it waiting" },
         count(State.PAUSED).takeIf { it > 0 }?.let { "$it paused" },
-        count(State.DONE).takeIf { it > 0 }?.let { "$it saved" },
+        (count(State.DONE) - skipped).takeIf { it > 0 }?.let { "$it saved" },
+        skipped.takeIf { it > 0 }?.let { "$it already there" },
         count(State.FAILED).takeIf { it > 0 }?.let { "$it failed" },
     )
     return if (parts.isEmpty()) "Nothing under way" else parts.joinToString(" · ")

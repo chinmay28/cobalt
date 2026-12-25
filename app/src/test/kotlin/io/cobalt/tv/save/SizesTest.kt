@@ -67,6 +67,7 @@ class SizesTest {
         assertEquals("Waiting · 12 MB saved so far", TransferText.progress(job(State.QUEUED, sent = 12L shl 20), 0))
         assertEquals("Being stored on SAND · 1.4 GB", TransferText.progress(job(State.STORING, sent = 1_503_238_553), 0))
         assertEquals("Saved · 1.4 GB", TransferText.progress(job(State.DONE, sent = 1_503_238_553), 0))
+        assertEquals("Already on SAND · 1.4 GB", TransferText.progress(job(State.DONE, sent = 1_503_238_553).copy(skipped = true), 0))
         assertEquals("SAND did not answer", TransferText.progress(job(State.FAILED, error = "SAND did not answer"), 0))
 
         val recording = job(State.RUNNING, kind = Kind.LIVE, sent = 90L shl 20, speed = 500_000, endsAt = 60 * 60_000L)

@@ -57,7 +57,8 @@ type Options struct {
 //     changes, so a new Manager over the same store carries on where the
 //     last one stopped. How much of a file the share holds is asked of the
 //     share, not remembered: a file it already holds at that path and size
-//     is done without a byte sent.
+//     is done without a byte sent, and marked Skipped, unless the job says
+//     to Replace it.
 //   - Every method returns at once and none fails; the work happens on
 //     goroutines of the manager's own, and a job that cannot go on ends as
 //     Failed with a line saying why.
@@ -489,7 +490,7 @@ func (m *Manager) Retry(id string) {
 	if i := m.index(id); i >= 0 {
 		job := &m.jobs[i]
 		if (job.State == Failed || job.State == Cancelled) && job.Retryable {
-			job.State, job.Error, job.FinishedAt, job.Rate = Queued, "", time.Time{}, 0
+			job.State, job.Error, job.FinishedAt, job.Rate, job.Skipped = Queued, "", time.Time{}, 0, false
 			m.dirty()
 			m.changed()
 		}
@@ -647,7 +648,7 @@ func (m *Manager) work(ctx context.Context, id string, w *worker) {
 	m.mu.Unlock()
 
 	to, have := m.shares.Share()
-	length, err := m.transfer(ctx, job, to, have, w)
+	length, skipped, err := m.transfer(ctx, job, to, have, w)
 
 	// Cancelled by hand, the share is told to drop it. Stopped with the
 	// server, it is left as it is, to be carried on with next time.
@@ -668,7 +669,7 @@ func (m *Manager) work(ctx context.Context, id string, w *worker) {
 	ended := m.end(id, func(job *Job) {
 		switch {
 		case err == nil:
-			job.State, job.Bytes, job.Total, job.Error = Done, length, length, ""
+			job.State, job.Bytes, job.Total, job.Error, job.Skipped = Done, length, length, "", skipped
 		case errors.As(err, &gaveUp):
 			job.State, job.Error, job.Retryable = Failed, gaveUp.message, gaveUp.again
 		case errors.As(err, &refused):
@@ -693,18 +694,19 @@ func (m *Manager) cancelled(id string) bool {
 }
 
 // transfer does a job's work, and returns the file's length once it is
-// stored. A panic along the way fails the one job, not the server.
-func (m *Manager) transfer(ctx context.Context, job Job, to webdav.Share, have bool, w *worker) (length int64, err error) {
+// stored, and whether that was with nothing sent, the share holding the file
+// already. A panic along the way fails the one job, not the server.
+func (m *Manager) transfer(ctx context.Context, job Job, to webdav.Share, have bool, w *worker) (length int64, skipped bool, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("%v", r)
 		}
 	}()
 	if !have {
-		return 0, fail("SAND is not set up. Add its address in Settings.")
+		return 0, false, fail("SAND is not set up. Add its address in Settings.")
 	}
 	if len(pathNames(job.Path)) == 0 {
-		return 0, &failed{message: "This was queued with no name to save it under", again: false}
+		return 0, false, &failed{message: "This was queued with no name to save it under", again: false}
 	}
 	began := m.env.now()
 	meter := newMeter(func() int64 { return m.env.now().Sub(began).Milliseconds() })
@@ -741,7 +743,8 @@ func (m *Manager) transfer(ctx context.Context, job Job, to webdav.Share, have b
 	t := newTransfer(m.env, job, webdav.New(to, m.share), src, endsAt, meter,
 		func(rate int64) { m.speed(job.ID, rate) },
 		func(p progress) { m.progress(job.ID, p) })
-	return t.run(ctx)
+	length, err = t.run(ctx)
+	return length, t.skipped, err
 }
 
 // discard has the share drop what it holds of job. Best effort: an upload

@@ -33,6 +33,8 @@ test('the list in a line, leaving out what there is none of', () => {
   assert.equal(summary([
     job({ rate: 1024 * 1024 }), job({ state: 'storing' }), job({ state: 'queued' }), job({ state: 'failed' }), job({ state: 'cancelled' }),
   ]), '2 under way at 1.00 MB/s · 1 waiting · 1 failed')
+  assert.equal(summary([job({ state: 'done' }), job({ state: 'done', skipped: true }), job({ state: 'done', skipped: true })]), '1 saved · 2 already there')
+  assert.equal(summary([job({ state: 'done', skipped: true })]), '1 already there')
   assert.equal(summary([job({ state: 'paused' }), job({ state: 'paused' }), job({ state: 'done' })]), '2 paused · 1 saved')
 })
 
@@ -48,6 +50,7 @@ test('a job in a line', () => {
   assert.equal(progressLine(job({ state: 'paused', bytes: 5 * MB }), 0), 'Paused · 5.00 MB sent so far')
   assert.equal(progressLine(job({ state: 'done', bytes: 3 * MB }), 0), 'Saved · 3.00 MB')
   assert.equal(progressLine(job({ state: 'done', kind: 'live', bytes: 3 * MB }), 0), 'Recorded · 3.00 MB')
+  assert.equal(progressLine(job({ state: 'done', bytes: 3 * MB, skipped: true }), 0), 'Already on SAND · 3.00 MB')
   assert.equal(progressLine(job({ state: 'failed', error: 'SAND is full' }), 0), 'SAND is full')
   assert.equal(progressLine(job({ state: 'failed' }), 0), 'It could not be saved')
   const ends = '2026-12-21T21:00:00Z'
