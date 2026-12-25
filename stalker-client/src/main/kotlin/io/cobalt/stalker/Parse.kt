@@ -100,7 +100,7 @@ internal object Parse {
     /** A page of a media list: `{data: [...]}`, each entry read for what it is. */
     fun mediaPage(js: JsonElement, query: MediaQuery, base: String, page: Int = 1): MediaPage {
         fun read(list: List<JsonElement>): List<Pair<MediaItem, Int?>> =
-            list.mapNotNull { it.obj() }.mapNotNull { o -> mediaItem(o, query, base)?.let { it to episodeNumber(o) } }
+            list.mapNotNull { it.obj() }.mapNotNull { o -> mediaItem(o, query, base)?.let { numberEpisodeFiles(it, episodeNumber(o)) to episodeNumber(o) } }
         // Most send {data: [...]}; a few send the list bare.
         js.arr()?.let { list ->
             return MediaPage(numberSharedEpisodes(read(list), firstPlace = 1), total = list.size, pageSize = null)
@@ -119,6 +119,19 @@ internal object Parse {
     /** The number a portal gives an episode it lists, under whichever name it uses; null if it gives none. */
     private fun episodeNumber(o: JsonObject): Int? =
         listOf("series_number", "episode_number", "episode_num", "episode").firstNotNullOfOrNull { o.int(it) }?.takeIf { it > 0 }
+
+    /**
+     * Some portals list an episode's files, each with a cmd of its own, and
+     * still play by number: `create_link` asked with a file's cmd alone plays
+     * the same episode, whichever file was chosen. So an episode that opens
+     * into its files keeps the portal's [number] for it, its list is asked for
+     * with that number, and each file of that list is asked for by it.
+     */
+    internal fun numberEpisodeFiles(item: MediaItem, number: Int?): MediaItem = when {
+        item.kind == MediaKind.EPISODE && !item.playable -> item.copy(number = number)
+        item.parent.episodeId != null && item.playable && item.episode == null -> item.copy(episode = item.parent.episodeNumber)
+        else -> item
+    }
 
     /**
      * Some portals list a season's episodes one by one and give every one of

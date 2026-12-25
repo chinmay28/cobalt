@@ -115,7 +115,7 @@ export function Items({ items, posters, onChoose, onHold, onLook, onEnd, left, f
         <button type="button" class=${`button ${posters ? 'card-item' : 'row-item'}`} data-focus=${first && index === 0 ? 'first' : ''}
           data-index=${index} onClick=${() => onChoose(item)} ...${onHold ? held(() => onHold(item)) : {}}>
           ${posters && html`<${Picture} cls="poster" src=${item.poster} fallback=${item.name} />`}
-          ${!posters && item.episodeNumber > 0 && html`<span class="channel-number">${item.episodeNumber}</span>`}
+          ${!posters && item.episodeNumber > 0 && !(item.parent && item.parent.episode) && html`<span class="channel-number">${item.episodeNumber}</span>`}
           <span class="item-text">
             <strong class="clamp">${item.name}</strong>
             <span class="muted small">${[facts(item), begun && begun.lengthMs > 0 && remaining(begun.positionMs, begun.lengthMs)].filter(Boolean).join(' · ') || (item.plays ? '' : 'Opens')}</span>

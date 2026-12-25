@@ -48,7 +48,7 @@ func (l *fakeLibrary) Items(ctx context.Context, q stalker.Query, page int) (sta
 	case q.EpisodeID != "":
 		if page == 1 {
 			for _, way := range []string{"HD", "SD"} {
-				items = append(items, stalker.Item{Section: q.Section, ID: q.EpisodeID + "-" + way, Name: way, Cmd: "cmd-" + way, Kind: stalker.KindPlayable, Parent: q})
+				items = append(items, stalker.Item{Section: q.Section, ID: q.EpisodeID + "-" + way, Name: way, Cmd: "cmd-" + way, Kind: stalker.KindPlayable, Parent: q, Episode: q.EpisodeNumber})
 			}
 		}
 	case q.SeasonID != "":
@@ -285,6 +285,17 @@ func TestNumberedEpisodesAndAnEpisodesFiles(t *testing.T) {
 	jobs = planned(t, library(4), OneItem(holder, "Harbour Lights", "Season 1"), stalker.Series).Jobs("p", time.Time{}, nil)
 	if len(jobs) != 1 || jobs[0].Path != "Series/Harbour Lights/Season 1/Episode 7.mp4" || jobs[0].Origin.Media.ID != "7-HD" || jobs[0].Title != "Episode 7" {
 		t.Errorf("an episode's files: %q, %+v", paths(jobs), jobs)
+	}
+	if jobs[0].Origin.Media.Episode != 0 {
+		t.Errorf("an episode with no number of its own is asked for by %d", jobs[0].Origin.Media.Episode)
+	}
+	// Where the portal numbered the episode, its file is asked for by that
+	// number each time the job needs a link: the file's cmd alone would save
+	// the same episode whichever was chosen.
+	holder.Number = 7
+	jobs = planned(t, library(4), OneItem(holder, "Harbour Lights", "Season 1"), stalker.Series).Jobs("p", time.Time{}, nil)
+	if len(jobs) != 1 || jobs[0].Origin.Media.Episode != 7 || MediaItem(*jobs[0].Origin.Media).Episode != 7 {
+		t.Errorf("a numbered episode's file: %+v", jobs)
 	}
 
 	// A list already in hand, as the numbered episodes on show are.

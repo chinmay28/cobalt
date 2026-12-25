@@ -75,7 +75,11 @@ type Query struct {
 	MovieID    string  `json:"movie,omitempty"`
 	SeasonID   string  `json:"season,omitempty"`
 	EpisodeID  string  `json:"episode,omitempty"`
-	AlbumID    string  `json:"album,omitempty"`
+	// EpisodeNumber is the portal's own number for the episode EpisodeID is,
+	// where it listed one: what create_link is asked for along with one of
+	// the episode's files. 0 for none.
+	EpisodeNumber int    `json:"episodeNumber,omitempty"`
+	AlbumID       string `json:"album,omitempty"`
 }
 
 // ItemKind is what choosing an item does.
@@ -115,8 +119,12 @@ type Item struct {
 	// Episodes are an older portal's numbered episodes of a series, each asked
 	// for through this item's Cmd.
 	Episodes []int `json:"episodes,omitempty"`
-	// Episode is the number to ask create_link for, on such a series; 0 for none.
+	// Episode is the number to ask create_link for: on such a series, and
+	// for a file of an episode the portal numbered; 0 for none.
 	Episode int `json:"episodeNumber,omitempty"`
+	// Number is the portal's own number for an episode that opens into its
+	// files: the files are asked for by it, as Episode says. 0 for none.
+	Number int `json:"number,omitempty"`
 }
 
 // Playable reports whether choosing the item plays it rather than opening it.
@@ -142,11 +150,11 @@ func (it Item) Children() (Query, bool) {
 	q.Search = ""
 	switch it.Kind {
 	case KindSeries:
-		q.MovieID, q.SeasonID, q.EpisodeID = it.ID, "", ""
+		q.MovieID, q.SeasonID, q.EpisodeID, q.EpisodeNumber = it.ID, "", "", 0
 	case KindSeason:
-		q.SeasonID, q.EpisodeID = it.ID, ""
+		q.SeasonID, q.EpisodeID, q.EpisodeNumber = it.ID, "", 0
 	case KindEpisode:
-		q.EpisodeID = it.ID
+		q.EpisodeID, q.EpisodeNumber = it.ID, it.Number
 	case KindFolder:
 		q.AlbumID = it.ID
 	default:

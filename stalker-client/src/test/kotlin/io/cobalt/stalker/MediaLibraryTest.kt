@@ -176,6 +176,44 @@ class MediaParseTest {
     }
 
     @Test
+    fun `an episode's files are asked for by the number the portal gave the episode`() {
+        val within = MediaQuery(MediaSection.VOD, categoryId = "10", movieId = "247", seasonId = "675")
+        val episodes = Parse.mediaPage(
+            parse(
+                """{"js":{"total_items":2,"max_page_items":14,"data":[
+                {"id":"1387","name":"Episode 10. One Last Con","is_episode":true,"series_number":"10","series":["10","9"]},
+                {"id":"1388","name":"Episode 9. Thunder Away","is_episode":true,"series_number":"9","series":["10","9"]}]}}""",
+            ),
+            within, base,
+        ).items
+        // The episodes open, and are not themselves asked for by number.
+        assertEquals(listOf(null, null), episodes.map { it.episode })
+        val files = episodes[1].children()!!
+        assertEquals(within.copy(episodeId = "1388", episodeNumber = 9), files)
+        val file = Parse.mediaPage(
+            parse("""{"js":{"total_items":1,"max_page_items":14,"data":[{"id":"1700","video_id":"247","series_id":"1388","name":"English / 1080","is_file":true,"cmd":"/media/file_1700.mpg"}]}}"""),
+            files, base,
+        ).items.single()
+        assertTrue(file.playable)
+        assertEquals(9, file.episode)
+    }
+
+    @Test
+    fun `an episode the portal gave no number opens into files asked for as they are`() {
+        // series_episodes.json: the second episode opens into files, and has no number.
+        val files = Parse.mediaPage(js("series_episodes.json"), season, base).items[1].children()!!
+        assertNull(files.episodeNumber)
+        val file = Parse.mediaPage(parse("""{"js":{"data":[{"id":"7001","name":"HD","cmd":"/media/file_7001.mpg"}]}}"""), files, base).items.single()
+        assertNull(file.episode)
+        // A season is not asked for by the number of an episode left behind.
+        val left = MediaItem(
+            MediaSection.VOD, "675", "Season 2", cmd = null, kind = MediaKind.SEASON,
+            parent = MediaQuery(MediaSection.VOD, movieId = "247", seasonId = "1", episodeId = "2", episodeNumber = 3),
+        )
+        assertEquals(MediaQuery(MediaSection.VOD, movieId = "247", seasonId = "675"), left.children())
+    }
+
+    @Test
     fun `a later page of such episodes counts on from the pages before it`() {
         val js = parse(
             """{"js":{"total_items":16,"max_page_items":14,"data":[
@@ -403,6 +441,31 @@ class MediaLibraryTest {
         val q = fake.seen.last().query
         assertEquals("c2Vhc29u", q["cmd"])
         assertEquals("3", q["series"], "without the number the portal plays the first episode, whichever was chosen")
+    }
+
+    @Test
+    fun `an episode's file asks create_link for the episode's number`() = runTest {
+        val fake = portal {
+            when (it.action) {
+                "get_ordered_list" -> HttpResponse(
+                    200,
+                    if (it.query["episode_id"] == "0") {
+                        """{"js":{"total_items":1,"max_page_items":14,"data":[{"id":"1388","name":"Episode 9","is_episode":true,"series_number":"9"}]}}"""
+                    } else {
+                        """{"js":{"total_items":1,"max_page_items":14,"data":[{"id":"1700","name":"English / 1080","is_file":true,"cmd":"/media/file_1700.mpg"}]}}"""
+                    },
+                )
+                "create_link" -> FakePortal.ok("vod_link.json")
+                else -> null
+            }
+        }
+        val s = StalkerPortal(config, fake).also { it.open().getOrThrow() }
+        val episode = s.items(MediaQuery(MediaSection.VOD, movieId = "247", seasonId = "675"), page = 1).getOrThrow().items.single()
+        val file = s.items(episode.children()!!, page = 1).getOrThrow().items.single()
+        s.mediaStream(file).getOrThrow()
+        val q = fake.seen.last().query
+        assertEquals("/media/file_1700.mpg", q["cmd"])
+        assertEquals("9", q["series"], "without the number the portal plays the same episode, whichever was chosen")
     }
 
     @Test

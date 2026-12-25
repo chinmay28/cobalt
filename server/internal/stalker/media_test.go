@@ -563,3 +563,45 @@ func TestAccountInfo(t *testing.T) {
 	equal(t, byName["Tariff plan"], "Gold")
 	equal(t, fake.last().Query["type"], "account_info")
 }
+
+// A portal that lists an episode's files, each with a cmd of its own, and
+// still plays by number: asked with a file's cmd alone it plays the same
+// episode whichever was chosen.
+func TestAnEpisodesFilesAreAskedForByTheNumberThePortalGaveTheEpisode(t *testing.T) {
+	season := Query{Section: VOD, CategoryID: "10", MovieID: "247", SeasonID: "675"}
+	episodes := mediaPage(t, payload(t, `{"js":{"total_items":2,"max_page_items":14,"data":[
+		{"id":"1387","name":"Episode 10. One Last Con","is_episode":true,"series_number":"10","series":["10","9"]},
+		{"id":"1388","name":"Episode 9. Thunder Away","is_episode":true,"series_number":"9","series":["10","9"]}]}}`), season, 1).Items
+	// The episodes open, and are not themselves asked for by number.
+	equal(t, episodeNumbers(episodes), []int{0, 0})
+	files := children(t, episodes[1])
+	equal(t, files, Query{Section: VOD, CategoryID: "10", MovieID: "247", SeasonID: "675", EpisodeID: "1388", EpisodeNumber: 9})
+
+	file := mediaPage(t, payload(t, `{"js":{"total_items":1,"max_page_items":14,"data":[
+		{"id":"1700","video_id":"247","series_id":"1388","name":"English / 1080","is_file":true,"cmd":"/media/file_1700.mpg"}]}}`), files, 1).Items[0]
+	isTrue(t, file.Playable())
+	equal(t, file.Episode, 9)
+
+	fake := newFakePortal(t, func(c seen) *fakeAnswer {
+		if c.action() == "create_link" {
+			return withFixture("create_link.json")
+		}
+		return nil
+	})
+	_, err := openPortal(t, fake).MediaStream(ctx, file)
+	noError(t, err)
+	equal(t, param(fake.asked("create_link"), "cmd"), []string{"/media/file_1700.mpg"})
+	equal(t, param(fake.asked("create_link"), "series"), []string{"9"})
+}
+
+func TestAnEpisodeThePortalGaveNoNumberOpensIntoFilesAskedForAsTheyAre(t *testing.T) {
+	// series_episodes.json: the second episode opens into files, and has no number.
+	episode := mediaPage(t, js(t, "series_episodes.json"), seasonQuery, 1).Items[1]
+	files := children(t, episode)
+	equal(t, files.EpisodeNumber, 0)
+	file := mediaPage(t, payload(t, `{"js":{"data":[{"id":"7001","name":"HD","cmd":"/media/file_7001.mpg"}]}}`), files, 1).Items[0]
+	equal(t, file.Episode, 0)
+	// A season is not asked for by the number of an episode left behind.
+	season := Item{Section: VOD, ID: "675", Kind: KindSeason, Parent: Query{Section: VOD, MovieID: "247", SeasonID: "1", EpisodeID: "2", EpisodeNumber: 3}}
+	equal(t, children(t, season), Query{Section: VOD, MovieID: "247", SeasonID: "675"})
+}
