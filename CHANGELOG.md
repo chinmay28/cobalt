@@ -14,6 +14,26 @@ the version that commit builds; any other push is an ordinary commit. So a
 release commit adds its own section, with the number that commit will have on
 `main` (merge it as it is, without squashing, or the count changes).
 
+## v2026.12.56
+
+### Fixes
+
+- **The episode you pick is the one that plays, and the one that is saved.**
+  On some portals every episode of a series came out as the same one, to
+  watch and to download: the portal chooses the episode by its number, and
+  the apps asked for an episode's file without it. Both apps send the number
+  now.
+- Episodes saved before this are probably all the same video, and are worth
+  deleting and saving again. A title in *Continue watching* from before it is
+  asked for as it was until it is chosen from its series again.
+
+This is what v2026.12.49 and v2026.12.53 wrongly put down first to kept
+connections and then to the provider.
+
+To install it over an earlier version, that has to be uninstalled first, and
+its portals set up again. A Cobalt server is brought up to date by running
+the quick start again.
+
 ## v2026.12.53
 
 ### Downloads
