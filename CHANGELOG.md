@@ -14,6 +14,22 @@ the version that commit builds; any other push is an ordinary commit. So a
 release commit adds its own section, with the number that commit will have on
 `main` (merge it as it is, without squashing, or the count changes).
 
+## v2026.12.59
+
+### Search
+
+- **A search in the library looks through the category you are in.** Searching
+  from inside a category of the video club or the series used to look through
+  the whole section. It now finds only what that category holds, from the
+  category or from a series opened out of it. *All* is still every category,
+  and the Search tab still looks through everything.
+- *Continue watching* is searched too, by title, on the device.
+
+### Downloads
+
+- **Clear failed** takes every failed download off the list, including the
+  ones that could be tried again, which *Clear finished* leaves.
+
 ## v2026.12.56
 
 ### Fixes
