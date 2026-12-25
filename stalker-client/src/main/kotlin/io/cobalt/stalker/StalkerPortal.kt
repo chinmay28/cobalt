@@ -285,7 +285,7 @@ public class StalkerPortal(
      * id is a file's: asked about as a film, it would play some other title.
      */
     private val MediaItem.isFilm: Boolean
-        get() = section == MediaSection.VOD && kind == MediaKind.PLAYABLE &&
+        get() = section == MediaSection.VOD && kind == MediaKind.PLAYABLE && episode == null &&
             parent.movieId == null && parent.seasonId == null && parent.episodeId == null && parent.albumId == null
 
     override suspend fun accountInfo(): Result<List<Pair<String, String>>> = portalResult {

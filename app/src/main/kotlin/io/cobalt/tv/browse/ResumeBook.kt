@@ -200,8 +200,9 @@ private data class KeptQuery(
     val seasonId: String? = null,
     val episodeId: String? = null,
     val albumId: String? = null,
+    val episodeNumber: Int? = null,
 ) {
-    fun query() = MediaQuery(MediaSection.valueOf(section), categoryId, search, movieId, seasonId, episodeId, albumId)
+    fun query() = MediaQuery(MediaSection.valueOf(section), categoryId, search, movieId, seasonId, episodeId, albumId, episodeNumber)
 }
 
 private fun Resume.kept() = KeptResume(
@@ -211,7 +212,7 @@ private fun Resume.kept() = KeptResume(
         name = item.name,
         cmd = item.cmd,
         kind = item.kind.name,
-        parent = item.parent.let { KeptQuery(it.section.name, it.categoryId, it.search, it.movieId, it.seasonId, it.episodeId, it.albumId) },
+        parent = item.parent.let { KeptQuery(it.section.name, it.categoryId, it.search, it.movieId, it.seasonId, it.episodeId, it.albumId, it.episodeNumber) },
         description = item.description,
         year = item.year,
         poster = item.poster,
