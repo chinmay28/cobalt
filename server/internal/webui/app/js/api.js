@@ -154,6 +154,8 @@ export class Api {
   transferAction(id, action) { return this.call('POST', `/api/transfers/${enc(id)}/${enc(action)}`, {}) }
   removeTransfer(id) { return this.call('DELETE', `/api/transfers/${enc(id)}`) }
   clearTransfers() { return this.call('POST', '/api/transfers/clear', {}) }
+  /** Takes every download that failed off the list, those that could be tried again too. */
+  clearFailedTransfers() { return this.call('POST', '/api/transfers/clear-failed', {}) }
   /** Does `action` ('cancel', 'pause' or 'resume') to every file it can be done to. */
   allTransfers(action) { return this.call('POST', `/api/transfers/${enc(action)}`, {}) }
 

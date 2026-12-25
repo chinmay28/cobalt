@@ -3,7 +3,7 @@
 import { html, useEffect, useState } from '../view.js'
 import { useApp, useNow, Button, Header, Bar } from '../ui.js'
 import { problem } from '../messages.js'
-import { isActive, forAll, summary, progressLine } from '../sizes.js'
+import { isActive, forAll, clears, summary, progressLine } from '../sizes.js'
 
 /**
  * What is being saved, asked for again every `everyMs` while `on`: `{ jobs,
@@ -49,8 +49,7 @@ export function Downloads({ active }) {
     reload()
   }
   const list = jobs ? [...jobs].reverse() : []
-  // What Clear finished takes off: all that is over, but for what failed and may be tried again.
-  const finished = list.filter((j) => !isOpen(j) && !(j.state === 'failed' && j.retryable)).length
+  const clear = clears(list)
   const all = forAll(list)
   const touch = matchMedia('(pointer: coarse)').matches
 
@@ -60,7 +59,8 @@ export function Downloads({ active }) {
       ${all.pause && html`<${Button} kind="quiet" onPress=${() => act(() => api.allTransfers('pause'))}>Pause all<//>`}
       ${all.resume && html`<${Button} kind="quiet" onPress=${() => act(() => api.allTransfers('resume'))}>Resume all<//>`}
       ${all.cancel && html`<${Button} kind="quiet" onPress=${() => act(() => api.allTransfers('cancel'))}>Cancel all<//>`}
-      ${finished > 0 && html`<${Button} kind="quiet" onPress=${() => act(() => api.clearTransfers())}>Clear finished<//>`}
+      ${clear.failed && html`<${Button} kind="quiet" onPress=${() => act(() => api.clearFailedTransfers())}>Clear failed<//>`}
+      ${clear.finished && html`<${Button} kind="quiet" onPress=${() => act(() => api.clearTransfers())}>Clear finished<//>`}
     <//>
     <div class="column pad">
       ${error && !jobs && html`<p class="empty">${problem(error).title}. ${problem(error).body}</p>`}

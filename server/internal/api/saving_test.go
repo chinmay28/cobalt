@@ -1392,6 +1392,15 @@ func TestAFailedDownloadIsTriedAgain(t *testing.T) {
 	if _, there := r.job(job.ID); !there {
 		t.Fatal("a job that can be tried again was cleared")
 	}
+	// Clearing what failed takes it; it is queued once more, to be tried again.
+	r.want(http.StatusNoContent, "POST", "/api/transfers/clear-failed", map[string]any{}, nil)
+	if _, there := r.job(job.ID); there {
+		t.Fatal("a failed job was left when what failed was cleared")
+	}
+	again, _ := r.plan(id, map[string]any{"item": film})
+	r.want(http.StatusOK, "POST", "/api/plans/"+again+"/queue", map[string]any{}, nil)
+	job = r.transfers().Jobs[0]
+	r.await(job.ID, "failed")
 
 	r.fake.SetTakesParts(true)
 	var retried jobSeen
@@ -1679,6 +1688,7 @@ func TestSavingIsBehindTheLogin(t *testing.T) {
 		{"DELETE", "/api/sand"},
 		{"GET", "/api/transfers"},
 		{"POST", "/api/transfers/clear"},
+		{"POST", "/api/transfers/clear-failed"},
 		{"POST", "/api/transfers/x/cancel"},
 		{"POST", "/api/transfers/x/stop"},
 		{"POST", "/api/transfers/x/retry"},

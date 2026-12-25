@@ -1348,6 +1348,38 @@ func TestAJobThePortalRefusedCanBeTriedAgainAndIsKeptUntilItIsRemoved(t *testing
 	}
 }
 
+func TestClearingWhatFailedTakesEveryFailureAndNothingElse(t *testing.T) {
+	r := newRig(t)
+	r.portal.file("/saved", randomBytes(10*kib))
+	links := r.portal.links()
+	m := r.manager(withLinks(func(ctx context.Context, job Job) (Stream, error) {
+		switch job.ID {
+		case "refused":
+			return Stream{}, errors.New("portal says no")
+		case "never":
+			return Stream{}, &Unobtainable{Message: "Queued without a cmd"}
+		}
+		return links.Link(ctx, job)
+	}))
+	m.Add(film("saved", Unknown))
+	m.Add(film("refused", Unknown))
+	m.Add(film("never", Unknown))
+	r.done(m, "saved")
+	if !r.failed(m, "refused").Retryable || r.failed(m, "never").Retryable {
+		t.Fatalf("the failures are %+v", m.Jobs())
+	}
+
+	m.ClearFailed()
+	if got := ids(m.Jobs()); got != "saved" {
+		t.Errorf("cleared of what failed, the list is %q", got)
+	}
+	// With nothing failed there is nothing to take.
+	m.ClearFailed()
+	if got := ids(m.Jobs()); got != "saved" {
+		t.Errorf("cleared again, the list is %q", got)
+	}
+}
+
 func TestNoShareOrOneThatWillNotHaveUsFailsTheJobInPlainWords(t *testing.T) {
 	r := newRig(t)
 	r.portal.file("/night", randomBytes(10*kib))

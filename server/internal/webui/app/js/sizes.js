@@ -48,6 +48,17 @@ export function forAll(jobs) {
   return { pause: going, resume: paused, cancel: going || paused }
 }
 
+/**
+ * What there is to clear off the list: `{ finished, failed }`. Clear finished
+ * takes all that is over, but for what failed and may be tried again; Clear
+ * failed takes every failure, those too.
+ */
+export function clears(jobs) {
+  const failed = jobs.filter((j) => j.state === 'failed')
+  const over = jobs.filter((j) => j.state === 'done' || j.state === 'cancelled')
+  return { finished: over.length > 0 || failed.some((j) => !j.retryable), failed: failed.length > 0 }
+}
+
 /** "1 under way at 3.2 MB/s · 3 waiting · 2 paused · 12 saved · 1 failed", leaving out what there is none of. */
 export function summary(jobs) {
   const count = (...states) => jobs.filter((j) => states.includes(j.state)).length

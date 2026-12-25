@@ -65,14 +65,15 @@ fun TransfersScreen(vm: AppViewModel, here: Screen.Transfers) {
     BackHandler { vm.closeTransfers(here) }
 
     val ordered = remember(jobs) { order(jobs) }
-    val finished = jobs.count { !it.open }
+    val clear = remember(jobs) { clears(jobs) }
     val all = remember(jobs) { forAll(jobs) }
 
     Column(Modifier.fillMaxSize().background(Cobalt.Bg).padding(Cobalt.screenPadding)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Brand(size = if (layout.compact) 24.dp else 28.dp, fontSize = if (layout.compact) 17 else 19)
             Spacer(Modifier.weight(1f))
-            if (finished > 0) CobaltButton("Clear finished", onClick = vm::clearFinishedTransfers, style = ButtonStyle.Ghost, compact = true)
+            if (clear.failed) CobaltButton("Clear failed", onClick = vm::clearFailedTransfers, style = ButtonStyle.Ghost, compact = true)
+            if (clear.finished) CobaltButton("Clear finished", onClick = vm::clearFinishedTransfers, style = ButtonStyle.Ghost, compact = true)
             CobaltButton("Back", onClick = { vm.closeTransfers(here) }, style = ButtonStyle.Primary, compact = layout.compact, modifier = Modifier.focusRequester(back))
         }
         Text("Downloads", style = Cobalt.H1, modifier = Modifier.padding(top = 14.dp))
@@ -135,6 +136,19 @@ internal fun forAll(jobs: List<TransferJob>): ForAll {
     val going = files.any { it.active }
     val paused = files.any { it.state == State.PAUSED }
     return ForAll(pause = going, resume = paused, cancel = going || paused)
+}
+
+/**
+ * What there is to clear off the list. Clear finished takes all that is over,
+ * but for what failed and may be tried again; Clear failed takes every
+ * failure, those too.
+ */
+internal data class Clears(val finished: Boolean, val failed: Boolean)
+
+internal fun clears(jobs: List<TransferJob>): Clears {
+    val failed = jobs.filter { it.state == State.FAILED }
+    val over = jobs.any { it.state == State.DONE || it.state == State.CANCELLED }
+    return Clears(finished = over || failed.any { !it.retryable }, failed = failed.isNotEmpty())
 }
 
 /** "1 under way · 3 waiting · 2 paused · 12 saved · 1 failed", leaving out what there is none of. */

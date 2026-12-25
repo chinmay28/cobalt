@@ -430,7 +430,8 @@ which outlives the request; the caller asks again until `Stored`. Every failure 
   is asked for a fresh one every time a stream is opened. A failure to give one is taken for
   the portal's and tried again, ten times with a longer wait each time; `Unobtainable` says
   there is no asking at all: the job fails at once in the words it carries, is no longer
-  `retryable`, and goes with *Clear finished*, where other failures stay to be tried again.
+  `retryable`, and goes with *Clear finished*, where other failures stay to be tried again
+  or taken off together with *Clear failed*.
 - **Files go one at a time**, oldest first; a recording starts at once, alongside.
 - **Pause all, Resume all and Cancel all** are for files. `pauseAll` sets every file waiting or
   under way aside as `PAUSED`: the one under way stops where it is, the share keeps what it

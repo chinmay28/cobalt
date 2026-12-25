@@ -982,6 +982,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun removeTransfer(job: TransferJob) = graph.transfers.remove(job.id)
 
     fun clearFinishedTransfers() = graph.transfers.clearFinished()
+    fun clearFailedTransfers() = graph.transfers.clearFailed()
 
     /** Gives up every file that is waiting, under way or paused. Recordings are left alone. */
     fun cancelAllTransfers() = graph.transfers.cancelAll()

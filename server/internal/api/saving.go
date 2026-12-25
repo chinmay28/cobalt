@@ -167,6 +167,7 @@ func (s *Saving) log(m string) {
 //	POST   /api/transfers/{id}/retry        queue one that failed or was cancelled again
 //	DELETE /api/transfers/{id}              take one that is over off the list
 //	POST   /api/transfers/clear             take off all that are done with
+//	POST   /api/transfers/clear-failed      take off all that failed, those that could be tried again too
 //	POST   /api/transfers/cancel            cancel every file that is waiting, under way or paused
 //	POST   /api/transfers/pause             set every file that is waiting or under way aside, keeping what the share holds
 //	POST   /api/transfers/resume            have every paused file wait its turn again
@@ -185,6 +186,7 @@ func (s *Saving) Routes(mux *http.ServeMux, guard func(http.HandlerFunc) http.Ha
 	route("DELETE /api/sand", s.forgetSand)
 	route("GET /api/transfers", s.listTransfers)
 	route("POST /api/transfers/clear", s.allTransfers(s.manager.ClearFinished))
+	route("POST /api/transfers/clear-failed", s.allTransfers(s.manager.ClearFailed))
 	route("POST /api/transfers/cancel", s.allTransfers(s.manager.CancelAll))
 	route("POST /api/transfers/pause", s.allTransfers(s.manager.PauseAll))
 	route("POST /api/transfers/resume", s.allTransfers(s.manager.ResumeAll))
