@@ -192,7 +192,7 @@ class LibraryBrowserTest {
     }
 
     @Test
-    fun `finding from inside a category lists the whole section's matches, and Back returns to the category`() = runTest {
+    fun `finding from inside a category lists that category's matches, and Back returns to the category`() = runTest {
         val (b, lib) = browser()
         b.open(MediaSection.VOD)
         runCurrent()
@@ -207,12 +207,74 @@ class LibraryBrowserTest {
         assertTrue(ui.top.found)
         val (query, page) = lib.asked.last()
         assertEquals("night", query.search)
-        assertEquals(MediaCategory.ALL, query.categoryId)
+        assertEquals("5", query.categoryId)
         assertEquals(1, page)
         assertEquals(3, ui.top.items.size)
+        assertEquals("Drama", ui.within)
 
         assertTrue(b.back())
         assertEquals(category, b.ui.value)
+    }
+
+    @Test
+    fun `finding from a series looks through the category it was opened from`() = runTest {
+        val (b, lib) = browser()
+        b.open(MediaSection.VOD)
+        runCurrent()
+        b.selectCategory("5")
+        runCurrent()
+        b.activate(MediaItem(MediaSection.VOD, "9", "Harbour Lights", null, MediaKind.SERIES, b.ui.value!!.top.query))
+        runCurrent()
+
+        assertTrue(b.find("night"))
+        runCurrent()
+        assertEquals(listOf("Drama", "Harbour Lights", "“night”"), b.ui.value!!.path)
+        assertEquals(MediaQuery(MediaSection.VOD, categoryId = "5", search = "night"), lib.asked.last().first)
+    }
+
+    @Test
+    fun `finding in All, or where there are no categories, looks through the whole section`() = runTest {
+        val (b, lib) = browser()
+        b.open(MediaSection.VOD)
+        runCurrent()
+        assertEquals("Video club", b.ui.value!!.within)
+        assertTrue(b.find("night"))
+        runCurrent()
+        assertEquals(MediaQuery(MediaSection.VOD, search = "night"), lib.asked.last().first)
+
+        b.search(MediaSection.SERIES, "harbour")
+        runCurrent()
+        assertEquals("Series", b.ui.value!!.within)
+        assertTrue(b.find("lights"))
+        runCurrent()
+        assertEquals(MediaQuery(MediaSection.SERIES, search = "lights"), lib.asked.last().first)
+    }
+
+    @Test
+    fun `finding in a list of the app's own looks through it by title, and asks the portal nothing`() = runTest {
+        val (b, lib) = browser()
+        b.open(MediaSection.VOD)
+        runCurrent()
+        val left = b.ui.value!!.top.items
+        b.showLocal("cobalt:continue", "Continue watching", left)
+        val asked = lib.asked.size
+
+        assertTrue(b.find("1-2"))
+        runCurrent()
+        val ui = b.ui.value!!
+        assertEquals(listOf("Continue watching", "“1-2”"), ui.path)
+        assertEquals("Continue watching", ui.within)
+        assertEquals(listOf(left[1]), ui.top.items)
+        assertTrue(ui.top.found && ui.top.done)
+        assertEquals(asked, lib.asked.size)
+
+        // Whatever the case, and again from what was found.
+        assertTrue(b.find("FILM"))
+        runCurrent()
+        assertEquals(left, b.ui.value!!.top.items)
+        assertEquals(listOf("Continue watching", "“FILM”"), b.ui.value!!.path)
+        assertTrue(b.back())
+        assertEquals(left, b.ui.value!!.top.items)
     }
 
     @Test

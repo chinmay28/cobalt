@@ -6,12 +6,10 @@ import { useApp, useSession, useLanding, useActions, useDeck, useNarrow, usePref
 import { Action } from '../keys.js'
 import { remaining } from '../timetext.js'
 import { arrange } from '../categories.js'
+import { ALL, CONTINUE, listing, named } from '../within.js'
 import { useCategoryEntries } from './categories.js'
 import { SaveDialog } from './save.js'
 
-/** The category that holds everything, and the one for what was left part-way. */
-const ALL = '*'
-const CONTINUE = '~continue'
 /** How long after the last key a search is asked of the portal. */
 const SETTLE_MS = 450
 
@@ -189,7 +187,6 @@ export function Library({ active }) {
   const [saving, setSaving] = useState(null)
   const meta = info.sections.find((s) => s.id === section) || info.sections[0]
   const layout = useLayout(section)
-  const [words, setWords, asked] = useSettled(section)
 
   const left = useLeft()
   const begun = useMemo(() => left.entries.filter((e) => (e.item.section || 'vod') === section), [left, section])
@@ -202,14 +199,15 @@ export function Library({ active }) {
     ? (begun.length ? CONTINUE : ALL)
     : shelf.shown.some((e) => e.id === wanted) ? wanted : ALL
   const setCategory = (id) => setChosen((c) => ({ ...c, [section]: id }))
+  // What is typed is looked for in the category on show: another category starts again.
+  const [words, setWords, asked] = useSettled(`${section} ${category}`)
 
-  const continuing = category === CONTINUE && !asked
-  const query = useMemo(
-    () => (continuing ? null : { section, category: asked || category === CONTINUE ? ALL : category, ...(asked ? { search: asked } : {}) }),
-    [section, category, asked, continuing],
-  )
+  // What was left part-way is in hand, and searched as it is typed; the rest is the portal's to find.
+  const continuing = category === CONTINUE
+  const query = useMemo(() => listing(section, category, asked), [section, category, asked])
   const fetched = useItems(query)
-  const items = continuing ? begun.map((e) => e.item) : fetched.items
+  const items = useMemo(() => (continuing ? named(begun.map((e) => e.item), words) : fetched.items), [continuing, begun, words, fetched.items])
+  const looked = continuing ? words.trim() : asked
   const under = meta.title
 
   const pick = (id) => {
@@ -241,6 +239,8 @@ export function Library({ active }) {
     <span class="grow">${kind === 'pinned' ? '📌 ' : ''}${e.title}</span>
   <//>`
   const current = category === CONTINUE ? { title: 'Continue watching' } : shelf.shown.find((e) => e.id === category) || { title: 'All' }
+  // Where a search looks, by name: the category, or in All the whole section.
+  const within = category === ALL ? meta.title : current.title
 
   return html`<div class="library">
     <div class="chips" aria-label="Sections" data-focus-group>
@@ -263,18 +263,18 @@ export function Library({ active }) {
       </aside>`}
       <div class="column framed">
         <header class="bar-top tools">
-          <h1 class="clamp">${asked ? `“${asked}”` : current.title}</h1>
+          <h1 class="clamp">${looked ? `“${looked}” in ${within}` : current.title}</h1>
           <span class="grow"></span>
-          <${Find} placeholder=${`Find in ${meta.title}`} words=${words} onWords=${setWords} />
+          <${Find} placeholder=${`Find in ${within}`} words=${words} onWords=${setWords} />
           ${layout.offered && html`<${Button} kind="quiet" label=${layout.posters ? 'Show as a list' : 'Show as posters'} onPress=${layout.toggle}>${layout.posters ? '☰' : '▦'}<//>`}
-          ${info.saves && asked && items.length > 0 && html`<${Button} kind="quiet" onPress=${() => setSaving({ query, title: `${meta.title}: ${asked}`, under: [under] })}>↓ All<//>`}
+          ${info.saves && query && asked && items.length > 0 && html`<${Button} kind="quiet" onPress=${() => setSaving({ query, title: `${within}: ${asked}`, under: [under] })}>↓ All<//>`}
         </header>
         <div class="scroll" ref=${column}>
           ${items.length > 0 && html`<${Items} items=${items} posters=${layout.posters} left=${left.by}
             onChoose=${onChoose} onHold=${onHold} onLook=${setLooking} onEnd=${continuing || fetched.done ? undefined : fetched.more} />`}
           ${fetched.busy && html`<${Spinner}>${asked ? 'Searching…' : `Fetching ${meta.title.toLowerCase()}…`}<//>`}
           ${fetched.error && html`<${Problem} error=${fetched.error} onRetry=${fetched.retry} />`}
-          ${!continuing && fetched.done && items.length === 0 && html`<p class="empty">${asked ? `Nothing in ${meta.title} matches “${asked}”.` : 'The portal has nothing here.'}</p>`}
+          ${(continuing || fetched.done) && items.length === 0 && html`<p class="empty">${looked ? `Nothing in ${within} matches “${looked}”.` : 'The portal has nothing here.'}</p>`}
         </div>
         ${!layout.narrow && html`<footer class="keys-hint">OK open${info.saves ? ' · hold OK download' : ''} · ≡ categories</footer>`}
       </div>

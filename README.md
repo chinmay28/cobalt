@@ -127,7 +127,8 @@ least half of what is listed, the titles are a **wall of posters**; *List* and *
 search switch between the two, and the choice is remembered. OK plays a film or opens a series into
 its seasons and episodes; Back goes up a level, then to live TV. **Search Video club** (or whichever
 section is open) is beside the list at every level, inside a category or a series: it looks through
-the whole section, and Back returns to where you were.
+the category you are in and no further (in *All*, the whole section), and Back returns to where you
+were.
 
 A film or episode left part-way is remembered **on the device, with the app closed too**, and starts
 there next time. **Continue watching** is the first category of the Video club and of Series once

@@ -49,11 +49,11 @@ class VideoClubTest : AppScenario() {
         rule.waitUntil(10_000) { vm.posterWall == true }
         waitForText("The Long Harbour")
 
-        // Inside a category, Search looks through the whole section; Back returns to the category.
+        // Inside a category, Search looks through that category only; Back returns to it.
         press("Drama")
         rule.waitUntil(10_000) { vm.library!!.ui.value!!.path == listOf("Drama") }
         press("Search Video club")
-        waitForText("Looks through every category")
+        waitForText("Looks through Drama only")
         press("OK to type")
         rule.onNode(hasSetTextAction()).performTextInput("long")
         rule.onNode(hasSetTextAction()).performImeAction()

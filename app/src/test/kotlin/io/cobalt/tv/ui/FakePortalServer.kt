@@ -125,10 +125,12 @@ class FakePortalServer : AutoCloseable {
         val search = u.queryParameter("search")?.lowercase()
         if (search != null && movie == null) {
             val series = """{"id":"90","name":"Harbour Lights","is_series":1,"year":"2021","genres_str":"Drama series"}"""
+            // Every category lists every film, but a search of one looks only through its own, as a real portal's does.
+            val category = u.queryParameter("category")?.takeIf { it != "*" }
             val found = if (u.queryParameter("type") == "series") {
-                listOf(series).filter { "harbour lights".contains(search) }
+                listOf(series).filter { "harbour lights".contains(search) && (category == null || category == "7") }
             } else {
-                FILMS.filter { it.second.lowercase().contains(search) }
+                FILMS.filter { it.second.lowercase().contains(search) && (category == null || category == FILM_CATEGORY[it.first]) }
                     .map { (id, name, year) -> """{"id":"$id","name":"$name","year":"$year","cmd":"film$id","screenshot_uri":"${posterUrl(id)}"}""" }
             }
             return """{"js":{"total_items":${found.size},"max_page_items":14,"data":[${found.joinToString(",")}]}}"""
@@ -329,6 +331,9 @@ class FakePortalServer : AutoCloseable {
             "Coast Weather" to "Wind, tide and swell for the week ahead.",
             "Evening Edition" to "The day's stories, told at length.",
         )
+
+        /** The category a search finds each film in. */
+        val FILM_CATEGORY = mapOf("11" to "7", "12" to "7", "130" to "8", "14" to "8")
 
         val FILMS = listOf(
             Triple("11", "The Long Harbour", "2019"),

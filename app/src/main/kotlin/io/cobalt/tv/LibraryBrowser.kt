@@ -68,10 +68,15 @@ class LibraryBrowser(
     }
 
     /**
-     * Lists what the portal finds for [text] anywhere in the section on show,
-     * above wherever the user is: in a category, in a series. Back returns
-     * there. Asked again from what was found, the new answer takes the old
-     * one's place rather than piling up on it.
+     * Lists what [text] finds in the category on show and no further, above
+     * wherever the user is: in the category, in a series opened from it. Back
+     * returns there. All is the whole section, so only there, or in a section
+     * with no categories, is every category looked through. A category the
+     * app made up, as what was left part-way is, is in hand and is searched
+     * here by title; any other is the portal's to search.
+     *
+     * Asked again from what was found, the new answer takes the old one's
+     * place rather than piling up on it.
      *
      * False, and nothing changes, for blank text or before a section is open.
      */
@@ -83,7 +88,14 @@ class LibraryBrowser(
         val under = (if (ui.top.found) ui.stack.dropLast(1) else ui.stack)
             // A level left mid-load is loaded again when shown.
             .let { below -> if (below.isEmpty()) below else below.dropLast(1) + below.last().copy(loading = false) }
-        _ui.value = ui.copy(stack = under + Level("“$wanted”", MediaQuery(ui.section, search = wanted), found = true))
+        val category = ui.stack.first()
+        val found = if (category.local && !category.found) {
+            val items = category.items.filter { it.title.contains(wanted, ignoreCase = true) }
+            Level("“$wanted”", category.query, items = items, done = true, local = true, found = true)
+        } else {
+            Level("“$wanted”", MediaQuery(ui.section, categoryId = ui.categoryId ?: MediaCategory.ALL, search = wanted), found = true)
+        }
+        _ui.value = ui.copy(stack = under + found)
         loadMore()
         return true
     }
@@ -204,6 +216,13 @@ data class LibraryUi(
     val stack: List<Level>,
 ) {
     val top: Level get() = stack.last()
+
+    /**
+     * Where [LibraryBrowser.find] looks, by name: the category on show, or
+     * the section where that is all of it.
+     */
+    val within: String
+        get() = if (categoryId == null || categoryId == MediaCategory.ALL) section.title else stack.first().title
 
     /** Category, then each title opened: "Action › Night Shift › Season 1". */
     val path: List<String> get() = stack.map { it.title }
