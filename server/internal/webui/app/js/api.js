@@ -104,6 +104,38 @@ export class Api {
   switchVps(on) { return this.call('PUT', '/api/vps/on', { on }) }
   forgetVps() { return this.call('DELETE', '/api/vps') }
 
+  // --- the clients of one VPS (see control.js) ---
+
+  /** How this server stands among the clients of its VPS: `{ client, primary, isPrimary, canClaim, direct, policy }`. */
+  standing(signal) { return this.call('GET', '/api/vps/control/standing', undefined, signal) }
+  /** Takes the primary's part; rejects with PRIMARY_HELD while another holds it. Resolves with the standing. */
+  claimPrimary() { return this.call('POST', '/api/vps/control/primary', {}) }
+  resignPrimary() { return this.call('DELETE', '/api/vps/control/primary') }
+  /** Every client, for the primary: `[{ id, name, policy, direct, seen, accessed, primary }]`. */
+  clients(signal) { return this.call('GET', '/api/vps/control/clients', undefined, signal) }
+  /** `change` is `{ policy }` (an id, or '' for none) and/or `{ direct }`. */
+  setClient(id, change) { return this.call('PUT', `/api/vps/control/clients/${enc(id)}`, change) }
+  removeClient(id) { return this.call('DELETE', `/api/vps/control/clients/${enc(id)}`) }
+  policies(signal) { return this.call('GET', '/api/vps/control/policies', undefined, signal) }
+  /** Keeps a policy, new when it has no id. Resolves with it as kept. */
+  savePolicy(policy) {
+    return policy.id
+      ? this.call('PUT', `/api/vps/control/policies/${enc(policy.id)}`, policy)
+      : this.call('POST', '/api/vps/control/policies', policy)
+  }
+  deletePolicy(id) { return this.call('DELETE', `/api/vps/control/policies/${enc(id)}`) }
+  /** What was watched, newest first: `{ entries, next }`; `next` is the `before` of the page after, 0 for none. */
+  watched({ client = '', before = 0, limit = 50 } = {}, signal) {
+    return this.call('GET', `/api/vps/control/audit?client=${enc(client)}&before=${before}&limit=${limit}`, undefined, signal)
+  }
+  /** This server's portals as a policy names them: `[{ id, name, key }]`. */
+  vpsPortals(signal) { return this.call('GET', '/api/vps/portals', undefined, signal) }
+  /** A portal's genres and a section's categories with nothing narrowed, which only the primary is given. */
+  allGenres(id, signal) { return this.call('GET', `/api/profiles/${enc(id)}/live?all=1`, undefined, signal).then((live) => live.genres) }
+  allCategories(id, section, signal) {
+    return this.call('GET', `/api/profiles/${enc(id)}/library/${enc(section)}/categories?all=1`, undefined, signal)
+  }
+
   /** Says the profile is still in use, so the server keeps its login. */
   ping(id) { return this.call('POST', `/api/profiles/${enc(id)}/ping`, {}) }
 

@@ -154,7 +154,10 @@ export function Player({ active }) {
       return undefined
     }
     const el = video.current
-    const asked = catchup ? { catchup: catchup.id } : channel ? { channel: channel.id } : { item: bare(item) }
+    // What it is called goes along, for the VPS's record of what was watched.
+    const asked = catchup
+      ? { catchup: catchup.id, title: catchup.title || '', under: channel ? channel.name : '' }
+      : channel ? { channel: channel.id } : { item: bare(item), under: under || '' }
     // A browser that plays HLS itself and nothing rawer is sent channels as HLS.
     const request = wantsHls(capabilities(window, el)) ? { ...asked, hls: true } : asked
     const kept = item && !live ? book.position(profile.id, item.id) : null

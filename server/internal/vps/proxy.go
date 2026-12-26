@@ -91,6 +91,7 @@ type Proxy struct {
 	controlFailure string        // why the VPS could not be asked how we stand
 	poke           chan struct{} // there is something to tell the VPS
 
+	askMu     sync.Mutex // one question to the VPS's Cobalt at a time
 	outMu     sync.Mutex
 	outbox    []audit.Entry // what was played and is not yet told
 	outLoaded bool

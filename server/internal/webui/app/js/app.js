@@ -19,10 +19,12 @@ import { Categories } from './screens/categories.js'
 import { Downloads } from './screens/downloads.js'
 import { Diagnostics } from './screens/diagnostics.js'
 import { Vps } from './screens/vps.js'
+import { Control, PolicyEditor, Watched } from './screens/control.js'
 
 const SCREENS = {
   password: Password, profiles: Profiles, editor: Editor, home: Home, list: List,
   categories: Categories, downloads: Downloads, diagnostics: Diagnostics, vps: Vps,
+  control: Control, policy: PolicyEditor, watched: Watched,
 }
 
 /** Storage that is always there: the browser's, or nothing kept if it refuses. */
