@@ -14,6 +14,51 @@ the version that commit builds; any other push is an ordinary commit. So a
 release commit adds its own section, with the number that commit will have on
 `main` (merge it as it is, without squashing, or the count changes).
 
+## v2026.12.66
+
+### Clients of one VPS
+
+Every Android device, and every Cobalt server with all its screens, that goes
+by the same VPS is now a client the VPS's Cobalt TV knows by name. Both apps
+have all of what follows, under *Clients and restrictions* in Settings and on
+the VPS screen.
+
+- **A primary client.** Any client can become the primary while nobody is, or
+  once the one who is has accessed nothing for a week. The week is counted
+  from when the primary last played something by the VPS, and from nothing
+  else: a primary that has played nothing yet can be replaced at once.
+- **Policies.** The primary writes policies that narrow live TV and each
+  section of the library to the categories it chooses, portal by portal, and
+  puts any client under one, itself included. A policy narrows what is listed
+  and what a search finds. Playing is never refused.
+- **Going without the proxy.** Only the primary, or a client the primary
+  allows, can switch the VPS proxy off or forget the VPS.
+- **What was watched.** Each client tells the VPS what it plays. It is kept
+  for a year, and the primary reads it newest first, a page at a time, for
+  every client or for one.
+- **Client metrics.** The primary sees when each client last accessed
+  something, was last seen and was first seen.
+
+### To have it
+
+- **Set the VPS up again** from one client, so that the Cobalt TV on the VPS
+  is this version. Until then the apps say the VPS has no clients yet, and
+  work as before.
+- Once it is, **a client can no longer switch the proxy off until it is the
+  primary or the primary allows it**. Become the primary on the device that is
+  to be in charge first.
+- A policy is kept by the app it applies to: the VPS carries connections and
+  cannot see what is in them. What was left part-way, favourites and recent
+  channels are not narrowed; downloads and recordings are not noted.
+
+### From here on
+
+- Clients and the VPS's Cobalt TV work across versions from this release
+  onwards: a newer client with an older VPS, and the other way about.
+
+Each release so far is signed with a key of its own, so take the old Android
+app off the device before putting this one on.
+
 ## v2026.12.61
 
 ### Fixes

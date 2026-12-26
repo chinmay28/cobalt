@@ -59,8 +59,8 @@ Media Source Extensions taken away, as on an iPhone. Add to those walks when you
 
 Several clients (Android devices, Cobalt servers) go by one VPS, and each is upgraded when its
 owner gets round to it; the Cobalt TV on the VPS is upgraded only when someone sets the VPS up
-again. So from the first release after v2026.12.61 on (the one that brought clients, a primary,
-policies and what was watched), every version of a client must work with every version of the
+again. So from v2026.12.66 on (the release that brought clients, a primary, policies and what
+was watched), every version of a client must work with every version of the
 VPS's Cobalt TV from that one onwards, older or newer, and the other way about. That covers
 everything the two say to each other: `/api/control/…`, `/api/login`, the portals copied to the
 VPS, what is kept in `control.json`, the audit files and `vps.json`, and the scripts in
