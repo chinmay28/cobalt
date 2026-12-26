@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/chinmay28/cobalt/server/internal/stalker"
 )
@@ -102,5 +103,29 @@ func TestASearchOfTheCategories(t *testing.T) {
 	}
 	if _, err := found(context.Background(), []string{"gone"}, s.fetch, 1); err == nil {
 		t.Error("a search that every category failed is no failure")
+	}
+}
+
+func TestTheSameThingOpenedAgainIsOneWatching(t *testing.T) {
+	var r replays
+	at := time.Date(2026, 12, 20, 20, 0, 0, 0, time.UTC)
+	if r.again("p", "film\x00Northbound", at) {
+		t.Error("the first time is a replay")
+	}
+	if !r.again("p", "film\x00Northbound", at.Add(time.Minute)) {
+		t.Error("opened again a minute later is another watching")
+	}
+	// Each opening counts from the one before it.
+	if !r.again("p", "film\x00Northbound", at.Add(5*time.Minute)) {
+		t.Error("and again four minutes after that")
+	}
+	if r.again("p", "film\x00Northbound", at.Add(11*time.Minute)) {
+		t.Error("six minutes later is the same watching")
+	}
+	if r.again("p", "film\x00Salt and Iron", at.Add(12*time.Minute)) || r.again("q", "film\x00Salt and Iron", at.Add(12*time.Minute)) {
+		t.Error("another title, or another profile, is a replay")
+	}
+	if r.again("p", "film\x00Northbound", at.Add(13*time.Minute)) {
+		t.Error("back to the first after another is the same watching")
 	}
 }

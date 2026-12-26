@@ -470,6 +470,10 @@ input.find { width: 14rem; padding: 0.4rem 0.8rem; border-radius: 2rem; }
 .watched { list-style: none; padding: 0; margin: 0; }
 .watched-day h2 { font-size: 1rem; color: var(--muted); margin: 1.2rem 0 0.4rem; }
 .watched-row { display: flex; gap: 0.9rem; align-items: baseline; padding: 0.5rem 0; border-bottom: 1px solid var(--border); }
+.metrics { margin: 0 0 .6rem; }
+.metrics div { display: flex; gap: .8rem; padding: .25rem 0; }
+.metrics dt { flex: none; width: 7.5rem; color: var(--muted); }
+.metrics dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .watched-time { flex: none; min-width: 3.4rem; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 .watched-who { flex: none; max-width: 40%; text-align: right; overflow-wrap: anywhere; }
 @media (pointer: coarse) {

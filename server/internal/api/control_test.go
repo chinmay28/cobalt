@@ -6,21 +6,22 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/chinmay28/cobalt/server/internal/audit"
 	"github.com/chinmay28/cobalt/server/internal/control"
 	"github.com/chinmay28/cobalt/server/internal/stalker"
 )
 
-// asVPS is a server that others go by.
-func asVPS(t *testing.T) *rig {
+// asVPS is a server that others go by, and who it knows.
+func asVPS(t *testing.T) (*rig, *control.Store) {
 	clients, err := control.Open(filepath.Join(t.TempDir(), "control.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return newRig(t, func(s *Server) {
 		s.Control, s.Audit = clients, &audit.Log{Dir: t.TempDir()}
-	})
+	}), clients
 }
 
 // join makes a client, and gives what it says who it is with.
@@ -34,7 +35,7 @@ func (r *rig) join(name string) (id, header string) {
 }
 
 func TestClientsOfAVPS(t *testing.T) {
-	r := asVPS(t)
+	r, known := asVPS(t)
 	a, asA := r.join("Living room")
 	b, asB := r.join("Kids' tablet")
 
@@ -53,6 +54,15 @@ func TestClientsOfAVPS(t *testing.T) {
 	r.do("POST", "/api/control/primary", nil, &at, ClientHeader, asA)
 	if !at.IsPrimary || !at.Direct || at.Primary == nil || at.Primary.ID != a {
 		t.Fatalf("after claiming: %+v", at)
+	}
+	// It holds the part by watching: until it has, B is told the part is there to take.
+	var forB control.Standing
+	r.do("GET", "/api/control/standing", nil, &forB, ClientHeader, asB)
+	if !forB.CanClaim || forB.Primary == nil || !forB.Primary.HeldUntil.IsZero() {
+		t.Errorf("A has watched nothing: B's standing is %+v", forB)
+	}
+	if err := known.Accessed(a, time.Now()); err != nil {
+		t.Fatal(err)
 	}
 	r.wantFailure(r.do("POST", "/api/control/primary", nil, nil, ClientHeader, asB), http.StatusConflict, "PRIMARY_HELD")
 	r.wantFailure(r.do("GET", "/api/control/clients", nil, nil, ClientHeader, asB), http.StatusForbidden, "NOT_PRIMARY")

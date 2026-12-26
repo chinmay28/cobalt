@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { LIVE, ruleFor, withRule, toggled, elsewhere, narrows, ago, primacy, standingLine, played, byDay } from '../app/js/control.js'
+import { LIVE, ruleFor, withRule, toggled, elsewhere, narrows, ago, primacy, metrics, standingLine, played, byDay } from '../app/js/control.js'
 
 const kids = { id: 'p1', name: 'Kids', rules: [
   { portal: 'tv.example', portalName: 'Ours', section: LIVE, categories: [{ id: '4', title: 'Kids' }] },
@@ -71,6 +71,21 @@ test('who is the primary, and whether its place can be taken', () => {
   const lapsed = primacy({ primary: { name: 'Living room', accessed: '2026-12-01T12:00:00Z', heldUntil: '2026-12-08T12:00:00Z' }, isPrimary: false, canClaim: true }, now)
   assert.equal(lapsed.canClaim, true)
   assert.match(lapsed.body, /can take its place/)
+  // One that took the part and has watched nothing holds nothing.
+  const idle = primacy({ primary: { name: 'Living room', since: '2026-12-20T11:00:00Z' }, isPrimary: false, canClaim: true }, now)
+  assert.match(idle.body, /watched nothing yet/)
+})
+
+test('what the primary sees of a client', () => {
+  const when = (iso) => iso.slice(0, 16)
+  assert.deepEqual(metrics({ accessed: '2026-12-18T12:00:00Z', seen: '2026-12-20T11:00:00Z', since: '2026-06-20T12:00:00Z' }, now, when), [
+    ['Last accessed', '2026-12-18T12:00 (2 days ago)'],
+    ['Last seen', '2026-12-20T11:00 (today)'],
+    ['First seen', '2026-06-20T12:00 (6 months ago)'],
+  ])
+  assert.deepEqual(metrics({ primary: true, since: '2026-12-20T11:00:00Z' }, now, when)[0], ['Last accessed', 'Never'])
+  assert.match(metrics({ primary: true }, now, when)[3][1], /taken now/)
+  assert.equal(metrics({ primary: true, accessed: '2026-12-18T12:00:00Z' }, now, when)[3][1], 'Its place can be taken from 2026-12-25T12:00, if it watches nothing more')
 })
 
 test('how this client stands, for the settings', () => {
