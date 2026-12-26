@@ -321,6 +321,21 @@ class VpsProxyTest {
     }
 
     @Test
+    fun `what is played is told once, however many are telling`() = runBlocking {
+        every = 30 // The look that comes round and the one a play asks for fall over each other.
+        aim()
+        setUp()
+        eventually("it hears how it stands") { proxy.status.value.control.standing != null }
+        repeat(40) {
+            proxy.report(Played("film", "Film $it"))
+            Thread.sleep(5)
+        }
+        eventually("all of it is told") { waiting.text == null && vps.cobalt.played().size >= 40 }
+        Thread.sleep(200)
+        assertEquals((0 until 40).map { "cobalt-tv@test: film Film $it" }, vps.cobalt.played())
+    }
+
+    @Test
     fun `a VPS from before there were clients holds nobody`() {
         vps.cobalt.old = true
         aim()

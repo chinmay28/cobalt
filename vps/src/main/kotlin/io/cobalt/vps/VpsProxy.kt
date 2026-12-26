@@ -183,6 +183,7 @@ public class VpsProxy(
     private var copyFailure: String? = null
     private var controlFailure: String? = null
     private val asking = Mutex()
+    private val flushing = Mutex()
     private var outbox: ArrayDeque<Played>? = null
     private val outLock = Any()
     private val _status = MutableStateFlow(VpsStatus())
@@ -630,11 +631,11 @@ public class VpsProxy(
         played?.write(if (box.isEmpty()) null else json.encodeToString(ListSerializer(Played.serializer()), box.toList()))
     }
 
-    /** Tells the VPS what is waiting to be told. */
-    private suspend fun flush() {
+    /** Tells the VPS what is waiting to be told: one telling at a time, or what two took together would be told twice. */
+    private suspend fun flush() = flushing.withLock {
         while (true) {
             val batch = synchronized(outLock) { waiting().take(100) }
-            if (batch.isEmpty()) return
+            if (batch.isEmpty()) return@withLock
             ask("POST", "audit", """{"entries":${json.encodeToString(ListSerializer(Played.serializer()), batch)}}""")
             synchronized(outLock) {
                 val box = waiting()
