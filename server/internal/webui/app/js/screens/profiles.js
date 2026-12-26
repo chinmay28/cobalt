@@ -5,6 +5,7 @@ import { html, useEffect, useState } from '../view.js'
 import { useApp, useLoad, Button, Problem, Spinner, Header, Notice } from '../ui.js'
 import { problem, fieldProblem } from '../messages.js'
 import { formatMac, pushHex, rubOut, MAG_PREFIX } from '../mac.js'
+import { opensAtStart } from '../opening.js'
 
 /** The MAC the demo portal is opened with: any but the one it turns away. */
 const DEMO_MAC = '00:1A:79:00:00:01'
@@ -52,8 +53,9 @@ export function Password() {
 }
 
 /**
- * The portals this server knows. With `resume`, and the portal that was open
- * last still among them, it goes straight there.
+ * The portals this server knows. With `resume`, as the page starts, it goes
+ * straight to the portal that was open last, or to the only one there is;
+ * Settings has the way back here, to add or choose another.
  */
 export function Profiles({ resume, active }) {
   const { api, nav, info, prefs } = useApp()
@@ -64,8 +66,12 @@ export function Profiles({ resume, active }) {
   useEffect(() => {
     if (!data || went || !resume) return
     setWent(true)
-    const last = data.find((p) => p.id === prefs.profile)
-    if (last) nav.reset('home', { profile: last, resumed: true })
+    const opened = opensAtStart(data, prefs.profile)
+    if (!opened) return
+    // The only portal, opened for the first time here: nothing was on to go back to.
+    const resumed = opened.id === prefs.profile
+    prefs.profile = opened.id
+    nav.reset('home', { profile: opened, resumed })
   }, [data])
 
   // Portals are the server's, so one added from a phone turns up on the TV:

@@ -3,8 +3,9 @@
 // live TV (`scope` is 'itv') and each section of the library (its id).
 
 import { html, useMemo, useState } from '../view.js'
-import { useApp, useSession, useLoad, usePrefs, Button, Header, Spinner } from '../ui.js'
+import { useApp, useSession, useLoad, usePrefs, held, Button, Header, Spinner } from '../ui.js'
 import { arrange, matching, counts } from '../categories.js'
+import { tint, monogram } from '../tiles.js'
 
 /** The ids of the lists that are always at the top of live TV. */
 export const LIVE_FIXED = ['all', 'fav', 'recent']
@@ -46,6 +47,47 @@ export function useCategoryEntries(scope) {
       entries: [{ id: '*', title: all ? all.title : 'All' }, ...got.filter((c) => c.id !== '*').map((c) => ({ id: c.id, title: c.title }))],
     }
   }, [isLive, live.data, favourites, recent, fetched.data, fetched.busy])
+}
+
+/**
+ * A phone's way into a list with categories: a wall of tiles, one to a
+ * category, the ones that are always there first, then the pinned, then the
+ * rest. `onChoose(id)` when one is tapped, `onPin(entry)` when one that can
+ * be pinned is held, `onManage()` for the list that pins and hides. `first`
+ * are tiles to go before the shelf's own (`{ id, title, count }`), `current`
+ * the id of the category that was open last, and `busy` says the portal has
+ * not answered yet.
+ */
+export function CategoryWall({ title, shelf, first = [], current, busy = false, onChoose, onPin, onManage }) {
+  const tile = (e, kind) => html`<li key=${e.id}>
+    <button type="button" class=${`button tile t${tint(e.title)}`} aria-current=${e.id === current ? 'true' : undefined}
+      data-focus onClick=${() => onChoose(e.id)} ...${held(kind === 'fixed' ? undefined : () => onPin(e))}>
+      <span class="tile-top">
+        <span class="tile-mark" aria-hidden="true">${monogram(e.title) || '▦'}</span>
+        ${e.count !== undefined && html`<span class="count">${e.count}</span>`}
+      </span>
+      <strong class="clamp">${kind === 'pinned' ? '📌 ' : ''}${e.title}</strong>
+    </button>
+  </li>`
+  const shown = first.length + shelf.shown.length
+  return html`<div class="column framed">
+    <header class="bar-top wall-head">
+      <h1>${title}</h1>
+      <span class="muted">${shown} ${shown === 1 ? 'category' : 'categories'}</span>
+      <span class="grow"></span>
+      <${Button} kind="quiet" onPress=${onManage}>≡ Pin & hide<//>
+    </header>
+    <div class="scroll">
+      <ul class="tiles" aria-label="Categories">
+        ${first.map((e) => tile(e, 'fixed'))}
+        ${shelf.fixed.map((e) => tile(e, 'fixed'))}
+        ${shelf.pinned.map((e) => tile(e, 'pinned'))}
+        ${shelf.rest.map((e) => tile(e, 'rest'))}
+      </ul>
+      ${busy && html`<${Spinner}>Fetching categories…<//>`}
+      ${shelf.hidden.length > 0 && html`<p class="muted small">${shelf.hidden.length} hidden</p>`}
+    </div>
+  </div>`
 }
 
 export function Categories({ scope, title = 'Categories', onChoose }) {

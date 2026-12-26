@@ -12,11 +12,14 @@ class ViewChoicesTest {
         val choices = ViewChoices(store)
         assertNull(choices.guideGrid)
         assertNull(choices.posterWall)
+        assertNull(choices.channelTiles)
+        choices.channelTiles = false
         choices.guideGrid = false
         choices.posterWall = true
         val again = ViewChoices(store)
         assertEquals(false, again.guideGrid)
         assertEquals(true, again.posterWall)
+        assertEquals(false, again.channelTiles)
         again.guideGrid = null
         assertNull(ViewChoices(store).guideGrid)
     }

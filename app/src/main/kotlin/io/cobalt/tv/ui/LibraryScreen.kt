@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,6 +57,7 @@ import io.cobalt.stalker.MediaKind
 import io.cobalt.stalker.MediaSection
 import io.cobalt.tv.AppViewModel
 import io.cobalt.tv.CategoryList
+import io.cobalt.tv.browse.BrowseLevel
 import io.cobalt.tv.browse.CategoryEntry
 import io.cobalt.tv.browse.Resume
 import io.cobalt.tv.browse.ResumeBook
@@ -86,6 +89,9 @@ import androidx.compose.ui.semantics.semantics
  * on the right, the focused title's details. On a TV the titles are a wall
  * of posters where the portal sends posters, or a list, as chosen. OK plays a
  * film or opens a series; Back goes up a level, then back to live TV.
+ *
+ * On a phone: the sections, then a wall of tiles, one to a category; a tap
+ * opens its titles, as posters or a list, with the way back to the wall.
  */
 @Composable
 fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
@@ -111,12 +117,21 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     val layout = LocalLayout.current
-    // A wall of posters, on a TV, where at least half of what is listed has one; unless a list was asked for.
+    // A wall of posters, where at least half of what is listed has one; unless a list was asked for.
     val posters = state.top.items.count { it.poster != null }
-    val canWall = !layout.compact && !continuing && posters > 0 && posters * 2 >= state.top.items.size
+    val canWall = !continuing && posters > 0 && posters * 2 >= state.top.items.size
     val wall = canWall && vm.posterWall != false
+    // A phone has the categories of a section as a wall of tiles, and a category's titles a tap in.
+    val tiled = layout.compact && state.section.hasCategories && state.stack.size == 1 && !state.top.found
+    val picking = tiled && vm.mediaLevel == BrowseLevel.WALL
 
-    BackHandler { if (!browser.back()) vm.closeLibrary() }
+    BackHandler {
+        when {
+            browser.back() -> Unit
+            tiled && !picking -> vm.showMediaWall()
+            else -> vm.closeLibrary()
+        }
+    }
 
     // A question over the screen (a download's preview) takes the remote's
     // focus; answered, it goes back to the title it was asked about.
@@ -197,35 +212,57 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
         // to swipe through; then the list.
         if (layout.compact) {
             sections(Modifier.padding(top = 6.dp))
-            if (state.section.hasCategories && state.stack.size == 1 && state.categories.isNotEmpty()) {
-                CategoryChips(
+            if (picking) {
+                CategoryWall(
+                    state.section.title,
                     shelf,
-                    state.categoryId,
+                    selectedId = null,
                     onChoose = vm::selectMediaCategory,
                     onPin = onPin,
                     onEdit = { vm.editCategories(categories) },
+                    modifier = Modifier.weight(1f),
+                    waiting = state.categoriesError?.let { Messages.portal(it).title } ?: "Fetching categories…",
                 )
+                return@AppShell
+            }
+            // Where this list is: the category, with the way back to the wall; or the path down from it.
+            if (tiled) {
+                BackToCategories(shelf.find(state.categoryId)?.title ?: state.top.title, onClick = vm::showMediaWall, modifier = Modifier.padding(top = 6.dp))
+            } else {
+                path(Modifier.padding(top = 6.dp))
             }
             Row(
-                Modifier.padding(top = 4.dp, bottom = 6.dp),
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                path(Modifier.weight(1f))
-                ListActions(vm, state, wall = null, onFind = { finding = true })
+                ListActions(vm, state, wall = wall.takeIf { canWall }, onFind = { finding = true })
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                MediaList(
-                    state = state,
-                    listState = listState,
-                    firstItem = firstItem,
-                    leftAt = leftAt,
-                    overOf = overOf,
-                    onFocus = { _, _ -> },
-                    onClick = vm::activateMedia,
-                    onLongClick = vm::planDownload,
-                    onRetry = browser::retry,
-                )
+                if (wall) {
+                    MediaWall(
+                        state = state,
+                        gridState = gridState,
+                        firstItem = firstItem,
+                        leftAt = leftAt,
+                        onFocus = { _, _ -> },
+                        onClick = vm::activateMedia,
+                        onLongClick = vm::planDownload,
+                        onRetry = browser::retry,
+                    )
+                } else {
+                    MediaList(
+                        state = state,
+                        listState = listState,
+                        firstItem = firstItem,
+                        leftAt = leftAt,
+                        overOf = overOf,
+                        onFocus = { _, _ -> },
+                        onClick = vm::activateMedia,
+                        onLongClick = vm::planDownload,
+                        onRetry = browser::retry,
+                    )
+                }
             }
             return@AppShell
         }
@@ -324,7 +361,10 @@ private fun ListActions(vm: AppViewModel, state: LibraryUi, wall: Boolean?, onFi
         CobaltButton("↓ Download all", onClick = vm::planDownloadAll, compact = true)
     }
     // Posters or a list, where there are posters to show: the button names the other one.
-    if (wall != null) CobaltButton(if (wall) "List" else "Posters", onClick = { vm.showPosterWall(!wall) }, style = ButtonStyle.Ghost, compact = true)
+    if (wall != null) {
+        if (LocalLayout.current.compact) GlyphButton(if (wall) Glyph.LIST else Glyph.GRID, if (wall) "Show as a list" else "Show as posters") { vm.showPosterWall(!wall) }
+        else CobaltButton(if (wall) "List" else "Posters", onClick = { vm.showPosterWall(!wall) }, style = ButtonStyle.Ghost, compact = true)
+    }
     // A TV has Downloads on its top bar; a phone's bar has no room for it.
     if (LocalLayout.current.compact) CobaltButton("Downloads", onClick = vm::openTransfers, style = ButtonStyle.Ghost, compact = true)
 }
@@ -438,7 +478,8 @@ private fun MediaWall(
         return
     }
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(84.dp),
+        // A phone's posters are a thumb wide: three across, held upright.
+        columns = GridCells.Adaptive(if (LocalLayout.current.compact) 104.dp else 84.dp),
         state = gridState,
         verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),

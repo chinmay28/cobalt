@@ -49,6 +49,9 @@ class PhoneSaveTest : AppScenario() {
             vm.saveProfile(null, ProfileDraft(name = "Living room", portalUrl = portal.url, mac = "00:1A:79:00:00:01"))
             vm.setSaveTo(share.url("Media"), share.password)
         }
+        // The wall of categories first; All is every channel.
+        waitForText("7 categories")
+        tap("All")
         waitForText("Harbour News 24")
         rule.waitUntil(10_000) { vm.shareTest is ShareTest.Ok }
 
@@ -61,6 +64,8 @@ class PhoneSaveTest : AppScenario() {
         // A long press on a film: the preview, then Download.
         tap("Library")
         rule.waitUntil(10_000) { vm.screen == Screen.Library(MediaSection.VOD) }
+        waitForText("Drama")
+        tap("All")
         waitForText("The Long Harbour")
         longPress("The Long Harbour")
         rule.waitUntil(10_000) { vm.dialog == SaveDialog.Download }
@@ -83,6 +88,8 @@ class PhoneSaveTest : AppScenario() {
             FakePortalServer.fileBytes(path, 0, FakePortalServer.fileSize(path) - 1),
             share.file("/Media/Video club/The Long Harbour (2019).mp4"),
         )
+        // Back from the downloads, from the category to the wall of them, and from there to live TV.
+        back()
         back()
         back()
         rule.waitUntil(10_000) { vm.screen == Screen.Browse }

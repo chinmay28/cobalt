@@ -17,6 +17,11 @@ class ViewChoices(private val store: KeyValue) {
         get() = read(LIBRARY)
         set(value) = write(LIBRARY, value)
 
+    /** A phone's channels as tiles (true), or a list (false). */
+    var channelTiles: Boolean?
+        get() = read(CHANNELS)
+        set(value) = write(CHANNELS, value)
+
     private fun read(key: String): Boolean? = when (store.get(key)) {
         "1" -> true
         "0" -> false
@@ -33,5 +38,6 @@ class ViewChoices(private val store: KeyValue) {
     private companion object {
         const val GUIDE = "view/guide"
         const val LIBRARY = "view/library"
+        const val CHANNELS = "view/channels"
     }
 }

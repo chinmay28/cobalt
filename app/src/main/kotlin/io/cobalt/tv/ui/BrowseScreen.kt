@@ -22,12 +22,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,6 +64,9 @@ import io.cobalt.tv.CategoryList
 import io.cobalt.tv.FavouritesBook
 import io.cobalt.tv.Messages
 import io.cobalt.tv.TimeText
+import io.cobalt.tv.browse.BrowseLevel
+import io.cobalt.tv.browse.channelTiles
+import io.cobalt.tv.ui.components.Glyph
 import io.cobalt.tv.ui.components.Logo
 import io.cobalt.tv.ui.components.ProgressLine
 import io.cobalt.tv.ui.components.CobaltSurface
@@ -78,8 +86,9 @@ private val time = TimeText()
  * full screen; Back from there returns here with the same channel focused and
  * still playing.
  *
- * On a phone: the categories as chips, then the channels; the channel playing
- * is the strip above the navigation bar.
+ * On a phone: a wall of tiles, one to a category; a tap opens its channels, as
+ * tiles or as a list, with the way back to the wall above them. The channel
+ * playing is the strip above the navigation bar.
  */
 @Composable
 fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
@@ -90,7 +99,11 @@ fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
     val playing = playback.channelOrNull()
     var focused by remember { mutableStateOf<Channel?>(null) }
     val now = rememberNow()
+    val layout = LocalLayout.current
     val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    // How many times a category has been opened from a phone's wall: each time, its channels from the top.
+    var opened by remember { mutableIntStateOf(0) }
     val channelLanding = remember { Landing() }
     val railLanding = remember { Landing() }
     val scope = rememberCoroutineScope()
@@ -99,20 +112,36 @@ fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
     // playing, else the top of the list.
     val landOn = focused?.id?.takeIf { it in inList } ?: playing?.id?.takeIf { it in inList } ?: channels.firstOrNull()?.id
     var landed by remember { mutableStateOf(false) }
-    val layout = LocalLayout.current
     val selected = shelf.find(vm.selectedGenreId)
     val live = CategoryList.Live
 
-    BackHandler { vm.showProfiles() }
+    // A phone's channels as tiles, unless a list was asked for.
+    val tiles = channelTiles(vm.channelTiles, layout.compact)
+    val onWall = layout.compact && vm.liveLevel == BrowseLevel.WALL
+
+    // On a phone, Back from a category's channels is the wall of categories.
+    BackHandler { if (layout.compact && !onWall) vm.showLiveLevel(BrowseLevel.WALL) else vm.showProfiles() }
 
     LaunchedEffect(landOn != null, landed) {
         if (landed || landOn == null) return@LaunchedEffect
         val index = channels.indexOfFirst { it.id == landOn }
-        if (index >= 0) listState.scrollToItem((index - 3).coerceAtLeast(0))
+        // Only the one on show can be scrolled: the other is not laid out.
+        when {
+            index < 0 || onWall -> Unit
+            tiles -> gridState.scrollToItem((index - 2).coerceAtLeast(0))
+            else -> listState.scrollToItem((index - 3).coerceAtLeast(0))
+        }
         // A finger needs no focus ring to start from.
         if (layout.touch) return@LaunchedEffect run { landed = true }
         withFrameNanos { }
         if (runCatching { channelLanding.requester.requestFocus() }.isSuccess) landed = true
+    }
+    // A category opened from the wall: its channels from the top. They arrive a moment after the
+    // grid does, which would otherwise hold its place on a channel of the category before.
+    LaunchedEffect(opened, channels) {
+        if (opened == 0 || onWall) return@LaunchedEffect
+        withFrameNanos { }
+        if (tiles) gridState.scrollToItem(0) else listState.scrollToItem(0)
     }
     // The categories put away (≡ Menu, or Done): the remote goes back to the channels.
     val setting = vm.categorySheet != null
@@ -136,6 +165,26 @@ fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
         when {
             channels.isEmpty() && vm.selectedGenreId == FavouritesBook.GENRE_ID -> NoFavourites()
             channels.isEmpty() -> EmptyChannels(vm.catalogStatus)
+            tiles -> LazyVerticalGrid(
+                columns = GridCells.Adaptive(TileWidth),
+                state = gridState,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(vertical = 6.dp),
+            ) {
+                gridItems(channels, key = { it.id }) { channel ->
+                    ChannelTile(
+                        channel = channel,
+                        session = session,
+                        playing = channel.id == playing?.id,
+                        favourite = channel.id in favourites,
+                        now = now,
+                        modifier = Modifier.onFocusChanged { if (it.isFocused) focused = channel },
+                        onClick = { vm.watch(channel) },
+                        onFavourite = { vm.toggleFavourite(channel) },
+                    )
+                }
+            }
             else -> LazyColumn(
                 Modifier.landsOn(channelLanding),
                 state = listState,
@@ -166,16 +215,32 @@ fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
         hint = "OK  Watch     Hold OK  Favourite     0–9  Channel number     ≡  Categories     Back  Portals",
     ) {
         if (layout.compact) {
-            CategoryChips(
-                shelf,
-                vm.selectedGenreId,
-                onChoose = choose,
-                onPin = { vm.togglePinned(live, it.id, it.title) },
-                onEdit = { vm.editCategories(live) },
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            ListHeading(selected?.title ?: "All", channelCount(channels.size), Modifier.padding(top = 4.dp)) { CatalogNote(vm.catalogStatus) }
-            Box(Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp)) { list() }
+            if (onWall) {
+                CategoryWall(
+                    "Live TV",
+                    shelf,
+                    vm.selectedGenreId,
+                    onChoose = { vm.openGenre(it); opened++ },
+                    onPin = { vm.togglePinned(live, it.id, it.title) },
+                    onEdit = { vm.editCategories(live) },
+                    modifier = Modifier.weight(1f),
+                    waiting = if (vm.catalogStatus is CatalogStatus.Failed) null else "Fetching the channel list…",
+                )
+                return@AppShell
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                BackToCategories(selected?.title ?: "All", onClick = { vm.showLiveLevel(BrowseLevel.WALL) }, modifier = Modifier.weight(1f, fill = false))
+                Text(channelCount(channels.size), style = Cobalt.Small, maxLines = 1, softWrap = false)
+                CatalogNote(vm.catalogStatus)
+                Spacer(Modifier.weight(1f))
+                // The button shows the other way of looking at them.
+                GlyphButton(if (tiles) Glyph.LIST else Glyph.GRID, if (tiles) "Show as a list" else "Show as tiles") { vm.showChannelTiles(!tiles) }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) { list() }
             return@AppShell
         }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(18.dp)) {

@@ -1,6 +1,7 @@
 // Live TV: the categories down one side, the channels of the one chosen
 // beside them, each with what is on it now, and on a television the channel
-// that is playing beside those.
+// that is playing beside those. On a phone: a wall of tiles, one to a
+// category, and the channels of the one tapped as tiles or as a list.
 
 import { html, useCallback, useEffect, useMemo, useRef, useState } from '../view.js'
 import { useApp, useSession, useLoad, useNow, useActions, useStretch, useLanding, useDeck, useNarrow, usePrefs, held, Sentinel, Button, Problem, Spinner, Picture, Bar } from '../ui.js'
@@ -10,7 +11,8 @@ import { clock, onNow, progress, remaining } from '../timetext.js'
 import { arrange } from '../categories.js'
 import { staysOn } from '../deck.js'
 import { MAX_CHANNELS } from '../guidegrid.js'
-import { useCategoryEntries, LIVE_FIXED } from './categories.js'
+import { Level, startsOn, tiled } from '../tiles.js'
+import { useCategoryEntries, LIVE_FIXED, CategoryWall } from './categories.js'
 
 /** How long after the last number key a channel number counts as finished. */
 const NUMBER_PAUSE_MS = 1500
@@ -140,6 +142,9 @@ export function Live({ active }) {
     [group, channels, favourites, recent, kept.hidden.join()],
   )
   const [shown, more, reach] = useStretch(shownList.length, group)
+  // A phone: the wall of categories, or the channels of the one chosen from it.
+  const [level, setLevel] = useState(() => startsOn(prefs.lastList(profile.id)))
+  const tiles = tiled(prefs.view('channels'), narrow)
 
   const play = (channel) => session.playChannel(channel, shownList.includes(channel) ? shownList : channels)
   const [digits, pushDigit] = useNumberEntry((n) => {
@@ -147,7 +152,11 @@ export function Live({ active }) {
     if (channel) play(channel)
     else nav.toast(`No channel ${n}`)
   })
-  const manage = () => nav.push('categories', { scope: 'itv', onChoose: session.setGroup })
+  const open = (id) => {
+    session.setGroup(id)
+    setLevel(Level.LIST)
+  }
+  const manage = () => nav.push('categories', { scope: 'itv', onChoose: open })
   const pin = (entry) => {
     const on = !kept.isPinned(entry.id)
     prefs.setCategories(profile.id, 'itv', kept.withPinned(entry.id, on))
@@ -214,56 +223,80 @@ export function Live({ active }) {
     <span class="count">${e.count}</span>
   <//>`
 
-  return html`<div class=${`split ${!narrow && playing && !deck.full ? 'with-preview' : ''}`}>
+  const rows = html`<ul class=${`channels ${tiles ? 'tiled' : ''}`} ref=${list} onFocusIn=${onFocusIn}>
+    ${shownList.slice(0, shown).map((c, index) => {
+      const on = onNow(nowOn(c.id), now)
+      const fav = favourites.has(c.id)
+      const isOn = playing && playing.id === c.id
+      return html`<li class=${`channel ${isOn ? 'on' : ''}`} key=${c.id}>
+        <button type="button" class="button channel-main" data-focus=${index === 0 ? 'first' : ''} data-channel=${c.id} data-index=${index}
+          onClick=${() => play(c)} ...${held(() => session.toggleFavourite(c.id))}>
+          <span class="channel-number">${c.number || ''}</span>
+          <${Picture} cls="logo" src=${c.logo} fallback=${initials(c.name)} />
+          <span class="channel-text">
+            <strong>${c.name}</strong>
+            ${on
+              ? html`<span class="muted now-line">${on.title}<span class="times"> · ${clock(on.start)}–${clock(on.end)}</span></span><${Bar} value=${progress(on, now)} />`
+              : html`<span class="faint now-line">\u00a0</span>`}
+          </span>
+          ${c.catchupDays > 0 && html`<span class="faint catchup" title="Keeps programmes to watch again" aria-label="Catch-up">⟲</span>`}
+          ${isOn && html`<span class="on-dot" aria-label="Playing">●</span>`}
+        </button>
+        <button type="button" class=${`star ${fav ? 'on' : ''}`} tabindex="-1" aria-pressed=${fav ? 'true' : 'false'}
+          aria-label=${fav ? `Remove ${c.name} from favourites` : `Add ${c.name} to favourites`}
+          onClick=${() => session.toggleFavourite(c.id)}>${fav ? '★' : '☆'}</button>
+      </li>`
+    })}
+  </ul>`
+  const count = html`<span class="muted">${shownList.length} ${shownList.length === 1 ? 'channel' : 'channels'}</span>`
+
+  if (narrow) {
+    return html`<div class="phone-page">
+      ${level === Level.WALL
+        ? html`<${CategoryWall} title="Live TV" shelf=${shelf} current=${group} onChoose=${open} onPin=${pin} onManage=${manage} />`
+        : html`<div class="column framed">
+          <header class="bar-top">
+            <${Button} kind="chip back" label="Back to categories" onPress=${() => setLevel(Level.WALL)}>‹ ${current.title}<//>
+            ${count}
+            <span class="grow"></span>
+            <${Button} kind="quiet" label=${tiles ? 'Show as a list' : 'Show as tiles'}
+              onPress=${() => prefs.setView('channels', tiles ? 'list' : 'tiles')}>${tiles ? '☰' : '▦'}<//>
+          </header>
+          ${shownList.length === 0 && html`<p class="empty">${empty}</p>`}
+          <div class="scroll">
+            ${rows}
+            ${shown < shownList.length && html`<${Sentinel} onSeen=${more} />`}
+          </div>
+        </div>`}
+      <${NumberOverlay} digits=${digits} />
+    </div>`
+  }
+
+  return html`<div class=${`split ${playing && !deck.full ? 'with-preview' : ''}`}>
     <aside class="groups" aria-label="Categories" data-focus-group>
-      ${narrow && html`<${Button} kind="group manage" onPress=${manage}>≡ Categories<//>`}
       ${shelf.fixed.map((e) => category(e, 'fixed'))}
       ${shelf.pinned.length > 0 && html`<span class="groups-title">Pinned</span>`}
       ${shelf.pinned.map((e) => category(e, 'pinned'))}
       ${shelf.pinned.length > 0 && shelf.rest.length > 0 && html`<span class="groups-title">More</span>`}
       ${shelf.rest.map((e) => category(e, 'rest'))}
-      ${!narrow && html`<${Button} kind="manage" onPress=${manage}>Pin & hide…<//>`}
-      ${!narrow && shelf.hidden.length > 0 && html`<span class="muted small hidden-count">${shelf.hidden.length} hidden</span>`}
+      <${Button} kind="manage" onPress=${manage}>Pin & hide…<//>
+      ${shelf.hidden.length > 0 && html`<span class="muted small hidden-count">${shelf.hidden.length} hidden</span>`}
     </aside>
     <div class="column framed">
       <header class="bar-top">
         <h1>${current.title}</h1>
-        <span class="muted">${shownList.length} ${shownList.length === 1 ? 'channel' : 'channels'}</span>
+        ${count}
         <span class="grow"></span>
         <span class="clock">${clock(now)}</span>
       </header>
       ${shownList.length === 0 && html`<p class="empty">${empty}</p>`}
       <div class="scroll">
-      <ul class="channels" ref=${list} onFocusIn=${onFocusIn}>
-        ${shownList.slice(0, shown).map((c, index) => {
-          const on = onNow(nowOn(c.id), now)
-          const fav = favourites.has(c.id)
-          const isOn = playing && playing.id === c.id
-          return html`<li class=${`channel ${isOn ? 'on' : ''}`} key=${c.id}>
-            <button type="button" class="button channel-main" data-focus=${index === 0 ? 'first' : ''} data-channel=${c.id} data-index=${index}
-              onClick=${() => play(c)} ...${held(() => session.toggleFavourite(c.id))}>
-              <span class="channel-number">${c.number || ''}</span>
-              <${Picture} cls="logo" src=${c.logo} fallback=${initials(c.name)} />
-              <span class="channel-text">
-                <strong>${c.name}</strong>
-                ${on
-                  ? html`<span class="muted now-line">${on.title}<span class="times"> · ${clock(on.start)}–${clock(on.end)}</span></span><${Bar} value=${progress(on, now)} />`
-                  : html`<span class="faint now-line">\u00a0</span>`}
-              </span>
-              ${c.catchupDays > 0 && html`<span class="faint" title="Keeps programmes to watch again" aria-label="Catch-up">⟲</span>`}
-              ${isOn && html`<span class="on-dot" aria-label="Playing">●</span>`}
-            </button>
-            <button type="button" class=${`star ${fav ? 'on' : ''}`} tabindex="-1" aria-pressed=${fav ? 'true' : 'false'}
-              aria-label=${fav ? `Remove ${c.name} from favourites` : `Add ${c.name} to favourites`}
-              onClick=${() => session.toggleFavourite(c.id)}>${fav ? '★' : '☆'}</button>
-          </li>`
-        })}
-      </ul>
+      ${rows}
       ${shown < shownList.length && html`<${Sentinel} onSeen=${more} />`}
       </div>
       <footer class="keys-hint">OK watch · hold OK favourite · 0–9 channel number · ≡ categories · G guide</footer>
     </div>
-    ${!narrow && playing && !deck.full && html`<${Preview} channel=${playing} programmes=${nowOn(playing.id)} now=${now} />`}
+    ${playing && !deck.full && html`<${Preview} channel=${playing} programmes=${nowOn(playing.id)} now=${now} />`}
     <${NumberOverlay} digits=${digits} />
   </div>`
 }

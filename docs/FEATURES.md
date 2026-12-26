@@ -19,6 +19,7 @@ where it also fails a change to either app's code that neither changes this file
 | The MAC address keyed in on a hex keypad | yes | yes | |
 | The box's model, serial number, device IDs and signature, for portals that check them | yes | yes | |
 | Opens straight into the portal that was open last | yes | yes | |
+| With only one portal, opens straight into it without asking; Settings has the way to the list of portals, to add or switch | yes | yes | |
 | The channel watched last playing in the preview when the portal reopens | yes | partly | A browser will not start sound before a key or a tap. The Pi's kiosk is started with that allowed and does it; a phone shows the channel in the strip above the sections, one tap from playing. |
 | A portal added on one screen is there on the others | no | yes | The server keeps the portals, so one typed on a phone appears on the television. The Android app keeps its own, on the device. |
 | What the portal refused, said plainly: no portal there, MAC not registered, subscription expired, another box's IDs, too many screens | yes | yes | |
@@ -53,6 +54,8 @@ where it also fails a change to either app's code that neither changes this file
 | Pin a category to the top (hold OK or long-press), move a pinned one up or down, hide one, find one by name | yes | yes | |
 | A hidden category's channels leave All; search and numbers still find them | yes | yes | |
 | The categories over the picture while a channel plays full screen | yes | yes | |
+| On a phone, the categories as a wall of tiles, each in a colour of its own with how many channels it holds; a tap opens one, a long-press pins it, and its channels have the way back to the wall | yes | yes | A category has the same colour in both apps. The portal reopens on the channels it was left on. |
+| On a phone, channels as tiles (logo, number, star, what is on now) or as a list, the choice remembered | yes | yes | |
 | A stream that drops is asked for again, a few times, before giving up | yes | yes | |
 
 ## Guide
@@ -73,6 +76,7 @@ where it also fails a change to either app's code that neither changes this file
 | Video club, Series, Radio, Karaoke and Audio club, whichever the portal offers | yes | yes | |
 | Categories per section, pinned and hidden the same way as live TV's | yes | yes | |
 | A wall of posters or a list, the choice remembered | yes | yes | |
+| On a phone, a section opens on its categories as a wall of tiles, Continue watching first; a tap opens one as posters or a list | yes | yes | |
 | Search within the category that is open, and no further; in All, the whole section | yes | yes | |
 | A series opens into its seasons and episodes | yes | yes | |
 | A film or episode left part-way starts there next time; one watched to its end is forgotten | yes | yes | |

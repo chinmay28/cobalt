@@ -7,7 +7,7 @@ import { Action } from '../keys.js'
 import { remaining } from '../timetext.js'
 import { arrange } from '../categories.js'
 import { ALL, CONTINUE, listing, named } from '../within.js'
-import { useCategoryEntries } from './categories.js'
+import { useCategoryEntries, CategoryWall } from './categories.js'
 import { SaveDialog } from './save.js'
 
 /** How long after the last key a search is asked of the portal. */
@@ -191,7 +191,7 @@ export function Library({ active }) {
   const left = useLeft()
   const begun = useMemo(() => left.entries.filter((e) => (e.item.section || 'vod') === section), [left, section])
 
-  const { entries } = useCategoryEntries(section)
+  const { entries, busy: fetching } = useCategoryEntries(section)
   const kept = prefs.categories(profile.id, section)
   const shelf = useMemo(() => arrange(entries, kept, [ALL]), [entries, kept.pinned.join(), kept.hidden.join()])
   const wanted = chosen[section]
@@ -199,12 +199,15 @@ export function Library({ active }) {
     ? (begun.length ? CONTINUE : ALL)
     : shelf.shown.some((e) => e.id === wanted) ? wanted : ALL
   const setCategory = (id) => setChosen((c) => ({ ...c, [section]: id }))
+  // A phone starts a section with categories on the wall of them, and goes back to it.
+  const wall = layout.narrow && meta.hasCategories && wanted === undefined
   // What is typed is looked for in the category on show: another category starts again.
   const [words, setWords, asked] = useSettled(`${section} ${category}`)
 
   // What was left part-way is in hand, and searched as it is typed; the rest is the portal's to find.
   const continuing = category === CONTINUE
-  const query = useMemo(() => listing(section, category, asked), [section, category, asked])
+  // Nothing is asked of the portal while the wall of categories is what is on show.
+  const query = useMemo(() => (wall ? null : listing(section, category, asked)), [wall, section, category, asked])
   const fetched = useItems(query)
   const items = useMemo(() => (continuing ? named(begun.map((e) => e.item), words) : fetched.items), [continuing, begun, words, fetched.items])
   const looked = continuing ? words.trim() : asked
@@ -247,9 +250,12 @@ export function Library({ active }) {
       ${info.sections.map((s) => html`<${Button} key=${s.id} kind="chip" current=${s.id === section} onPress=${() => pick(s.id)}>${s.title}<//>`)}
       ${layout.narrow && info.saves && html`<${Button} kind="chip downloads" onPress=${() => nav.push('downloads', {})}>↓ Downloads${saving_ > 0 ? ` · ${saving_}` : ''}<//>`}
     </div>
-    <div class="split">
-      ${meta.hasCategories && html`<aside class="groups" aria-label="Categories" data-focus-group>
-        ${layout.narrow && html`<${Button} kind="group manage" onPress=${manage}>≡ Categories<//>`}
+    ${wall
+      ? html`<${CategoryWall} title=${meta.title} shelf=${shelf} busy=${fetching}
+          first=${begun.length ? [{ id: CONTINUE, title: 'Continue watching', count: begun.length }] : []}
+          onChoose=${setCategory} onPin=${pin} onManage=${manage} />`
+      : html`<div class="split">
+      ${meta.hasCategories && !layout.narrow && html`<aside class="groups" aria-label="Categories" data-focus-group>
         ${begun.length > 0 && html`<${Button} kind="group" current=${category === CONTINUE} onPress=${() => setCategory(CONTINUE)}>
           <span class="grow">Continue watching</span><span class="count">${begun.length}</span>
         <//>`}
@@ -258,12 +264,14 @@ export function Library({ active }) {
         ${shelf.pinned.map((e) => cat(e, 'pinned'))}
         ${shelf.pinned.length > 0 && shelf.rest.length > 0 && html`<span class="groups-title">More</span>`}
         ${shelf.rest.map((e) => cat(e, 'rest'))}
-        ${!layout.narrow && html`<${Button} kind="manage" onPress=${manage}>Pin & hide…<//>`}
-        ${!layout.narrow && shelf.hidden.length > 0 && html`<span class="muted small hidden-count">${shelf.hidden.length} hidden</span>`}
+        <${Button} kind="manage" onPress=${manage}>Pin & hide…<//>
+        ${shelf.hidden.length > 0 && html`<span class="muted small hidden-count">${shelf.hidden.length} hidden</span>`}
       </aside>`}
       <div class="column framed">
         <header class="bar-top tools">
-          <h1 class="clamp">${looked ? `“${looked}” in ${within}` : current.title}</h1>
+          ${layout.narrow && meta.hasCategories
+            ? html`<${Button} kind="chip back" label="Back to categories" onPress=${() => setCategory(undefined)}>‹ ${current.title}<//>`
+            : html`<h1 class="clamp">${looked ? `“${looked}” in ${within}` : current.title}</h1>`}
           <span class="grow"></span>
           <${Find} placeholder=${`Find in ${within}`} words=${words} onWords=${setWords} />
           ${layout.offered && html`<${Button} kind="quiet" label=${layout.posters ? 'Show as a list' : 'Show as posters'} onPress=${layout.toggle}>${layout.posters ? '☰' : '▦'}<//>`}
@@ -278,7 +286,7 @@ export function Library({ active }) {
         </div>
         ${!layout.narrow && html`<footer class="keys-hint">OK open${info.saves ? ' · hold OK download' : ''} · ≡ categories</footer>`}
       </div>
-    </div>
+    </div>`}
     ${!layout.narrow && html`<${About} item=${looking} />`}
     ${saving && html`<${SaveDialog} what=${saving} onClose=${() => setSaving(null)} />`}
   </div>`
