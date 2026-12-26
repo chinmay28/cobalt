@@ -132,6 +132,10 @@ func codeOf(answer []byte) string {
 // VPS does not know yet, or no longer knows, is made known first. It fails
 // with ErrUnreachable when there is no tunnel to ask through.
 func (p *Proxy) Ask(ctx context.Context, method, path string, body []byte) (int, []byte, error) {
+	// One at a time, so that an answer about how this client stands is never
+	// kept after a newer one.
+	p.askMu.Lock()
+	defer p.askMu.Unlock()
 	p.mu.Lock()
 	conf, t := p.conf, p.tun
 	p.mu.Unlock()
@@ -317,7 +321,7 @@ func (p *Proxy) flush(ctx context.Context) error {
 // controlLoop keeps how this client stands up to date, and tells the VPS
 // what was played, while the proxy is on.
 func (p *Proxy) controlLoop() {
-	wait := time.Second
+	wait := p.controlEvery / 30 // Soon after starting, and then every so often.
 	for {
 		timer := time.NewTimer(wait)
 		select {

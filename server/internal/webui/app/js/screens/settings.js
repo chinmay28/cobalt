@@ -5,6 +5,7 @@ import { html, useEffect, useState } from '../view.js'
 import { useApp, useLoad, useSession, Button, Notice } from '../ui.js'
 import { problem } from '../messages.js'
 import { summary } from '../vps.js'
+import { standingLine } from '../control.js'
 
 /**
  * Where films and recordings are saved: the address, user and password of a
@@ -98,7 +99,10 @@ function Vps() {
   const line = data ? summary(data) : ''
   return html`
     <p class="muted">${line || 'Send everything Cobalt TV fetches from your portals through a server of your own, so that neither your internet provider sees it nor your portal sees your home.'}</p>
-    <div class="row"><${Button} onPress=${() => nav.push('vps', {})}>${line ? 'VPS proxy' : 'Set up VPS proxy'}<//></div>`
+    <div class="row"><${Button} onPress=${() => nav.push('vps', {})}>${line ? 'VPS proxy' : 'Set up VPS proxy'}<//></div>
+    ${data && data.ready && html`
+      <p class="muted">${standingLine(data.control) || 'Several clients can go by one VPS. One of them, the primary, can narrow what the others list and see what they watched.'}</p>
+      <div class="row"><${Button} onPress=${() => nav.push('control', {})}>Clients and restrictions<//></div>`}`
 }
 
 export function Settings() {

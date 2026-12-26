@@ -104,6 +104,8 @@ function Standing({ status, act, busy, onAgain }) {
   const { nav } = useApp()
   const [sure, setSure] = useState('')
   const { on, tunnel, mirror, setup } = status
+  // Going straight is for the primary client, or one it allows.
+  const held = on && status.control && !status.control.mayLeave
   const time = (iso) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
   // Going straight out again is what all of this is there to prevent: it is asked about first.
   if (sure && on) {
@@ -137,9 +139,12 @@ function Standing({ status, act, busy, onAgain }) {
         ? html`<${Button} first onPress=${() => nav.push('diagnostics', {})}>See where things go<//>`
         : html`<${Button} first kind="primary" onPress=${() => act((api) => api.switchVps(true))} disabled=${busy}>Switch it on<//>`}
       <${Button} onPress=${onAgain} disabled=${busy}>Upgrade or set up again<//>
-      ${on && html`<${Button} kind="danger" disabled=${busy} onPress=${() => setSure('off')}>Switch it off<//>`}
-      <${Button} kind="danger" disabled=${busy} onPress=${() => (on ? setSure('forget') : act((api) => api.forgetVps()))}>Forget the VPS<//>
+      <${Button} onPress=${() => nav.push('control', {})}>Clients and restrictions<//>
+      ${on && !held && html`<${Button} kind="danger" disabled=${busy} onPress=${() => setSure('off')}>Switch it off<//>`}
+      ${!held && html`<${Button} kind="danger" disabled=${busy} onPress=${() => (on ? setSure('forget') : act((api) => api.forgetVps()))}>Forget the VPS<//>`}
     </div>
+    ${held && html`<p class="muted">Only the primary client, or a client the primary allows, can switch the proxy off or forget the
+      VPS. See “Clients and restrictions”.</p>`}
     <details class="more">
       <summary data-focus>The Cobalt TV on the VPS</summary>
       <p class="muted">It has a copy of your portals and what is remembered for them, and answers only on the VPS itself. It is a

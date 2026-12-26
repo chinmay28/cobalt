@@ -64,6 +64,8 @@ func TestTwoClientsOfOneVPS(t *testing.T) {
 	a.aim()
 	a.setUp()
 	b := a.another()
+	// Each asks how it stands as soon as it is set up.
+	b.eventually("B hears how it stands", func() bool { return b.proxy.Control().Standing != nil })
 
 	// Nobody is the primary yet, and both know how they stand.
 	at := a.refresh()

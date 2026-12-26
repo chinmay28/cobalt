@@ -19,10 +19,11 @@ const on = (page, selector) => page.locator(`.screen:not([hidden]) ${selector}`)
 const button = (page, name) => on(page, 'button').filter({ hasText: name }).first()
 
 /** Everything to hit is big enough for a finger, and nothing runs off the side. */
-async function fitsAFinger(page) {
-  const wrong = await page.evaluate(() => {
+async function fitsAFinger(page, within = '.vps') {
+  const wrong = await page.evaluate((within) => {
     const out = []
-    for (const el of document.querySelectorAll('.screen:not([hidden]) .vps button, .screen:not([hidden]) .vps summary, .screen:not([hidden]) .vps input')) {
+    const shown = `.screen:not([hidden]) ${within}`
+    for (const el of document.querySelectorAll(`${shown} button, ${shown} summary, ${shown} input`)) {
       const box = el.getBoundingClientRect()
       if (!box.width) continue
       if (box.height < 43.5) out.push(`${el.textContent || el.name} is ${box.height} high`)
@@ -31,7 +32,7 @@ async function fitsAFinger(page) {
     }
     if (document.documentElement.scrollWidth > innerWidth) out.push('the page scrolls sideways')
     return out
-  })
+  }, within)
   assert.deepEqual(wrong, [])
 }
 
@@ -132,8 +133,71 @@ describe('a VPS, set up on a phone', () => {
     await shot(page, 'phone-vps-diagnostics')
   })
 
-  it('asks before it goes straight from home again, and stays off', async () => {
+  it('will not go straight from home while this is not the primary client', async () => {
     await page.goBack()
+    await on(page, '.vps').filter({ hasText: 'Only the primary client' }).waitFor()
+    assert.equal(await button(page, 'Switch it off').count(), 0)
+    assert.equal(await button(page, 'Forget the VPS').count(), 0)
+    const refused = await page.request.put(`${server.url}/api/vps/on`, { data: { on: false } })
+    assert.equal(refused.status(), 403)
+    assert.equal((await refused.json()).code, 'VPS_NOT_ALLOWED')
+    await fitsAFinger(page)
+  })
+
+  it('becomes the primary client for the asking, while nobody is', async () => {
+    await button(page, 'Clients and restrictions').tap()
+    await on(page, '.notice').filter({ hasText: 'Nobody is the primary client yet' }).waitFor()
+    await fitsAFinger(page, '.control')
+    await button(page, 'Make this the primary client').tap()
+    await on(page, '.notice.good').filter({ hasText: 'This is the primary client' }).waitFor()
+    await on(page, '.row-item').filter({ hasText: '(this one)' }).waitFor()
+    await fitsAFinger(page, '.control')
+    await shot(page, 'phone-control')
+  })
+
+  it('writes a policy that narrows live TV to one category', async () => {
+    await button(page, 'New policy').tap()
+    await on(page, 'input[name=policy-name]').fill('Children')
+    const live = on(page, '.rule').filter({ hasText: 'Live TV' })
+    await live.locator('button').filter({ hasText: 'Only some categories' }).tap()
+    await live.locator('.tick').filter({ hasText: 'Kids' }).tap()
+    // Every genre is there to tick, though this client will come under the policy itself.
+    assert.equal(await live.locator('.tick').count(), 5)
+    assert.equal(await live.locator('.tick[aria-checked=true]').count(), 1)
+    await fitsAFinger(page, '.control')
+    await shot(page, 'phone-policy')
+    await button(page, 'Save').tap()
+    await on(page, '.row-item').filter({ hasText: 'Live TV to 1 category' }).waitFor()
+  })
+
+  it('puts a client under it, itself included, and its lists and searches are narrowed', async () => {
+    await on(page, '.row-item').filter({ hasText: '(this one)' }).tap()
+    const dialog = page.locator('.dialog')
+    await dialog.locator('button').filter({ hasText: 'Children' }).tap()
+    await dialog.locator('button[aria-current=true]').filter({ hasText: 'Children' }).waitFor()
+    await dialog.locator('button[aria-label=Close]').tap()
+    await on(page, '.row-item').filter({ hasText: 'Under “Children”' }).waitFor()
+    await page.waitForFunction(async () => ((await (await fetch('/api/vps')).json()).control.standing.policy || {}).name === 'Children')
+    const profiles = await (await page.request.get(`${server.url}/api/profiles`)).json()
+    const live = await (await page.request.get(`${server.url}/api/profiles/${profiles[0].id}/live`)).json()
+    assert.deepEqual(live.channels.map((c) => c.name), ['Cartoon Coast'])
+    assert.deepEqual(live.genres.map((g) => g.title), ['All', 'Kids'])
+  })
+
+  it('shows what was watched, newest first', async () => {
+    await button(page, 'See what was watched').tap()
+    const row = on(page, '.watched-row').first()
+    await row.waitFor()
+    assert.match(await row.innerText(), /Channel · .* · Far portal/)
+    assert.match(await row.innerText(), /cobalt-tv/)
+    await on(page, '.control').filter({ hasText: 'That is all of it' }).waitFor()
+    await fitsAFinger(page, '.control')
+    await shot(page, 'phone-watched')
+    await page.goBack()
+    await page.goBack()
+  })
+
+  it('asks before it goes straight from home again, and stays off', async () => {
     await button(page, 'Switch it off').tap()
     await on(page, '.notice').filter({ hasText: 'It is still on' }).waitFor()
     await fitsAFinger(page)

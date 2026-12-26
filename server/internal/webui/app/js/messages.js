@@ -60,6 +60,18 @@ export function problem(error, host) {
       return { title: 'It could not be seen to work', body: `So it was switched back, and your portal is reached straight from home as before. It said: ${cut(error.detail || 'nothing', 200)}` }
     case 'VPS_CANCELLED':
       return { title: 'Stopped', body: 'Your portal is reached the way it was before. What was already done on the VPS is still there; setting up again carries on from it.' }
+    case 'VPS_NOT_ALLOWED':
+      return { title: 'Only the primary client can switch it off', body: 'Reaching your portals straight from here is for the primary client, or for a client the primary allows. Become the primary under “Clients and restrictions”, or ask whoever is.' }
+    case 'PRIMARY_HELD':
+      return { title: 'Another client is the primary', body: 'It has watched something this week. Its place can be taken once it has watched nothing for a week.' }
+    case 'NOT_PRIMARY':
+      return { title: 'Only the primary client can do that', body: 'This client is not the primary any more. Go back to see how things stand.' }
+    case 'NO_SUCH_CLIENT':
+      return { title: 'The VPS does not know this client', body: 'It may have been removed there. Go back and open this again.' }
+    case 'INVALID_POLICY':
+      return { title: 'Give the policy a name', body: 'It is what you will pick it by.' }
+    case 'CONTROL_UNREACHABLE':
+      return { title: 'Can\u2019t reach the VPS just now', body: 'Clients, policies and what was watched are kept on the VPS. The proxy has to be on and its tunnel up to see or change them. What this client was last told still holds.' }
     case 'VPS_ON':
       return { title: 'The proxy is on', body: 'Switch it off before you change to another VPS.' }
     case 'VPS_BUSY':

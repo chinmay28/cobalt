@@ -456,6 +456,26 @@ input.find { width: 14rem; padding: 0.4rem 0.8rem; border-radius: 2rem; }
 .ways-list { list-style: none; padding: 0; }
 .ways-list li { padding: 0.2rem 0; overflow-wrap: anywhere; }
 
+/* --- the clients of one VPS: the primary, policies, what was watched --- */
+.control { max-width: 48rem; }
+.control section { margin: 1.4rem 0; }
+.control .row-item .item-text, .watched-row .item-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.control .row-item .small { overflow-wrap: anywhere; }
+.rule { border-top: 1px solid var(--border); padding: 0.9rem 0; }
+.rule-head { display: flex; gap: 0.8rem; align-items: baseline; flex-wrap: wrap; margin-bottom: 0.5rem; }
+.ticks { list-style: none; padding: 0; margin: 0.7rem 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.3rem; }
+.button.tick { width: 100%; display: flex; gap: 0.7rem; align-items: center; min-height: 44px; }
+.tick-mark { flex: none; width: 1.4rem; height: 1.4rem; border: 1px solid var(--muted); border-radius: 0.3rem; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; }
+.tick[aria-checked="true"] .tick-mark { background: var(--accent); border-color: var(--accent-bright); }
+.watched { list-style: none; padding: 0; margin: 0; }
+.watched-day h2 { font-size: 1rem; color: var(--muted); margin: 1.2rem 0 0.4rem; }
+.watched-row { display: flex; gap: 0.9rem; align-items: baseline; padding: 0.5rem 0; border-bottom: 1px solid var(--border); }
+.watched-time { flex: none; min-width: 3.4rem; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.watched-who { flex: none; max-width: 40%; text-align: right; overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  .control .button.chip { min-height: 44px; }
+}
+
 /* --- a phone, either way up, or any narrow window: one column, the sections along the bottom --- */
 
 @media (max-width: 760px), (max-height: 520px) {
