@@ -711,6 +711,9 @@ The clients' side is `server/internal/vps/control.go` and, in Kotlin, `vps/…/C
 
 - **A client is an id and a token**, given once when it first asks; the VPS keeps only a hash.
   One the VPS no longer knows is made known again, as a new client under no policy.
+- **In charge.** While nobody is the primary, every client has the primary's rights (`InCharge`),
+  leaving the proxy among them; once one client takes the part, only it has. The VPS says which in
+  each client's standing, so clients do not work it out for themselves.
 - **The primary** writes policies, assigns them, and reads what was watched. `CanClaim` is the whole
   rule: nobody is, or the claimant is, or the primary's last-accessed time is more than a week ago
   (or it has none). Last accessed is when a client last played something by the VPS; it is set when

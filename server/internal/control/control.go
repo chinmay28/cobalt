@@ -70,10 +70,13 @@ type Standing struct {
 	// Primary is nil when nobody is.
 	Primary   *PrimaryView `json:"primary"`
 	IsPrimary bool         `json:"isPrimary"`
+	// InCharge says this client has the primary's rights: it is the primary,
+	// or nobody is, and then every client has them.
+	InCharge bool `json:"inCharge"`
 	// CanClaim says the part is this client's for the asking.
 	CanClaim bool `json:"canClaim"`
-	// Direct says this client may switch the VPS proxy off: it is the
-	// primary, or the primary has said it may.
+	// Direct says this client may switch the VPS proxy off: it is in
+	// charge, or the primary has said it may.
 	Direct bool `json:"direct"`
 	// Policy is the one this client is under; nil for none.
 	Policy *Policy `json:"policy"`
@@ -106,7 +109,7 @@ type PrimaryView struct {
 var (
 	ErrUnknown    = errors.New("control: no such client, or not its token")
 	ErrHeld       = errors.New("control: another client is the primary, and has watched something this week")
-	ErrNotPrimary = errors.New("control: only the primary may do that")
+	ErrNotPrimary = errors.New("control: only the primary may do that, or anyone while nobody is")
 	ErrNotFound   = errors.New("control: no such policy or client")
 	ErrInvalid    = errors.New("control: that is not a policy")
 	ErrFull       = errors.New("control: there are as many as will be kept")
@@ -291,6 +294,10 @@ func (st *Store) Accessed(id string, at time.Time) error {
 
 func (st *Store) isPrimary(id string) bool { return st.s.Primary != nil && st.s.Primary.Client == id }
 
+// inCharge reports whether the client has the primary's rights: while nobody
+// has taken the part, every client has them.
+func (st *Store) inCharge(id string) bool { return st.s.Primary == nil || st.s.Primary.Client == id }
+
 func (st *Store) primaryAccessed() time.Time {
 	if st.s.Primary == nil {
 		return time.Time{}
@@ -346,8 +353,8 @@ func (st *Store) Standing(id string) (Standing, error) {
 		return Standing{}, ErrUnknown
 	}
 	c := st.s.Clients[i]
-	out := Standing{Client: st.view(c), IsPrimary: st.isPrimary(id)}
-	out.Direct = out.IsPrimary || c.Direct
+	out := Standing{Client: st.view(c), IsPrimary: st.isPrimary(id), InCharge: st.inCharge(id)}
+	out.Direct = out.InCharge || c.Direct
 	accessed := st.primaryAccessed()
 	out.CanClaim = !out.IsPrimary && CanClaim(st.s.Primary, accessed, id, st.now())
 	if p := st.s.Primary; p != nil {
@@ -371,7 +378,7 @@ func (st *Store) Standing(id string) (Standing, error) {
 func (st *Store) Clients(asker string) ([]ClientView, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if !st.isPrimary(asker) {
+	if !st.inCharge(asker) {
 		return nil, ErrNotPrimary
 	}
 	out := make([]ClientView, 0, len(st.s.Clients))
@@ -400,11 +407,19 @@ func (st *Store) IsPrimary(id string) bool {
 	return st.isPrimary(id)
 }
 
+// InCharge reports whether the client has the primary's rights: it is the
+// primary, or nobody is.
+func (st *Store) InCharge(id string) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.inCharge(id)
+}
+
 // Assign puts client under the policy with id policy, or under none for "".
 func (st *Store) Assign(asker, client, policy string) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if !st.isPrimary(asker) {
+	if !st.inCharge(asker) {
 		return ErrNotPrimary
 	}
 	return st.change(func(s *state) error {
@@ -422,7 +437,7 @@ func (st *Store) Assign(asker, client, policy string) error {
 func (st *Store) AllowDirect(asker, client string, direct bool) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if !st.isPrimary(asker) {
+	if !st.inCharge(asker) {
 		return ErrNotPrimary
 	}
 	return st.change(func(s *state) error {
@@ -441,7 +456,7 @@ func (st *Store) AllowDirect(asker, client string, direct bool) error {
 func (st *Store) Remove(asker, client string) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if !st.isPrimary(asker) {
+	if !st.inCharge(asker) {
 		return ErrNotPrimary
 	}
 	return st.change(func(s *state) error {
@@ -458,7 +473,7 @@ func (st *Store) Remove(asker, client string) error {
 func (st *Store) Policies(asker string) ([]Policy, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if !st.isPrimary(asker) {
+	if !st.inCharge(asker) {
 		return nil, ErrNotPrimary
 	}
 	out := append([]Policy{}, st.s.Policies...)
@@ -471,7 +486,7 @@ func (st *Store) Policies(asker string) ([]Policy, error) {
 func (st *Store) PutPolicy(asker string, p Policy) (Policy, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if !st.isPrimary(asker) {
+	if !st.inCharge(asker) {
 		return Policy{}, ErrNotPrimary
 	}
 	p, ok := p.clean()
@@ -501,7 +516,7 @@ func (st *Store) PutPolicy(asker string, p Policy) (Policy, error) {
 func (st *Store) DeletePolicy(asker, id string) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if !st.isPrimary(asker) {
+	if !st.inCharge(asker) {
 		return ErrNotPrimary
 	}
 	return st.change(func(s *state) error {

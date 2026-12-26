@@ -11,7 +11,7 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /** How things stand for this client, in words. */
-data class Primacy(val title: String, val body: String, val canClaim: Boolean, val isPrimary: Boolean)
+data class Primacy(val title: String, val body: String, val canClaim: Boolean, val isPrimary: Boolean, val inCharge: Boolean = isPrimary)
 
 /** A row of what was watched: a day's heading, or one thing that was played. */
 sealed interface WatchedRow {
@@ -54,8 +54,9 @@ object ControlText {
         if (primary == null) {
             return Primacy(
                 "Nobody is the primary client yet",
-                "The primary writes the policies, says which client is under which, and can read what was watched. Any client can become it while nobody is.",
-                canClaim = true, isPrimary = false,
+                "Until one is, every client can write the policies, say which client is under which, read what was watched, and switch the " +
+                    "proxy off. Become the primary to keep that to this client.",
+                canClaim = true, isPrimary = false, inCharge = standing.inCharge,
             )
         }
         val name = primary.name.ifEmpty { "Another client" }
@@ -97,7 +98,7 @@ object ControlText {
         val s = control.standing ?: return ""
         val under = s.policy?.let { "Lists and searches are narrowed by “${it.name}”." } ?: "Nothing is narrowed here."
         if (s.isPrimary) return "This is the primary client. $under"
-        return (s.primary?.let { "${it.name.ifEmpty { "Another client" }} is the primary client." } ?: "Nobody is the primary client yet.") + " " + under
+        return (s.primary?.let { "${it.name.ifEmpty { "Another client" }} is the primary client." } ?: "Nobody is the primary client yet, so every client is in charge.") + " " + under
     }
 
     /** What a policy narrows, in a line: "Live TV to 2 categories · Video club to 1 category". */

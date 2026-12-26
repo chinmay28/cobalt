@@ -185,13 +185,9 @@ class VpsProxyTest {
         assertFalse(proxy.status.value.on)
         aim()
         setUp()
-        // Only the primary, or one it lets, reaches the portals without the proxy.
+        // Nobody is the primary, so this client is in charge, and may reach the portals without the proxy.
         eventually("the VPS says how this client stands") { proxy.status.value.control.standing != null }
-        assertFalse(proxy.status.value.control.mayLeave)
-        proxy.switch(false)
-        proxy.forget()
-        assertTrue(proxy.status.value.on)
-        assertTrue(runBlocking { proxy.control.claim() }.isPrimary)
+        assertTrue(proxy.status.value.control.standing!!.inCharge)
         assertTrue(proxy.status.value.control.mayLeave)
         proxy.switch(false)
         fetch()
@@ -231,8 +227,10 @@ class VpsProxyTest {
         setUp()
         eventually("the second hears how it stands") { second.status.value.control.standing != null }
         assertEquals(listOf("cobalt-tv@test", "cobalt-tv@second"), vps.cobalt.clients())
+        assertTrue(first.control.standing().inCharge)
         second.status.value.control.standing!!.let {
             assertFalse(it.isPrimary)
+            assertFalse(it.inCharge)
             assertFalse(it.canClaim)
             assertEquals("cobalt-tv@test", it.primary?.name)
         }
@@ -286,7 +284,9 @@ class VpsProxyTest {
             proxy.control.claim()
             val policy = proxy.control.savePolicy(Policy(name = "Kids", rules = listOf(PolicyRule("one/c", section = "vod"))))
             proxy.control.setClient(proxy.control.standing().client.id, policy = policy.id)
-            proxy.control.resign()
+            // Another takes the part, and this one is no longer in charge.
+            vps.cobalt.primaryIs("cobalt-tv@elsewhere")
+            assertFalse(proxy.control.standing().inCharge)
         }
         assertFalse(proxy.status.value.control.mayLeave)
         vps.reaches = { false }
@@ -358,6 +358,9 @@ class VpsProxyTest {
         val standing = proxy.control.standing()
         assertFalse(standing.isPrimary)
         assertTrue(standing.canClaim)
+        // Nobody is the primary there now, so every client has its rights.
+        assertTrue(standing.inCharge)
+        assertEquals(1, proxy.control.clients().size)
         assertEquals(listOf("cobalt-tv@test"), vps.cobalt.clients())
     }
 

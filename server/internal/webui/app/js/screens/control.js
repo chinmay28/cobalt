@@ -178,7 +178,7 @@ export function Control() {
             <dt>Without the proxy</dt><dd>${s.direct ? 'May switch it off' : 'May not switch it off'}</dd>
           </dl>
         </section>
-        ${s.isPrimary && html`<${Primary} me=${s.client.id} />`}`}
+        ${s.inCharge && html`<${Primary} me=${s.client.id} />`}`}
     </div>
   </div>`
 }

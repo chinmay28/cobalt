@@ -225,6 +225,14 @@ public class FakeCobalt : AutoCloseable {
     /** What was played, oldest first, as "client: kind title". */
     public fun played(): List<String> = synchronized(portals) { played.map { "${it.text("clientName")}: ${it.text("kind")} ${it.text("title")}" } }
 
+    /** Another client comes, called [name], and is the primary from now. */
+    public fun primaryIs(name: String): Unit = synchronized(portals) {
+        val c = Client("c${clients.size + 1}x", "t", name, now())
+        clients[c.id] = c
+        primary = c.id
+        primarySince = now()
+    }
+
     /** Forgets every client, as a VPS installed afresh has. */
     public fun forgetClients(): Unit = synchronized(portals) {
         clients.clear()
@@ -259,8 +267,9 @@ public class FakeCobalt : AutoCloseable {
             }
         } ?: JsonNull)
         put("isPrimary", c.id == primary)
+        put("inCharge", primary == null || c.id == primary)
         put("canClaim", c.id == primary || !held())
-        put("direct", c.id == primary || c.direct)
+        put("direct", primary == null || c.id == primary || c.direct)
         put("policy", policies[c.policy] ?: JsonNull)
     }.toString())
 
@@ -293,7 +302,7 @@ public class FakeCobalt : AutoCloseable {
                 return MockResponse().setResponseCode(204)
             }
         }
-        if (me.id != primary) return refuse(403, "NOT_PRIMARY")
+        if (primary != null && me.id != primary) return refuse(403, "NOT_PRIMARY")
         when (what) {
             "GET clients" -> return MockResponse().setBody(JsonArray(clients.values.map(::view)).toString())
             "PUT clients" -> {

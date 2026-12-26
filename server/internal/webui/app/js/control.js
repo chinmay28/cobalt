@@ -76,7 +76,7 @@ export function primacy(standing, now) {
   if (!primary) {
     return {
       isPrimary, canClaim: true, title: 'Nobody is the primary client yet',
-      body: 'The primary writes the policies, says which client is under which, and can read what was watched. Any client can become it while nobody is.',
+      body: 'Until one is, every client can write the policies, say which client is under which, read what was watched, and switch the proxy off. Become the primary to keep that to this client.',
     }
   }
   const name = primary.name || 'Another client'
@@ -117,7 +117,7 @@ export function standingLine(control) {
   if (!s) return ''
   const under = s.policy ? `Lists and searches are narrowed by “${s.policy.name}”.` : 'Nothing is narrowed here.'
   if (s.isPrimary) return `This is the primary client. ${under}`
-  return `${s.primary ? `${s.primary.name || 'Another client'} is the primary client.` : 'Nobody is the primary client yet.'} ${under}`
+  return `${s.primary ? `${s.primary.name || 'Another client'} is the primary client.` : 'Nobody is the primary client yet, so every client is in charge.'} ${under}`
 }
 
 const KINDS = { channel: 'Channel', catchup: 'From the archive', film: 'Film', episode: 'Episode', radio: 'Radio', karaoke: 'Karaoke', audioclub: 'Audio' }

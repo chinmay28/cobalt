@@ -32,6 +32,10 @@ class ControlTextTest {
         val none = ControlText.primacy(Standing(canClaim = true), now)
         assertEquals("Nobody is the primary client yet", none.title)
         assertTrue(none.canClaim)
+        assertFalse(none.inCharge)
+        val open = ControlText.primacy(Standing(canClaim = true, inCharge = true), now)
+        assertTrue(open.inCharge && !open.isPrimary && open.canClaim)
+        assertTrue(open.body, "every client can" in open.body)
         val mine = ControlText.primacy(Standing(primary = PrimaryView(name = "Here"), isPrimary = true), now)
         assertEquals("This is the primary client", mine.title)
         assertFalse(mine.canClaim)
@@ -70,7 +74,7 @@ class ControlTextTest {
             "Living room is the primary client. Lists and searches are narrowed by “Kids”.",
             ControlText.standingLine(ControlState(Standing(primary = PrimaryView(name = "Living room"), policy = Policy("p", "Kids")))),
         )
-        assertTrue(ControlText.standingLine(ControlState(Standing())).startsWith("Nobody is the primary client yet."))
+        assertTrue(ControlText.standingLine(ControlState(Standing())).startsWith("Nobody is the primary client yet, so every client is in charge."))
     }
 
     @Test

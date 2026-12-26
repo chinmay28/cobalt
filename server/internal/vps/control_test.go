@@ -69,18 +69,17 @@ func TestTwoClientsOfOneVPS(t *testing.T) {
 
 	// Nobody is the primary yet, and both know how they stand.
 	at := a.refresh()
-	if at.Standing == nil || at.Standing.IsPrimary || !at.Standing.CanClaim || at.MayLeave || at.Unsupported {
+	// While nobody is, each has the primary's rights, leaving the proxy among them.
+	if at.Standing == nil || at.Standing.IsPrimary || !at.Standing.InCharge || !at.Standing.CanClaim || !at.MayLeave || at.Unsupported {
 		t.Fatalf("A, before claiming: %+v", at)
 	}
-	if err := a.proxy.SetOn(false); !errors.Is(err, vps.ErrNotAllowed) {
-		t.Fatalf("a client that is not the primary switched the proxy off: %v", err)
+	if !b.proxy.InCharge() {
+		t.Fatalf("B, before anyone claims: %+v", b.proxy.Control())
 	}
-	if err := a.proxy.Forget(); !errors.Is(err, vps.ErrNotAllowed) {
-		t.Fatalf("a client that is not the primary forgot the VPS: %v", err)
-	}
+	b.ask("GET", "clients", nil, nil, http.StatusOK)
 
 	a.ask("POST", "primary", nil, nil, http.StatusOK)
-	if !a.proxy.IsPrimary() || !a.proxy.Control().MayLeave {
+	if !a.proxy.InCharge() || !a.proxy.Control().Standing.IsPrimary || !a.proxy.Control().MayLeave {
 		t.Fatalf("A claimed, and does not know it: %+v", a.proxy.Control())
 	}
 	// A holds the part by watching, not by having taken it.
@@ -93,6 +92,12 @@ func TestTwoClientsOfOneVPS(t *testing.T) {
 	b.ask("POST", "primary", nil, nil, http.StatusConflict)
 	if at := b.refresh(); at.Standing.IsPrimary || at.Standing.CanClaim || at.Standing.Primary == nil || at.MayLeave {
 		t.Fatalf("B, with A the primary: %+v", at.Standing)
+	}
+	if err := b.proxy.SetOn(false); !errors.Is(err, vps.ErrNotAllowed) {
+		t.Fatalf("a client that is not the primary switched the proxy off: %v", err)
+	}
+	if err := b.proxy.Forget(); !errors.Is(err, vps.ErrNotAllowed) {
+		t.Fatalf("a client that is not the primary forgot the VPS: %v", err)
 	}
 
 	// A writes a policy and puts B under it.

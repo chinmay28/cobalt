@@ -106,7 +106,7 @@ export class Api {
 
   // --- the clients of one VPS (see control.js) ---
 
-  /** How this server stands among the clients of its VPS: `{ client, primary, isPrimary, canClaim, direct, policy }`. */
+  /** How this server stands among the clients of its VPS: `{ client, primary, isPrimary, inCharge, canClaim, direct, policy }`. */
   standing(signal) { return this.call('GET', '/api/vps/control/standing', undefined, signal) }
   /** Takes the primary's part; rejects with PRIMARY_HELD while another holds it. Resolves with the standing. */
   claimPrimary() { return this.call('POST', '/api/vps/control/primary', {}) }

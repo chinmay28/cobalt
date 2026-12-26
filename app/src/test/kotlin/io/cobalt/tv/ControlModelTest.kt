@@ -33,12 +33,12 @@ class ControlModelTest {
         private fun here(): Standing {
             if (down) throw ControlException("UNREACHABLE")
             val me = clients.first { it.id == "me" }
-            return Standing(me, primary?.let { PrimaryView(it) }, primary == "me", primary == null || !held, primary == "me" || me.direct, policies.firstOrNull { it.id == me.policy })
+            return Standing(me, primary?.let { PrimaryView(it) }, primary == "me", primary == null || primary == "me", primary == null || !held, primary == null || primary == "me" || me.direct, policies.firstOrNull { it.id == me.policy })
         }
 
         private fun first() {
             here()
-            if (primary != "me") throw ControlException("NOT_PRIMARY")
+            if (primary != null && primary != "me") throw ControlException("NOT_PRIMARY")
         }
 
         override suspend fun standing() = here()
@@ -120,9 +120,33 @@ class ControlModelTest {
         assertNull(model.ui.value.failure)
         assertTrue(model.ui.value.policies.isEmpty())
         assertEquals(listOf("me"), model.ui.value.clients.map { it.id })
+        // Giving the part up leaves nobody the primary, and so everyone in charge.
         model.resign()
         runCurrent()
-        assertTrue(model.ui.value.clients.isEmpty())
+        assertFalse(model.ui.value.standing!!.isPrimary)
+        assertTrue(model.ui.value.standing!!.inCharge)
+        assertEquals(listOf("me"), model.ui.value.clients.map { it.id })
+    }
+
+    @Test
+    fun `while nobody is the primary, this client has its rights without taking the part`() = runTest {
+        val (model, vps) = model()
+        vps.primary = null
+        model.refresh()
+        runCurrent()
+        val ui = model.ui.value
+        assertTrue(ui.standing!!.inCharge && !ui.standing!!.isPrimary && ui.standing!!.direct)
+        assertEquals(listOf("Here", "Kid's TV"), ui.clients.map { it.name })
+        model.save(Policy(name = "Kids"))
+        runCurrent()
+        assertNull(model.ui.value.failure)
+        assertEquals(listOf("Kids"), model.ui.value.policies.map { it.name })
+        // Once another is, it has them no more.
+        vps.primary = "other"
+        model.refresh()
+        runCurrent()
+        assertFalse(model.ui.value.standing!!.inCharge)
+        assertTrue(model.ui.value.clients.isEmpty() && model.ui.value.policies.isEmpty())
     }
 
     @Test

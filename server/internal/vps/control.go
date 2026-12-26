@@ -88,11 +88,12 @@ func (p *Proxy) Policy() *control.Policy {
 	return nil
 }
 
-// IsPrimary reports whether this client was the primary when last heard.
-func (p *Proxy) IsPrimary() bool {
+// InCharge reports whether this client had the primary's rights when last
+// heard: it was the primary, or nobody was.
+func (p *Proxy) InCharge() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.conf.Ruled.Standing != nil && p.conf.Ruled.Standing.IsPrimary
+	return p.conf.Ruled.Standing != nil && p.conf.Ruled.Standing.InCharge
 }
 
 // raw sends one request to the far Cobalt and gives back what it answered,

@@ -78,7 +78,7 @@ func TestAClientIsItselfOnlyWithItsToken(t *testing.T) {
 func TestThePrimaryIsHeldForAWeekOfItsWatching(t *testing.T) {
 	st, c, _ := open(t)
 	a, b := join(t, st, "A"), join(t, st, "B")
-	if s, _ := st.Standing(a); !s.CanClaim || s.Primary != nil || s.Direct {
+	if s, _ := st.Standing(a); !s.CanClaim || s.Primary != nil || !s.InCharge || !s.Direct {
 		t.Fatalf("before anyone claims: %+v", s)
 	}
 	if err := st.Claim(a); err != nil {
@@ -135,7 +135,37 @@ func TestOnlyThePrimaryWritesPoliciesAndGivesThem(t *testing.T) {
 		{Portal: "tv.example/stalker_portal", Section: "live", Categories: []Category{{ID: "9"}}},
 		{Portal: "", Section: "vod"},
 	}}
-	if _, err := st.PutPolicy(a, kids); !errors.Is(err, ErrNotPrimary) {
+	// While nobody is the primary, every client has its rights.
+	if !st.InCharge(a) || !st.InCharge(b) {
+		t.Fatal("nobody is the primary, and not everyone is in charge")
+	}
+	if at, _ := st.Standing(b); !at.InCharge || !at.Direct || at.IsPrimary {
+		t.Fatalf("B, while nobody is the primary: %+v", at)
+	}
+	early, err := st.PutPolicy(b, Policy{Name: "Early"})
+	if err != nil {
+		t.Fatalf("a policy, while nobody is the primary: %v", err)
+	}
+	if err := st.Assign(b, a, early.ID); err != nil {
+		t.Fatalf("giving it out, while nobody is the primary: %v", err)
+	}
+	if list, err := st.Clients(b); err != nil || len(list) != 2 {
+		t.Fatalf("the clients, while nobody is the primary: %v %v", list, err)
+	}
+	if err := st.DeletePolicy(a, early.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Once one is, the rest are not.
+	if err := st.Claim(a); err != nil {
+		t.Fatal(err)
+	}
+	if st.InCharge(b) || !st.InCharge(a) {
+		t.Fatal("A is the primary, and B is still in charge")
+	}
+	if at, _ := st.Standing(b); at.InCharge || at.Direct {
+		t.Fatalf("B, once A is the primary: %+v", at)
+	}
+	if _, err := st.PutPolicy(b, kids); !errors.Is(err, ErrNotPrimary) {
 		t.Fatalf("a policy from one who is not the primary: %v", err)
 	}
 	if _, err := st.Policies(b); !errors.Is(err, ErrNotPrimary) {

@@ -27,6 +27,7 @@ where it also fails a change to either app's code that neither changes this file
 | The VPS's own Cobalt TV keeps a copy of the portals, brought up to date as they change | yes | yes | |
 | The same copy has what the screens remember: pins, where films were left | no | yes | The Android app keeps those in a form of its own, on the device; the server's are what the VPS's Cobalt reads. |
 | Clients of one VPS: each Android device, and each Cobalt server with all its screens, is a client the VPS's Cobalt TV knows by name | yes | yes | |
+| While nobody is the primary client, every client has the primary's rights: writing and giving out policies, reading what was watched, switching the proxy off | yes | yes | |
 | A primary client: any client can become it while nobody is, or once the one who is has accessed nothing for a week; it can step down | yes | yes | The week is counted from the primary's last-accessed time and from nothing else: taking the part does not hold it. |
 | Policies, written by the primary: live TV and each section of the library narrowed to the categories chosen, portal by portal | yes | yes | The web app's editor offers every portal the server has; the Android app's offers the portal that is open, and keeps a policy's rules for other portals as they are. |
 | The primary puts each client, itself included, under a policy or under none | yes | yes | |
