@@ -14,6 +14,17 @@ the version that commit builds; any other push is an ordinary commit. So a
 release commit adds its own section, with the number that commit will have on
 `main` (merge it as it is, without squashing, or the count changes).
 
+## v2026.12.61
+
+### Fixes
+
+- **The app opens on a Fire TV again.** From v2026.12.44 on, the Android app
+  closed as soon as it was opened on a Fire TV, and on any Android TV older
+  than Android 13: it followed the list of what was left part-way before the
+  library was there to read. Phones and tablets were not affected. Each
+  release so far is signed with a key of its own, so take the old app off
+  the device before putting this one on.
+
 ## v2026.12.59
 
 ### Search
