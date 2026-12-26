@@ -42,6 +42,10 @@ type config struct {
 	On bool `json:"on"`
 	// Mirror is what has been copied there.
 	Mirror mirrored `json:"mirror"`
+	// Client is who this server is to the VPS's Cobalt, and Ruled what that
+	// last said of how it stands: see control.go.
+	Client identity `json:"client,omitzero"`
+	Ruled  ruled    `json:"ruled,omitzero"`
 }
 
 // ready reports whether setup has been through, so the tunnel can be used.

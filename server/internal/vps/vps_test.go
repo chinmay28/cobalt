@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/chinmay28/cobalt/server/internal/api"
+	"github.com/chinmay28/cobalt/server/internal/audit"
+	"github.com/chinmay28/cobalt/server/internal/control"
 	"github.com/chinmay28/cobalt/server/internal/fakeportal"
 	"github.com/chinmay28/cobalt/server/internal/hub"
 	"github.com/chinmay28/cobalt/server/internal/keep"
@@ -52,6 +54,12 @@ type rig struct {
 	// straight counts connections made from home.
 	straight atomic.Int32
 	dead     atomic.Bool // the portal answers nobody
+	// clients is who goes by the VPS, as its Cobalt keeps them; old says that
+	// Cobalt is from before it kept any.
+	clients *control.Store
+	old     bool
+	// every is how often the VPS is asked how this client stands.
+	every time.Duration
 }
 
 // fromHome is the internet as home sees it.
@@ -67,7 +75,13 @@ func (d fromHome) DialContext(ctx context.Context, network, address string) (net
 
 func newRig(t *testing.T, edit func(*vpsfake.Options)) *rig {
 	t.Helper()
-	r := &rig{t: t, dir: t.TempDir()}
+	return newRigLike(t, &rig{}, edit)
+}
+
+func newRigLike(t *testing.T, r *rig, edit func(*vpsfake.Options)) *rig {
+	t.Helper()
+	// Asked by the tests, when they want it asked.
+	r.t, r.dir, r.every = t, t.TempDir(), time.Hour
 	// The portal's links name the host it was asked at, so its streams are at
 	// portal.example.com too.
 	portal := httptest.NewServer(fakeportal.New())
@@ -78,10 +92,15 @@ func newRig(t *testing.T, edit func(*vpsfake.Options)) *rig {
 	farDir := t.TempDir()
 	r.far, _ = profiles.Open(filepath.Join(farDir, "profiles.json"))
 	r.farAll = &keep.Store{Dir: filepath.Join(farDir, "kept")}
-	far := httptest.NewServer((&api.Server{
+	r.clients, _ = control.Open(filepath.Join(farDir, "control.json"))
+	farServer := &api.Server{
 		Store: r.far, Keep: r.farAll, Hub: &hub.Hub{Store: r.far, HTTP: stalker.NewTransport(nil)},
 		Relay: &relay.Relay{}, Password: "far away",
-	}).Handler())
+	}
+	if !r.old {
+		farServer.Control, farServer.Audit = r.clients, &audit.Log{Dir: filepath.Join(farDir, "audit")}
+	}
+	far := httptest.NewServer(farServer.Handler())
 	t.Cleanup(far.Close)
 	u, _ = url.Parse(far.URL)
 	port, _ := strconv.Atoi(u.Port())
@@ -139,7 +158,7 @@ func (r *rig) open() {
 			}
 			return s
 		},
-	}, vps.MirrorEvery(20*time.Millisecond))
+	}, vps.MirrorEvery(20*time.Millisecond), vps.ControlEvery(r.every))
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -302,6 +321,10 @@ func TestSwitchingItOffAndOn(t *testing.T) {
 	}
 	r.aim()
 	r.setUp()
+	// Going straight is the primary's to choose.
+	if status, _, err := r.proxy.Ask(context.Background(), "POST", "primary", nil); err != nil || status != http.StatusOK {
+		t.Fatalf("claiming: %d %v", status, err)
+	}
 	if err := r.proxy.SetOn(false); err != nil {
 		t.Fatal(err)
 	}

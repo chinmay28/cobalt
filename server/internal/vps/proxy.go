@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/chinmay28/cobalt/server/internal/audit"
 	"github.com/chinmay28/cobalt/server/internal/route"
 	"github.com/chinmay28/cobalt/server/internal/tunnel"
 )
@@ -51,14 +52,21 @@ type Setting func(*Proxy)
 // fifteen seconds.
 func MirrorEvery(d time.Duration) Setting { return func(p *Proxy) { p.mirrorEvery = d } }
 
+// ControlEvery is how often to ask the VPS how this client stands, in place
+// of every half minute.
+func ControlEvery(d time.Duration) Setting { return func(p *Proxy) { p.controlEvery = d } }
+
 // Proxy is the VPS: what is known of it, its setup and its tunnel.
 //
 // The contract:
 //
 //   - When it was on, it is on from before New returns: nothing fetched
 //     through the Router can have gone straight out first.
-//   - Only a person switches it off, with SetOn(false) or Forget. A tunnel
-//     that is down stops what it carries.
+//   - Only a person switches it off, with SetOn(false) or Forget, and only on
+//     a client that may go straight: the primary, or one the primary allows
+//     (ErrNotAllowed otherwise). A tunnel that is down stops what it carries.
+//   - The policy this client is under holds as it was last heard, on or off,
+//     tunnel or none: see control.go.
 //   - What setup changes here is changed only once all of it has worked:
 //     until then, and when it fails, everything goes the way it went before.
 //   - While it is on, what Snapshot gives is copied to the VPS soon after it
@@ -78,6 +86,14 @@ type Proxy struct {
 	stop   context.CancelFunc
 	setup  *setup // the last, or the one under way
 	mirror string // why the last copy failed; empty when it did not
+
+	controlEvery   time.Duration
+	controlFailure string        // why the VPS could not be asked how we stand
+	poke           chan struct{} // there is something to tell the VPS
+
+	outMu     sync.Mutex
+	outbox    []audit.Entry // what was played and is not yet told
+	outLoaded bool
 }
 
 // What a request asked for at the wrong time fails with.
@@ -91,7 +107,10 @@ var (
 // it returns. A file that cannot be read is an error: the server must not go
 // straight out because it could not read that it should not.
 func New(o Options, settings ...Setting) (*Proxy, error) {
-	p := &Proxy{o: o, path: filepath.Join(o.Dir, "vps.json"), mirrorEvery: 15 * time.Second}
+	p := &Proxy{
+		o: o, path: filepath.Join(o.Dir, "vps.json"), mirrorEvery: 15 * time.Second,
+		controlEvery: 30 * time.Second, poke: make(chan struct{}, 1),
+	}
 	for _, set := range settings {
 		set(p)
 	}
@@ -109,6 +128,11 @@ func New(o Options, settings ...Setting) (*Proxy, error) {
 	go func() {
 		defer p.wg.Done()
 		p.mirrorLoop()
+	}()
+	p.wg.Add(1)
+	go func() {
+		defer p.wg.Done()
+		p.controlLoop()
 	}()
 	return p, nil
 }
@@ -231,6 +255,9 @@ func (p *Proxy) SetOn(on bool) error {
 	case on && !p.conf.ready():
 		p.mu.Unlock()
 		return ErrNotReady
+	case !on && !p.conf.mayLeave():
+		p.mu.Unlock()
+		return ErrNotAllowed
 	}
 	next := p.conf
 	next.On = on
@@ -257,6 +284,10 @@ func (p *Proxy) Forget() error {
 	if p.busy() {
 		p.mu.Unlock()
 		return ErrBusy
+	}
+	if !p.conf.mayLeave() {
+		p.mu.Unlock()
+		return ErrNotAllowed
 	}
 	was := p.conf.On
 	if err := p.keep(config{}); err != nil {
@@ -296,6 +327,8 @@ type Status struct {
 	Mirror MirrorState   `json:"mirror"`
 	// Setup is the last setup, or the one under way; nil before the first.
 	Setup *Progress `json:"setup,omitempty"`
+	// Control is how this client stands among those that go by the VPS.
+	Control ControlState `json:"control"`
 }
 
 // MirrorState is how the copy of the settings stands.
@@ -326,6 +359,7 @@ func (p *Proxy) Status() Status {
 		progress := p.setup.progress()
 		s.Setup = &progress
 	}
+	s.Control = ControlState{Standing: c.Ruled.Standing, At: c.Ruled.At, Unsupported: c.Ruled.None, MayLeave: c.mayLeave(), Failure: p.controlFailure}
 	return s
 }
 
