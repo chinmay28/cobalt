@@ -33,6 +33,7 @@ import io.cobalt.tv.save.PortalHub
 import io.cobalt.tv.save.PortalLinks
 import io.cobalt.tv.save.SaveToSettings
 import io.cobalt.tv.save.TransferService
+import io.cobalt.tv.save.PlayedFile
 import io.cobalt.tv.save.VpsSettings
 import io.cobalt.vps.Mirrored
 import io.cobalt.vps.Named
@@ -139,6 +140,7 @@ class AppGraph(context: Context) {
         keyName = "cobalt-tv@" + Build.MODEL.orEmpty().replace(Regex("[^A-Za-z0-9._-]+"), "-").trim('-').ifEmpty { "android" },
         turned = { scope.launch { portals.release() } },
         log = ::note,
+        played = PlayedFile(File(context.filesDir, "vps-played.json")),
     )
 
     /** What a link leads to: how long the file is, and of what kind. */

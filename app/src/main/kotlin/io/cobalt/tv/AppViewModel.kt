@@ -18,7 +18,9 @@ import io.cobalt.player.item
 import io.cobalt.stalker.Catchup
 import io.cobalt.stalker.Channel
 import io.cobalt.stalker.Programme
+import io.cobalt.stalker.MediaCategory
 import io.cobalt.stalker.MediaItem
+import io.cobalt.stalker.MediaLibrary
 import io.cobalt.stalker.MediaSection
 import io.cobalt.stalker.Playable
 import io.cobalt.stalker.DiagnosticsLog
@@ -47,6 +49,12 @@ import io.cobalt.tv.save.SaveTo
 import io.cobalt.tv.save.Sizes
 import io.cobalt.tv.save.recordingJob
 import io.cobalt.webdav.DavException
+import io.cobalt.tv.browse.NarrowedLibrary
+import io.cobalt.tv.browse.Replays
+import io.cobalt.tv.browse.Restriction
+import io.cobalt.vps.Control
+import io.cobalt.vps.PolicyCategory
+import io.cobalt.vps.Scope
 import io.cobalt.vps.VpsProxy
 import io.cobalt.vps.VpsStatus
 import io.cobalt.vps.Ways
@@ -54,13 +62,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.ZoneId
@@ -168,17 +179,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 when {
                     s == null -> flowOf(emptyList())
                     genre == FavouritesBook.GENRE_ID ->
-                        combine(s.channels.channels(), s.favourites.ids) { all, ids -> all.filter { it.id in ids.toSet() } }
+                        combine(channelsOf(s), s.favourites.ids) { all, ids -> all.filter { it.id in ids.toSet() } }
                     genre == RecentChannels.GENRE_ID ->
-                        combine(s.channels.channels(), graph.recents.ids(s.profile.id)) { all, ids ->
+                        combine(channelsOf(s), graph.recents.ids(s.profile.id)) { all, ids ->
                             val byId = all.associateBy { it.id }
                             ids.mapNotNull(byId::get)
                         }
                     genre == Genre.ALL ->
-                        combine(s.channels.channels(), graph.categories.prefs(CategoryBook.liveScope(s.profile.id))) { all, prefs ->
+                        combine(channelsOf(s), graph.categories.prefs(CategoryBook.liveScope(s.profile.id))) { all, prefs ->
                             if (prefs.hidden.isEmpty()) all else all.filter { it.genreId !in prefs.hidden }
                         }
-                    else -> s.channels.channels(genre)
+                    else -> channelsOf(s, genre)
                 }
             }
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -192,7 +203,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Every channel: what the number keys look up. */
     private val allChannels: StateFlow<List<Channel>> =
         snapshotFlow { session }
-            .flatMapLatest { s -> s?.channels?.channels() ?: flowOf(emptyList()) }
+            .flatMapLatest { s -> s?.let(::channelsOf) ?: flowOf(emptyList()) }
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /**
@@ -205,8 +216,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .flatMapLatest { s ->
                 if (s == null) return@flatMapLatest flowOf(CategoryShelf())
                 combine(
-                    s.channels.genres,
-                    s.channels.channels(),
+                    genresOf(s),
+                    channelsOf(s),
                     s.favourites.ids,
                     graph.recents.ids(s.profile.id),
                     graph.categories.prefs(CategoryBook.liveScope(s.profile.id)),
@@ -359,10 +370,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun resumeLastChannel(s: ActiveSession, firstFetch: Job) {
         val id = s.profile.lastChannelId ?: return
-        val channel = s.channels.channels().first().firstOrNull { it.id == id }
+        val channel = channelsOf(s).first().firstOrNull { it.id == id }
             ?: run {
                 firstFetch.join()
-                s.channels.channels().first().firstOrNull { it.id == id }
+                channelsOf(s).first().firstOrNull { it.id == id }
             }
             ?: return
         if (session === s && player.item == null) player.play(channel)
@@ -565,7 +576,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Shows [section], keeping the live channel playing underneath until something else plays. */
     fun openLibrary(section: MediaSection) {
         val s = session ?: return
-        val browser = library ?: LibraryBrowser(s.portal, viewModelScope).also { library = it }
+        val browser = library ?: LibraryBrowser(listed(s), viewModelScope).also { library = it }
         if (browser.ui.value?.section != section) browser.open(section)
         screen = Screen.Library(section)
     }
@@ -815,7 +826,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openSearch() {
         val s = session ?: return
-        if (search == null) search = SearchModel({ allChannels.value }, s.portal, viewModelScope)
+        if (search == null) search = SearchModel({ allChannels.value }, listed(s), viewModelScope)
         screen = Screen.Search
     }
 
@@ -825,7 +836,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openFound(item: MediaItem) {
         val s = session ?: return
         if (item.playable) return playMedia(item)
-        val browser = library ?: LibraryBrowser(s.portal, viewModelScope).also { library = it }
+        val browser = library ?: LibraryBrowser(listed(s), viewModelScope).also { library = it }
         browser.search(item.section, search?.ui?.value?.query ?: item.title)
         browser.activate(item)
         screen = Screen.Library(item.section)
@@ -1025,6 +1036,69 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) { graph.vps.act() }
     }
 
+    // --- The clients of the VPS: the primary, policies, what was watched ----
+
+    /** The clients of the VPS, once their screen has been opened. */
+    var control: ControlModel? by mutableStateOf(null)
+        private set
+
+    fun openControl() {
+        val model = control ?: ControlModel(graph.vps.control, viewModelScope).also { control = it }
+        model.refresh()
+        val here = screen
+        screen = Screen.Control(returnTo = if (here is Screen.Control) here.returnTo else here)
+    }
+
+    fun closeControl(from: Screen.Control) {
+        control?.closeWatched()
+        screen = from.returnTo
+    }
+
+    /**
+     * The open portal as a policy can narrow it: live TV and each section of
+     * the library with categories, every one of them, whatever policy this
+     * device is under. Null with no portal open.
+     */
+    suspend fun ruledPortal(): RuledPortal? {
+        val s = session ?: return null
+        val live = portalGenres.value
+        val sections = listOf(RuledSection(Control.LIVE, "Live TV", live.filter { it.id != Genre.ALL }.map { PolicyCategory(it.id, it.title) })) +
+            MediaSection.entries.filter { it.hasCategories }.map { section ->
+                val all = s.portal.categories(section).getOrNull().orEmpty()
+                RuledSection(section.type, section.title, all.filter { it.id != MediaCategory.ALL }.map { PolicyCategory(it.id, it.title) })
+            }
+        return RuledPortal(Control.portalKey(s.profile.portalUrl), s.profile.name, sections)
+    }
+
+    /** What the policy this device is under leaves of [section] of [s]'s portal, as last heard. */
+    private fun scopeOf(status: VpsStatus, s: ActiveSession, section: String): Scope =
+        status.control.standing?.policy?.scope(Control.portalKey(s.profile.portalUrl), section) ?: Scope.OPEN
+
+    private fun liveScope(s: ActiveSession): Flow<Scope> = graph.vps.status.map { scopeOf(it, s, Control.LIVE) }.distinctUntilChanged()
+
+    /** The open portal's genres, every one of them: what a policy is written from, and what a channel played is filed under. */
+    private val portalGenres: StateFlow<List<Genre>> =
+        snapshotFlow { session }
+            .flatMapLatest { s -> s?.channels?.genres ?: flowOf(emptyList()) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** The channels, the genres and the library of [s] as the policy leaves them. */
+    private fun channelsOf(s: ActiveSession): Flow<List<Channel>> = combine(s.channels.channels(), liveScope(s)) { all, scope -> Restriction.channels(scope, all) }
+    private fun channelsOf(s: ActiveSession, genre: String): Flow<List<Channel>> =
+        combine(s.channels.channels(genre), liveScope(s)) { all, scope -> Restriction.channels(scope, all) }
+    private fun genresOf(s: ActiveSession): Flow<List<Genre>> = combine(s.channels.genres, liveScope(s)) { all, scope -> Restriction.genres(scope, all) }
+    private fun listed(s: ActiveSession): MediaLibrary = NarrowedLibrary(s.portal, { scopeOf(graph.vps.status.value, s, it.type) })
+
+    private val replays = Replays()
+
+    /** Tells the VPS, if this device goes by one, what was played: once, however often its stream is opened afresh. */
+    private fun report(s: ActiveSession, item: Playable) {
+        if (!graph.vps.status.value.on) return
+        val genres = portalGenres.value
+        val played = Restriction.played(item, genres, mediaContext.under).copy(portal = s.profile.name, portalKey = Control.portalKey(s.profile.portalUrl))
+        if (!replays.again(played, System.currentTimeMillis())) graph.vps.report(played)
+    }
+
     // --- Diagnostics ------------------------------------------------------
 
     val diagnostics: DiagnosticsLog get() = graph.diagnostics
@@ -1081,12 +1155,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun newPlayer() = PlayerController(
         context = getApplication(),
         source = StreamSource { item ->
-            val portal = session?.portal ?: return@StreamSource Result.failure(PortalException(PortalError.Malformed("no session")))
+            val s = session ?: return@StreamSource Result.failure(PortalException(PortalError.Malformed("no session")))
+            val portal = s.portal
             when (item) {
                 is Channel -> portal.streamUrl(item)
                 is MediaItem -> portal.mediaStream(item)
                 is Catchup -> portal.catchupStream(item)
-            }
+            }.onSuccess { report(s, item) }
         },
         scope = viewModelScope,
         http = graph.streams,

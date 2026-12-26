@@ -14,7 +14,7 @@ import io.cobalt.stalker.PortalError
  *        │  │          └──► Search ──► MediaPlayer, Library, Player
  *        └── Editor, Connecting, LoginFailed
  *
- * Diagnostics, Vps (going by a VPS) and Transfers (what is being saved to
+ * Diagnostics, Vps (going by a VPS), Control (its clients) and Transfers (what is being saved to
  * SAND) open over any of them and Back returns there.
  */
 sealed interface Screen {
@@ -44,6 +44,9 @@ sealed interface Screen {
 
     /** Going by a VPS: setting it up, and how it stands. Opens over any screen; Back returns there. */
     data class Vps(val returnTo: Screen) : Screen
+
+    /** The clients that go by the VPS: the primary, policies, and what was watched. Opens over any screen; Back returns there. */
+    data class Control(val returnTo: Screen) : Screen
 
     /** Video over the whole screen: a phone turns sideways and hides its bars for it. */
     val isFullScreen: Boolean get() = this == Player || this is MediaPlayer

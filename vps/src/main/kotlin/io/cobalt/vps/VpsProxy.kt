@@ -14,9 +14,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import okhttp3.OkHttpClient
 import java.io.IOException
 import java.security.SecureRandom
@@ -49,6 +54,13 @@ internal data class Config(
     val password: String = "",
     val version: String = "",
     val copied: Copied = Copied(),
+    /** Who this device is to the VPS's Cobalt; empty until it has been told. */
+    val clientId: String = "",
+    val clientToken: String = "",
+    /** How this client stood when the VPS last said; null if it never has. */
+    val standing: Standing? = null,
+    /** The Cobalt there is too old to keep clients, policies or what was watched. */
+    val none: Boolean = false,
 ) {
     val ready: Boolean get() = tunnelUser.isNotEmpty() && hostKey.isNotEmpty()
     val known: HostKey? get() = hostKey.takeIf { it.isNotEmpty() }?.let(::HostKey)
@@ -109,6 +121,8 @@ public data class VpsStatus(
     val copyFailure: String? = null,
     val tunnel: TunnelState? = null,
     val setup: Setup? = null,
+    /** How this device stands among the clients of the VPS. */
+    val control: ControlState = ControlState(),
 )
 
 private class Stopped(val problem: Problem, detail: String = "") : Exception(detail)
@@ -125,6 +139,13 @@ private class Stopped(val problem: Problem, detail: String = "") : Exception(det
  *   until then, and when it fails, everything goes the way it went before.
  * - While it is on, what [mirrored] gives is copied to the VPS soon after it
  *   changes.
+ * - Once the VPS has said how this client stands, [switch] off and [forget]
+ *   do nothing unless it is the primary or the primary lets it go straight
+ *   ([ControlState.mayLeave]). What was last heard holds while the tunnel is
+ *   down, and through a restart. A VPS that has never said, or cannot, holds
+ *   nobody.
+ * - What is given to [report] reaches the VPS now or when it can next be
+ *   reached, in order, so long as the proxy was on when it was played.
  * - Every method returns at once; [status] says what came of it.
  */
 public class VpsProxy(
@@ -145,6 +166,10 @@ public class VpsProxy(
     /** Writes what is installed on the VPS. */
     private val pack: (java.io.OutputStream) -> Unit = Remote::pack,
     private val mirrorEveryMillis: Long = 15_000,
+    /** Where what was played waits to be told to the VPS; null to keep it only while running. */
+    private val played: PlayedStore? = null,
+    /** How often the VPS is asked how this client stands. */
+    private val controlEveryMillis: Long = 30_000,
 ) {
     private val lock = Any()
     private var config = Config()
@@ -156,6 +181,10 @@ public class VpsProxy(
     private var trust = CompletableDeferred<Boolean>()
     private var installed = false
     private var copyFailure: String? = null
+    private var controlFailure: String? = null
+    private val asking = Mutex()
+    private var outbox: ArrayDeque<Played>? = null
+    private val outLock = Any()
     private val _status = MutableStateFlow(VpsStatus())
     public val status: StateFlow<VpsStatus> = _status.asStateFlow()
 
@@ -175,6 +204,37 @@ public class VpsProxy(
                 delay(if (mirrorOnce()) mirrorEveryMillis else mirrorEveryMillis * 4)
             }
         }
+        scope.launch(Dispatchers.IO) {
+            delay(controlEveryMillis / 30) // Soon after starting, and then every so often.
+            while (true) {
+                delay(if (hear()) controlEveryMillis else controlEveryMillis * 2)
+            }
+        }
+    }
+
+    /**
+     * Asks the VPS how this client stands, and tells it what was played.
+     * False when it was asked and would not answer.
+     */
+    private suspend fun hear(): Boolean {
+        if (synchronized(lock) { !on || setup?.running == true }) return true
+        val failure = try {
+            ask("GET", "standing")
+            flush()
+            null
+        } catch (e: ControlException) {
+            e.takeIf { it.code != UNREACHABLE && it.code != UNSUPPORTED }?.message
+        }
+        if (failure != controlFailure) {
+            controlFailure = failure
+            publish()
+        }
+        return failure == null
+    }
+
+    /** Does [hear] now, and not at the next turn. */
+    private fun poke() {
+        scope.launch(Dispatchers.IO) { hear() }
     }
 
     private fun publish() = synchronized(lock) {
@@ -182,13 +242,17 @@ public class VpsProxy(
             target = config.target, publicKey = config.line, fingerprint = config.known?.fingerprint.orEmpty(), ready = config.ready,
             on = on, lost = lost, version = config.version, copiedAtMillis = config.copied.atMillis, copyFailure = copyFailure,
             tunnel = tunnel?.state, setup = setup,
+            control = ControlState(config.standing, config.none, mayLeave(), controlFailure),
         )
     }
 
     private fun begin(c: Config): Tunnel {
         val key = c.key()
         val to = c.target.copy(user = c.tunnelUser)
-        return Tunnel({ Ssh.open(to, key, c.known) }, log, ::publish).also { it.start() }
+        return Tunnel({ Ssh.open(to, key, c.known) }, log, changed = {
+            publish()
+            poke() // Up: the VPS can be asked now.
+        }).also { it.start() }
     }
 
     /** Makes [next] the way out, or straight from here when null; and lets the one before go. */
@@ -233,10 +297,16 @@ public class VpsProxy(
         publish()
     }
 
-    /** Switches the proxy on, with the tunnel setup made, or off: everything then goes straight from here. */
+    /** Whether the proxy may be switched off here. Call with [lock] held. */
+    private fun mayLeave() = !on || config.none || config.standing?.direct != false
+
+    /**
+     * Switches the proxy on, with the tunnel setup made, or off: everything
+     * then goes straight from here. Off is for the primary and those it lets.
+     */
     public fun switch(to: Boolean) {
         synchronized(lock) {
-            if (setup?.running == true || to == on || (to && !config.ready)) return
+            if (setup?.running == true || to == on || (to && !config.ready) || (!to && !mayLeave())) return
             keep(config, to)
         }
         turnTo(if (to) begin(config) else null)
@@ -246,14 +316,18 @@ public class VpsProxy(
         turned()
     }
 
-    /** Switches the proxy off and forgets the machine, the key with it. What was installed there stays there. */
+    /**
+     * Switches the proxy off and forgets the machine, the key with it. What
+     * was installed there stays there. For the primary and those it lets.
+     */
     public fun forget() {
         val was = synchronized(lock) {
-            if (setup?.running == true) return
+            if (setup?.running == true || !mayLeave()) return
             val was = on
             keep(Config(), false)
             setup = null
             copyFailure = null
+            controlFailure = null
             installed = false
             was
         }
@@ -316,6 +390,7 @@ public class VpsProxy(
                 if (stopped == null) it.copy(phase = Setup.Phase.DONE, percent = 100, note = "", fingerprint = "")
                 else it.copy(phase = Setup.Phase.FAILED, note = "", fingerprint = "", problem = stopped.problem, detail = stopped.message.orEmpty())
             }
+            poke() // Set up: time to ask how this client stands.
             log(if (stopped == null) "the VPS is set up, and everything for the portals goes by it" else "setting up the VPS stopped: ${stopped.problem} ${stopped.message}")
         }
     }
@@ -525,7 +600,167 @@ public class VpsProxy(
         return failure == null
     }
 
+    // --- One client among those that go by the VPS ---
+
+    /** The VPS's Cobalt, asked as this client. It can be asked only while the proxy is on and its tunnel is up. */
+    public val control: ControlLink = Link()
+
+    /**
+     * Notes that something was played here, to be told to the VPS now or when
+     * it can next be reached. Does nothing while the proxy is off: what is
+     * watched then goes nowhere near the VPS.
+     */
+    public fun report(what: Played) {
+        synchronized(lock) { if (!on || !config.ready || config.none) return }
+        synchronized(outLock) {
+            val box = waiting()
+            box += if (what.at.isEmpty()) what.copy(at = Control.stamp(System.currentTimeMillis())) else what
+            while (box.size > OUTBOX_HOLDS) box.removeFirst()
+            save(box)
+        }
+        poke()
+    }
+
+    /** Call with [outLock] held. */
+    private fun waiting(): ArrayDeque<Played> = outbox ?: ArrayDeque(
+        played?.read()?.let { runCatching { json.decodeFromString(ListSerializer(Played.serializer()), it) }.getOrNull() }.orEmpty(),
+    ).also { outbox = it }
+
+    private fun save(box: ArrayDeque<Played>) {
+        played?.write(if (box.isEmpty()) null else json.encodeToString(ListSerializer(Played.serializer()), box.toList()))
+    }
+
+    /** Tells the VPS what is waiting to be told. */
+    private suspend fun flush() {
+        while (true) {
+            val batch = synchronized(outLock) { waiting().take(100) }
+            if (batch.isEmpty()) return
+            ask("POST", "audit", """{"entries":${json.encodeToString(ListSerializer(Played.serializer()), batch)}}""")
+            synchronized(outLock) {
+                val box = waiting()
+                repeat(minOf(batch.size, box.size)) { box.removeFirst() }
+                save(box)
+            }
+        }
+    }
+
+    /**
+     * Puts one request to the VPS's Cobalt as this client, [path] being what
+     * follows /api/control/, and returns its JSON. A client the VPS does not
+     * know yet, or no longer knows, is made known first. One at a time, so
+     * that an answer about how this client stands is never kept after a newer.
+     */
+    private suspend fun ask(method: String, path: String, body: String? = null): String = asking.withLock {
+        val (c, t) = synchronized(lock) { config to tunnel.takeIf { on && !lost } }
+        if (t == null || !t.state.up || c.port == 0) throw ControlException(UNREACHABLE, "The VPS cannot be reached just now")
+        try {
+            runInterruptible(Dispatchers.IO) { askNow(c, t, method, path, body) }
+        } catch (e: ControlException) {
+            throw e
+        } catch (e: IOException) {
+            throw ControlException(UNREACHABLE, e.message ?: e.toString())
+        }
+    }
+
+    private fun askNow(c: Config, t: Tunnel, method: String, path: String, body: String?): String {
+        val far = FarCobalt(t, c.port, c.password).apply { signIn() }
+        var id = c.clientId
+        var token = c.clientToken
+        var again = true
+        while (true) {
+            if (id.isEmpty()) {
+                val made = far.ask("POST", "/api/control/clients", """{"name":${json.encodeToString(keyName)}}""")
+                if (made.status == 404) {
+                    heard(t, null, true)
+                    throw ControlException(UNSUPPORTED, "The Cobalt TV on the VPS is too old for this")
+                }
+                val who = runCatching { json.decodeFromString<Who>(made.text) }.getOrNull()
+                if (made.status != 201 || who == null || who.id.isEmpty()) throw ControlException(made.code.ifEmpty { "FAILED" }, "The VPS answered ${made.status}")
+                id = who.id
+                token = who.token
+                synchronized(lock) { if (tunnel === t) keep(config.copy(clientId = id, clientToken = token)) }
+            }
+            val answer = far.ask(method, "/api/control/$path", body, "$id $token")
+            if (answer.status == 401 && answer.code == "NO_SUCH_CLIENT" && again) {
+                // The VPS was installed afresh, or the primary removed this client.
+                again = false
+                id = ""
+                continue
+            }
+            if (answer.status == 404 && path == "standing") {
+                heard(t, null, true)
+                throw ControlException(UNSUPPORTED, "The Cobalt TV on the VPS is too old for this")
+            }
+            if (answer.status !in 200..299) throw ControlException(answer.code.ifEmpty { "FAILED" }, "The VPS answered ${answer.status}")
+            if (path == "standing" || path == "primary") heard(t, json.decodeFromString<Standing>(answer.text), false)
+            return answer.text
+        }
+    }
+
+    /** Keeps what the VPS said of how this client stands, if [t] is still the tunnel in use. */
+    private fun heard(t: Tunnel, standing: Standing?, none: Boolean) {
+        synchronized(lock) {
+            if (tunnel !== t) return
+            if (config.standing != standing || config.none != none) keep(config.copy(standing = standing, none = none))
+        }
+        publish()
+    }
+
+    @Serializable
+    private data class Who(val id: String = "", val token: String = "")
+
+    private inner class Link : ControlLink {
+        private suspend fun stand(method: String, path: String) = json.decodeFromString<Standing>(ask(method, path))
+
+        /** What the primary changed may be how it stands itself. */
+        private suspend fun changed() {
+            runCatching { ask("GET", "standing") }
+        }
+
+        override suspend fun standing() = stand("GET", "standing")
+        override suspend fun claim() = stand("POST", "primary")
+        override suspend fun resign() = stand("DELETE", "primary")
+        override suspend fun clients() = json.decodeFromString(ListSerializer(ClientView.serializer()), ask("GET", "clients"))
+
+        override suspend fun setClient(id: String, policy: String?, direct: Boolean?) {
+            ask("PUT", "clients/$id", buildJsonObject {
+                if (policy != null) put("policy", JsonPrimitive(policy))
+                if (direct != null) put("direct", JsonPrimitive(direct))
+            }.toString())
+            changed()
+        }
+
+        override suspend fun removeClient(id: String) {
+            ask("DELETE", "clients/$id")
+        }
+
+        override suspend fun policies() = json.decodeFromString(ListSerializer(Policy.serializer()), ask("GET", "policies"))
+
+        override suspend fun savePolicy(policy: Policy): Policy {
+            val text = json.encodeToString(Policy.serializer(), policy)
+            val kept = if (policy.id.isEmpty()) ask("POST", "policies", text) else ask("PUT", "policies/${policy.id}", text)
+            changed()
+            return json.decodeFromString(Policy.serializer(), kept)
+        }
+
+        override suspend fun deletePolicy(id: String) {
+            ask("DELETE", "policies/$id")
+            changed()
+        }
+
+        override suspend fun watched(client: String, before: Long, limit: Int) =
+            json.decodeFromString(WatchedPage.serializer(), ask("GET", "audit?client=$client&before=$before&limit=$limit"))
+    }
+
     public companion object {
+        /** A [ControlException.code]: the proxy is off or its tunnel is down. */
+        public const val UNREACHABLE: String = "UNREACHABLE"
+
+        /** A [ControlException.code]: the Cobalt on the VPS is from before there were clients. */
+        public const val UNSUPPORTED: String = "UNSUPPORTED"
+
+        /** The most that waits for a VPS that cannot be reached; the oldest go first. */
+        private const val OUTBOX_HOLDS = 2000
         private val BASE = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
         private val OF_SEVEN = Regex("""^\[(\d)/7] (.*)""")
         private val HOST = Regex("^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$|^[0-9A-Fa-f:]+$")

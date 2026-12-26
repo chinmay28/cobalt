@@ -37,8 +37,17 @@ internal val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
 internal fun hashOf(portals: List<Mirrored>): String = json.encodeToString(portals).encodeUtf8().sha256().hex()
 
+/** What the VPS's Cobalt answered. */
+internal class Answer(val status: Int, val text: String) {
+    /** The answer's word for why it refused; empty when it gave none. */
+    val code: String get() = runCatching { json.decodeFromString<Refusal>(text).code }.getOrDefault("")
+}
+
+@Serializable
+private data class Refusal(val code: String = "")
+
 /** The VPS's own Cobalt, at [port] there and nowhere else, spoken to by [dialer] as a page speaks to it. */
-internal class Mirror(dialer: Dialer, private val port: Int, private val password: String) {
+internal open class FarCobalt(dialer: Dialer, private val port: Int, private val password: String) {
 
     // By a Router of its own, to 127.0.0.1 of the far end and not of this one.
     private val client = Router().let { router ->
@@ -54,15 +63,32 @@ internal class Mirror(dialer: Dialer, private val port: Int, private val passwor
         }
     }
 
-    private fun call(method: String, path: String, body: String? = null): String {
+    /** One request, answered whatever the status. [client] is who is asking, for what wants to know. */
+    fun ask(method: String, path: String, body: String? = null, client: String? = null): Answer {
         val request = Request.Builder().url("http://$HOST:$port$path")
-            .method(method, body?.toRequestBody("application/json".toMediaType())).build()
-        return client.newCall(request).execute().use { r ->
-            val text = r.body?.string().orEmpty()
-            if (!r.isSuccessful) throw IOException("The VPS's Cobalt answered ${r.code}: ${text.take(200)}")
-            text
-        }
+            .method(method, body?.toRequestBody("application/json".toMediaType()) ?: if (method == "POST" || method == "PUT") "".toRequestBody() else null)
+        if (client != null) request.header("X-Cobalt-Client", client)
+        return this.client.newCall(request.build()).execute().use { r -> Answer(r.code, r.body?.string().orEmpty()) }
     }
+
+    protected fun call(method: String, path: String, body: String? = null): String {
+        val answer = ask(method, path, body)
+        if (answer.status !in 200..299) throw IOException("The VPS's Cobalt answered ${answer.status}: ${answer.text.take(200)}")
+        return answer.text
+    }
+
+    fun signIn() {
+        call("POST", "/api/login", """{"password":${json.encodeToString(password)}}""")
+    }
+
+    private companion object {
+        /** Any name not at home does: it is never looked up. */
+        const val HOST = "cobalt.vps"
+    }
+}
+
+/** The copy of the portals that the VPS's Cobalt keeps. */
+internal class Mirror(dialer: Dialer, port: Int, password: String) : FarCobalt(dialer, port, password) {
 
     /**
      * Makes the far Cobalt hold [portals], and gives [keep] what it then has
@@ -74,7 +100,7 @@ internal class Mirror(dialer: Dialer, private val port: Int, private val passwor
     fun copy(portals: List<Mirrored>, was: Copied, keep: (Copied) -> Unit) {
         val ids = LinkedHashMap(was.ids)
         try {
-            call("POST", "/api/login", """{"password":${json.encodeToString(password)}}""")
+            signIn()
             val there = json.decodeFromString(ListSerializer(Mirrored.serializer()), call("GET", "/api/profiles")).associateBy { it.id }
             ids.values.retainAll(there.keys)
             val taken = HashSet(ids.values)
@@ -99,10 +125,5 @@ internal class Mirror(dialer: Dialer, private val port: Int, private val passwor
             throw e as? IOException ?: IOException(e.message, e)
         }
         keep(Copied(ids, hashOf(portals), System.currentTimeMillis()))
-    }
-
-    private companion object {
-        /** Any name not at home does: it is never looked up. */
-        const val HOST = "cobalt.vps"
     }
 }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import io.cobalt.tv.cast.CastManager
+import io.cobalt.tv.ui.ControlScreen
 import io.cobalt.tv.ui.VpsScreen
 import io.cobalt.tv.ui.components.CastButton
 import io.cobalt.tv.ui.components.LocalCast
@@ -238,6 +239,7 @@ private fun AppRoot(vm: AppViewModel) {
             Screen.Search -> vm.search?.let { SearchScreen(vm, it) }
             is Screen.Transfers -> TransfersScreen(vm, screen)
             is Screen.Vps -> VpsScreen(vm, screen)
+            is Screen.Control -> vm.control?.let { ControlScreen(vm, it, screen) }
         }
         SaveDialogs(vm)
         CategorySheets(vm)

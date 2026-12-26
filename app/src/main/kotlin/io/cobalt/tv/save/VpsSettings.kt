@@ -1,7 +1,9 @@
 package io.cobalt.tv.save
 
 import android.content.SharedPreferences
+import io.cobalt.vps.PlayedStore
 import io.cobalt.vps.VpsStore
+import java.io.File
 
 /**
  * What is known of the VPS, in the app's own settings: sealed, for there is
@@ -19,5 +21,14 @@ class VpsSettings(private val prefs: SharedPreferences, private val secrets: Sec
     private companion object {
         const val ON = "vps_on"
         const val TEXT = "vps"
+    }
+}
+
+/** What was played and is yet to be told to the VPS, in a file of the app's own: titles, and nothing that signs in anywhere. */
+class PlayedFile(private val file: File) : PlayedStore {
+    override fun read(): String? = runCatching { file.readText() }.getOrNull()
+
+    override fun write(text: String?) {
+        runCatching { if (text == null) file.delete() else file.writeText(text) }
     }
 }

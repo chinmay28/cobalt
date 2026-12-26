@@ -3,7 +3,12 @@ package io.cobalt.vps.fake
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
@@ -184,6 +189,7 @@ public class FakeCobalt : AutoCloseable {
             return MockResponse().setResponseCode(if (right) 204 else 401).also { if (right) it.addHeader("Set-Cookie", "cobalt_session=yes; Path=/; HttpOnly") }
         }
         if (r.getHeader("Cookie") != "cobalt_session=yes") return MockResponse().setResponseCode(401)
+        if (path.startsWith("/api/control/")) return if (old) refuse(404, "NOT_FOUND") else control(r.method.orEmpty(), path.removePrefix("/api/control/"), body, r.getHeader("X-Cobalt-Client").orEmpty())
         val id = path.substringAfterLast('/')
         return when {
             r.method == "GET" -> MockResponse().setBody(JsonArray(portals.values.toList()).toString())
@@ -193,5 +199,144 @@ public class FakeCobalt : AutoCloseable {
         }
     }
 
+    // --- The clients that go by this VPS: server/internal/control and audit, as much as a test needs. ---
+
+    /** Answers as a Cobalt from before there were clients: nothing under /api/control. */
+    @Volatile public var old: Boolean = false
+
+    /** The time here, for a test to move. */
+    @Volatile public var now: () -> Long = System::currentTimeMillis
+
+    private class Client(val id: String, val token: String, val name: String, val since: Long) {
+        var policy = ""
+        var direct = false
+        var accessed = 0L
+    }
+
+    private val clients = LinkedHashMap<String, Client>()
+    private val policies = LinkedHashMap<String, JsonObject>()
+    private val played = ArrayList<JsonObject>()
+    private var primary: String? = null
+    private var primarySince = 0L
+
+    /** The names of the clients, in the order they came. */
+    public fun clients(): List<String> = synchronized(portals) { clients.values.map { it.name } }
+
+    /** What was played, oldest first, as "client: kind title". */
+    public fun played(): List<String> = synchronized(portals) { played.map { "${it.text("clientName")}: ${it.text("kind")} ${it.text("title")}" } }
+
+    /** Forgets every client, as a VPS installed afresh has. */
+    public fun forgetClients(): Unit = synchronized(portals) {
+        clients.clear()
+        primary = null
+    }
+
+    private fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.content.orEmpty()
+
+    private fun iso(millis: Long) = java.time.Instant.ofEpochMilli(millis).toString()
+
+    private fun refuse(status: Int, code: String) = MockResponse().setResponseCode(status).setBody("""{"code":"$code","message":"$code"}""")
+
+    private fun held(): Boolean = primary?.let { clients[it] }?.let { it.accessed > 0 && now() - it.accessed <= WEEK } ?: false
+
+    private fun view(c: Client) = buildJsonObject {
+        put("id", c.id); put("name", c.name)
+        if (c.policy.isNotEmpty()) put("policy", c.policy)
+        if (c.direct) put("direct", true)
+        put("since", iso(c.since)); put("seen", iso(now()))
+        if (c.accessed > 0) put("accessed", iso(c.accessed))
+        if (c.id == primary) put("primary", true)
+    }
+
+    private fun standing(c: Client) = MockResponse().setBody(buildJsonObject {
+        val first = primary?.let { clients[it] }
+        put("client", view(c))
+        put("primary", first?.let {
+            buildJsonObject {
+                put("id", it.id); put("name", it.name); put("since", iso(primarySince))
+                if (it.accessed > 0) put("accessed", iso(it.accessed))
+                if (it.accessed > 0) put("heldUntil", iso(it.accessed + WEEK))
+            }
+        } ?: JsonNull)
+        put("isPrimary", c.id == primary)
+        put("canClaim", c.id == primary || !held())
+        put("direct", c.id == primary || c.direct)
+        put("policy", policies[c.policy] ?: JsonNull)
+    }.toString())
+
+    private fun control(method: String, path: String, body: String, who: String): MockResponse {
+        if (method == "POST" && path == "clients") {
+            val c = Client("c${clients.size + 1}x$next", "t${next++}", Json.parseToJsonElement(body).jsonObject.text("name"), now())
+            clients[c.id] = c
+            return MockResponse().setResponseCode(201).setBody("""{"id":"${c.id}","token":"${c.token}"}""")
+        }
+        val me = clients[who.substringBefore(' ')]?.takeIf { it.token == who.substringAfter(' ') } ?: return refuse(401, "NO_SUCH_CLIENT")
+        val id = path.substringAfter('/', "").substringBefore('?')
+        val what = "$method ${path.substringBefore('/').substringBefore('?')}"
+        when (what) {
+            "GET standing" -> return standing(me)
+            "POST primary" -> {
+                if (me.id != primary && held()) return refuse(409, "PRIMARY_HELD")
+                if (me.id != primary) primarySince = now()
+                primary = me.id
+                return standing(me)
+            }
+            "DELETE primary" -> {
+                if (me.id == primary) primary = null
+                return standing(me)
+            }
+            "POST audit" -> {
+                for (e in Json.parseToJsonElement(body).jsonObject.getValue("entries").jsonArray) {
+                    played += JsonObject(e.jsonObject + mapOf("seq" to JsonPrimitive(played.size + 1), "client" to JsonPrimitive(me.id), "clientName" to JsonPrimitive(me.name)))
+                    me.accessed = now()
+                }
+                return MockResponse().setResponseCode(204)
+            }
+        }
+        if (me.id != primary) return refuse(403, "NOT_PRIMARY")
+        when (what) {
+            "GET clients" -> return MockResponse().setBody(JsonArray(clients.values.map(::view)).toString())
+            "PUT clients" -> {
+                val c = clients[id] ?: return refuse(404, "NOT_FOUND")
+                val said = Json.parseToJsonElement(body).jsonObject
+                (said["policy"] as? JsonPrimitive)?.let { c.policy = it.content }
+                (said["direct"] as? JsonPrimitive)?.let { c.direct = it.boolean }
+            }
+            "DELETE clients" -> {
+                clients.remove(id) ?: return refuse(404, "NOT_FOUND")
+                if (id == primary) primary = null
+            }
+            "GET policies" -> return MockResponse().setBody(JsonArray(policies.values.toList()).toString())
+            "POST policies", "PUT policies" -> {
+                val said = Json.parseToJsonElement(body).jsonObject
+                if (said.text("name").isBlank()) return refuse(422, "INVALID_POLICY")
+                val key = id.ifEmpty { "p${next++}" }
+                policies[key] = JsonObject(said + ("id" to JsonPrimitive(key)))
+                return MockResponse().setBody(policies.getValue(key).toString())
+            }
+            "DELETE policies" -> {
+                policies.remove(id) ?: return refuse(404, "NOT_FOUND")
+                clients.values.forEach { if (it.policy == id) it.policy = "" }
+            }
+            "GET audit" -> {
+                val query = path.substringAfter('?', "").split('&').associate { it.substringBefore('=') to it.substringAfter('=', "") }
+                val before = query["before"]?.toLongOrNull()?.takeIf { it > 0 } ?: Long.MAX_VALUE
+                val limit = query["limit"]?.toIntOrNull() ?: 50
+                val all = played.filter { (query["client"].isNullOrEmpty() || it.text("client") == query["client"]) && it.text("seq").toLong() < before }.reversed()
+                val page = all.take(limit)
+                return MockResponse().setBody(buildJsonObject {
+                    put("entries", JsonArray(page))
+                    put("next", if (all.size > limit) page.last().text("seq").toLong() else 0L)
+                }.toString())
+            }
+            else -> return refuse(404, "NOT_FOUND")
+        }
+        return MockResponse().setResponseCode(204)
+    }
+
     override fun close(): Unit = server.shutdown()
+
+    private companion object {
+        const val WEEK = 7 * 24 * 3600 * 1000L
+    }
 }

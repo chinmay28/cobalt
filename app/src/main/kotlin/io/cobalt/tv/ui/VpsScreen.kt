@@ -349,13 +349,23 @@ private fun Standing(vm: AppViewModel, status: VpsStatus, main: FocusRequester, 
                 }
                 if (status.lost) CobaltButton("Set it up again", onClick = onAgain, style = ButtonStyle.Primary, modifier = Modifier.focusRequester(main))
                 else CobaltButton("Upgrade or set up again", onClick = onAgain)
-                if (status.on && !status.lost) {
-                    CobaltButton("Switch it off", onClick = { sure = "off" })
+                if (!status.lost) CobaltButton("Clients and restrictions", onClick = vm::openControl)
+                // Reaching the portals without the proxy is for the primary client, and those it lets.
+                if (status.control.mayLeave) {
+                    if (status.on && !status.lost) {
+                        CobaltButton("Switch it off", onClick = { sure = "off" })
+                    }
+                    CobaltButton(
+                        "Forget the VPS",
+                        style = ButtonStyle.Ghost,
+                        onClick = { if (status.on) sure = "forget" else vm.onVps { forget() } },
+                    )
                 }
-                CobaltButton(
-                    "Forget the VPS",
-                    style = ButtonStyle.Ghost,
-                    onClick = { if (status.on) sure = "forget" else vm.onVps { forget() } },
+            }
+            if (!status.control.mayLeave) {
+                Paragraph(
+                    "Only the primary client, or one it allows, can switch the proxy off or forget the VPS. " +
+                        (status.control.standing?.primary?.name?.takeIf { it.isNotEmpty() }?.let { "Here that is for $it to say." } ?: "Nobody is the primary yet: this client can become it."),
                 )
             }
         },

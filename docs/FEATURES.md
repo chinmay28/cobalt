@@ -26,6 +26,14 @@ where it also fails a change to either app's code that neither changes this file
 | VPS proxy: everything fetched from the portals goes by a server of one's own, over SSH, set up by the app itself once its key is added there; nothing goes round it, and Diagnostics counts what went which way | yes | yes | On the web it is the Cobalt server that goes by the VPS, for every screen at once; each Android device has a key and a tunnel of its own. |
 | The VPS's own Cobalt TV keeps a copy of the portals, brought up to date as they change | yes | yes | |
 | The same copy has what the screens remember: pins, where films were left | no | yes | The Android app keeps those in a form of its own, on the device; the server's are what the VPS's Cobalt reads. |
+| Clients of one VPS: each Android device, and each Cobalt server with all its screens, is a client the VPS's Cobalt TV knows by name | yes | yes | |
+| A primary client: any client can become it while nobody is, or once the one who is has accessed nothing for a week; it can step down | yes | yes | The week is counted from the primary's last-accessed time and from nothing else: taking the part does not hold it. |
+| Policies, written by the primary: live TV and each section of the library narrowed to the categories chosen, portal by portal | yes | yes | The web app's editor offers every portal the server has; the Android app's offers the portal that is open, and keeps a policy's rules for other portals as they are. |
+| The primary puts each client, itself included, under a policy or under none | yes | yes | |
+| Under a policy, lists and searches show only its categories: genres, channels, the library's categories, "All", and what a search finds. Playing is never refused | yes | yes | Each client keeps to its policy itself: the VPS carries connections and cannot see what is in them. What was left part-way, favourites and recent channels are not narrowed. |
+| Only the primary, or a client the primary allows, can switch the proxy off or forget the VPS and so reach the portals directly | yes | yes | A client the VPS has never told how it stands, or whose VPS has a Cobalt TV from before there were clients, is not held. |
+| What each client played is told to the VPS and kept there a year; the primary reads it newest first, a page at a time, for everyone or one client | yes | yes | What is played while the VPS cannot be reached waits and is told later. A stream opened again within five minutes is one watching. Downloads and recordings are not noted. |
+| Client metrics for the primary: when each client last accessed something, was last seen and was first seen | yes | yes | |
 | The version, on the list of portals | yes | yes | |
 
 ## Live TV

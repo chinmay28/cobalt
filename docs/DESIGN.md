@@ -701,6 +701,45 @@ over SSH, that opens the connections. Both apps do it by the same rules, Go in `
   names the two things a device may lack. TLS over it needs a real socket on older Androids, so each
   connection goes through a loopback pair of its own.
 
-Limits: the last stretch is as it was, and the VPS's host can see it. A Chromecast fetches for
+### 18.1 Clients, a primary, policies and what was watched
+
+Several clients can go by one VPS: an Android device is one, and so is a Cobalt server with all its
+screens. The Cobalt on the VPS is what they have in common, each reaching it down its own tunnel, so
+it keeps what is shared: `server/internal/control` (clients, the primary, policies) and
+`server/internal/audit` (what was played), served under `/api/control/` (`server/internal/api/control.go`).
+The clients' side is `server/internal/vps/control.go` and, in Kotlin, `vps/…/Control.kt` and `VpsProxy`.
+
+- **A client is an id and a token**, given once when it first asks; the VPS keeps only a hash.
+  One the VPS no longer knows is made known again, as a new client under no policy.
+- **The primary** writes policies, assigns them, and reads what was watched. `CanClaim` is the whole
+  rule: nobody is, or the claimant is, or the primary's last-accessed time is more than a week ago
+  (or it has none). Last accessed is when a client last played something by the VPS; it is set when
+  the client tells the VPS what it played, and is shown to the primary for every client.
+- **A policy** is rules, each narrowing one section (`live`, `vod`, `series`, …) of one portal to
+  some categories. A portal is known by its address without the scheme (`PortalKey`), so the same
+  portal is the same on every client. A section with no rule is as the portal has it.
+- **Enforcement is in the clients**, because the VPS is a tunnel and sees nothing: the Go server
+  narrows `/live`, the library's categories and its lists (`api/restrict.go`, `api/narrowed.go`);
+  the Android app does the same in `browse/Restriction.kt`. Only lists and searches are narrowed.
+  "All" of a narrowed section is its categories laid end to end, never the portal's own "all".
+- **What was last heard holds.** A client keeps its standing and policy with what it knows of the
+  VPS, so a tunnel that is down, or a restart, does not lift a policy.
+- **Leaving the proxy** (switching it off, forgetting the VPS) is for the primary and for clients it
+  allows (`direct`). A client that has never been told how it stands may leave: nothing has said
+  otherwise, and an install from before there were clients must not be locked in.
+- **What was played** waits in an outbox on the client until the VPS takes it, is kept a year in a
+  file a month, and is read a page at a time, newest first, by a sequence number.
+- **Versions cross.** A client asks an older Cobalt on the VPS and gets a 404: it then does without
+  (`Unsupported`), and is not held. An older client is simply one the VPS never hears from. See
+  "Clients and the VPS must work across versions" in `CLAUDE.md`.
+
+Limits: a policy is kept by the app it applies to, so someone who can install another app, or reach
+the portal some other way, is not bound by it. A client whose proxy is off hears nothing new from
+the VPS. A client that is not allowed to leave and whose VPS is gone for good has to be set up
+again, or forgotten by reinstalling. Clients are named for their device and cannot be renamed.
+
+### 18.2 Limits
+
+The last stretch is as it was, and the VPS's host can see it. A Chromecast fetches for
 itself, so casting is off while the proxy is on. An Android older than 13 cannot check an Ed25519
 host key, and says so if a VPS has no other. What the screens remember is copied from the web app only.
