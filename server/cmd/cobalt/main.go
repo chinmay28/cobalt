@@ -25,6 +25,8 @@ import (
 
 	"github.com/chinmay28/cobalt/server"
 	"github.com/chinmay28/cobalt/server/internal/api"
+	"github.com/chinmay28/cobalt/server/internal/audit"
+	"github.com/chinmay28/cobalt/server/internal/control"
 	"github.com/chinmay28/cobalt/server/internal/davfake"
 	"github.com/chinmay28/cobalt/server/internal/diag"
 	"github.com/chinmay28/cobalt/server/internal/fakeportal"
@@ -212,7 +214,14 @@ func serve(args []string) error {
 	saving := api.NewSaving(o.data, portals, relay.NewClient(router.Transport()), say)
 	defer saving.Close()
 
+	// For when this machine is somebody's VPS: the clients that go by it,
+	// their policies, and what they watched.
+	clients, err := control.Open(filepath.Join(o.data, "control.json"))
+	if err != nil {
+		return err
+	}
 	srv := &api.Server{
+		Control: clients, Audit: &audit.Log{Dir: filepath.Join(o.data, "audit")},
 		Store: store, Hub: portals, Relay: &relay.Relay{Prefix: "/stream", Client: relay.NewClient(router.Transport())},
 		Images: &http.Client{Transport: router.Transport(), Timeout: 20 * time.Second}, Router: router, VPS: proxy,
 		UI: webui.Files(), Version: version.Version, Password: password, Log: say,

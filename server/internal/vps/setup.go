@@ -230,6 +230,10 @@ func (p *Proxy) Setup() error {
 			p.log("setting up the VPS stopped: " + err.Error())
 		} else {
 			p.log("the VPS is set up, and everything for the portals goes by it")
+			select {
+			case p.poke <- struct{}{}: // Ask at once how this client stands there.
+			default:
+			}
 		}
 	}()
 	return nil

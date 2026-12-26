@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chinmay28/cobalt/server/internal/audit"
+	"github.com/chinmay28/cobalt/server/internal/control"
 	"github.com/chinmay28/cobalt/server/internal/diag"
 	"github.com/chinmay28/cobalt/server/internal/hub"
 	"github.com/chinmay28/cobalt/server/internal/keep"
@@ -60,6 +62,14 @@ type Server struct {
 	// VPS sends everything for the portals by another machine; nil for a
 	// server that cannot.
 	VPS *vps.Proxy
+	// Ruled is the policy this server lists and searches by, and where what
+	// it plays is told; VPS, when that is set and this is not.
+	Ruled Ruled
+	// Control and Audit are the clients that go by this machine when it is
+	// somebody's VPS, their policies and what they watched; nil, both, for a
+	// server that keeps none. See control.go.
+	Control *control.Store
+	Audit   *audit.Log
 	// DemoShare is a pretend share to try saving with, if the server was
 	// started with one; the page offers to fill it in.
 	DemoShare *DemoShare
@@ -68,6 +78,7 @@ type Server struct {
 
 	signer   *signed.Signer
 	sessions *logins
+	lengths  narrowed
 }
 
 // Handler is the server's whole HTTP surface.
@@ -96,6 +107,7 @@ type Server struct {
 //	DELETE /api/diagnostics                          clear it
 //	…      /api/sand, /api/transfers, /api/plans     saving to a share (Saving.Routes), when Saving is set
 //	…      /api/vps                                  going by a VPS (see vps.go), when VPS is set
+//	…      /api/control                              being a VPS that others go by (see control.go), when Control is set
 //	GET    /stream/{id}/…                            the streams themselves (package relay)
 //	GET    /…                                        the page
 //
@@ -105,6 +117,9 @@ func (s *Server) Handler() http.Handler {
 	s.sessions = newLogins()
 	if s.Images == nil {
 		s.Images = &http.Client{Timeout: 20 * time.Second}
+	}
+	if s.Ruled == nil && s.VPS != nil {
+		s.Ruled = s.VPS
 	}
 	mux := http.NewServeMux()
 	open := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, h) }
@@ -136,6 +151,9 @@ func (s *Server) Handler() http.Handler {
 	guarded("DELETE /api/diagnostics", s.clearDiagnostics)
 	if s.VPS != nil {
 		s.vpsRoutes(guarded)
+	}
+	if s.Control != nil && s.Audit != nil {
+		s.controlRoutes(guarded)
 	}
 	if s.Saving != nil {
 		s.Saving.Routes(mux, func(h http.HandlerFunc) http.HandlerFunc { return s.requireLogin(h).ServeHTTP })
@@ -461,13 +479,19 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 	if err != nil || favourites == nil {
 		favourites = []string{}
 	}
-	channels := make([]channel, len(live.Channels))
-	for i, c := range live.Channels {
-		channels[i] = channel{Channel: c, Logo: s.imageURL(c.Logo)}
+	// A policy lists the channels of the genres it names, and those genres.
+	scope := s.scope(r, control.SectionLive)
+	channels := make([]channel, 0, len(live.Channels))
+	for _, c := range live.Channels {
+		if scope.Has(c.GenreID) {
+			channels = append(channels, channel{Channel: c, Logo: s.imageURL(c.Logo)})
+		}
 	}
-	genres := live.Genres
-	if genres == nil {
-		genres = []stalker.Genre{}
+	genres := []stalker.Genre{}
+	for _, g := range live.Genres {
+		if g.ID == stalker.All || scope.Has(g.ID) {
+			genres = append(genres, g)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"genres": genres, "channels": channels, "favourites": favourites})
 }
@@ -570,10 +594,7 @@ func (s *Server) categories(w http.ResponseWriter, r *http.Request) {
 		s.failWith(w, r, err)
 		return
 	}
-	if list == nil {
-		list = []stalker.Category{}
-	}
-	writeJSON(w, http.StatusOK, list)
+	writeJSON(w, http.StatusOK, narrowCategories(s.scope(r, string(sec)), list))
 }
 
 // item is a library item as the page gets it: itself, a poster this server
@@ -620,7 +641,7 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request) {
 	if p == nil {
 		return
 	}
-	page, err := p.Items(r.Context(), body.Query, body.Page)
+	page, err := s.listed(r.Context(), r.PathValue("id"), p, s.scope(r, string(body.Query.Section)), body.Query, body.Page)
 	if err != nil {
 		s.failWith(w, r, err)
 		return
@@ -646,6 +667,10 @@ func (s *Server) play(w http.ResponseWriter, r *http.Request) {
 		Channel string        `json:"channel"`
 		Item    *stalker.Item `json:"item"`
 		Catchup string        `json:"catchup"`
+		// Title and Under say what it is, for what was watched to be read
+		// by: a programme's name and its channel, a series and its season.
+		Title string `json:"title"`
+		Under string `json:"under"`
 		// HLS asks that a transport stream be handed out as HLS: the page
 		// says so in a browser that cannot be fed one.
 		HLS bool `json:"hls"`
@@ -661,20 +686,26 @@ func (s *Server) play(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var link stalker.Stream
 	var err error
+	played := audit.Entry{Title: body.Title, Under: body.Under}
 	switch {
 	case body.Channel != "":
 		var ch stalker.Channel
 		if ch, err = s.channel(ctx, id, body.Channel); err == nil {
 			link, err = p.StreamURL(ctx, ch)
 		}
+		played.Kind, played.Title, played.Under, played.Category = "channel", ch.Name, "", s.genreTitle(ctx, id, ch.GenreID)
 	case body.Item != nil:
 		if !body.Item.Playable() {
 			fail(w, http.StatusBadRequest, "BAD_REQUEST", "that opens; it does not play")
 			return
 		}
 		link, err = p.MediaStream(ctx, *body.Item)
+		played.Kind, played.Title = playedKind(body.Item.Section), body.Item.Name
 	case body.Catchup != "":
 		link, err = p.CatchupStream(ctx, body.Catchup)
+		if played.Kind = "catchup"; played.Title == "" {
+			played.Title = "A programme from the archive"
+		}
 	default:
 		fail(w, http.StatusBadRequest, "BAD_REQUEST", "play what? (channel, item or catchup)")
 		return
@@ -694,6 +725,7 @@ func (s *Server) play(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.Touch(id)
+	s.report(id, played)
 	writeJSON(w, http.StatusOK, ticket)
 }
 
