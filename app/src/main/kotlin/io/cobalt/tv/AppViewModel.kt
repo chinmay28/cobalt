@@ -217,16 +217,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Whether the genres have come from the cache or the portal yet: until then nothing is known to be missing. */
     private var genresKnown = false
 
-    init {
-        // A list that is no longer there (hidden, or gone from the portal) gives way to All.
-        viewModelScope.launch {
-            liveShelf.collect { shelf ->
-                if (shelf.shown.size > 1) genresKnown = true
-                if (genresKnown && session != null && shelf.find(selectedGenreId) == null) selectedGenreId = Genre.ALL
-            }
-        }
-    }
-
     private var connectJob: Job? = null
     /** The catalog fetches of the open session, cancelled with it. */
     private val sessionJobs = mutableListOf<Job>()
@@ -248,27 +238,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         snapshotFlow { session }
             .flatMapLatest { s -> s?.let { graph.resume.entries(it.profile.id) } ?: flowOf(emptyList()) }
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
-    init {
-        // The list of what was left part-way, when it is the one on show, follows what is left.
-        viewModelScope.launch { resume.collect { followResume() } }
-        // Played to its end: next time it starts from the top, and it is no longer part-way.
-        viewModelScope.launch {
-            snapshotFlow { player }.flatMapLatest { it.state }.collect { state ->
-                val done = (state as? PlaybackState.Ended)?.item ?: return@collect
-                positions.remove(done.id)
-                session?.let { graph.resume.drop(it.profile.id, done.id) }
-            }
-        }
-    }
-
-    init {
-        // Open where the user left off, as a set-top box does.
-        viewModelScope.launch {
-            val last = graph.profiles.lastOpenedId.first() ?: return@launch
-            graph.profiles.get(last)?.let { if (screen == Screen.Profiles) connect(it) }
-        }
-    }
 
     // --- Profiles -------------------------------------------------------
 
@@ -1124,6 +1093,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         forceSoftwareDecoder = graph.settings.forceSoftwareDecoder,
         log = ::note,
     )
+
+    /*
+     * What the app does of its own accord from the moment it starts. Kept here, below every
+     * property: launched from the main thread these run at once, inside the constructor, and
+     * a property declared further down would not be there yet for them to read.
+     */
+    init {
+        // A list that is no longer there (hidden, or gone from the portal) gives way to All.
+        viewModelScope.launch {
+            liveShelf.collect { shelf ->
+                if (shelf.shown.size > 1) genresKnown = true
+                if (genresKnown && session != null && shelf.find(selectedGenreId) == null) selectedGenreId = Genre.ALL
+            }
+        }
+
+        // The list of what was left part-way, when it is the one on show, follows what is left.
+        viewModelScope.launch { resume.collect { followResume() } }
+        // Played to its end: next time it starts from the top, and it is no longer part-way.
+        viewModelScope.launch {
+            snapshotFlow { player }.flatMapLatest { it.state }.collect { state ->
+                val done = (state as? PlaybackState.Ended)?.item ?: return@collect
+                positions.remove(done.id)
+                session?.let { graph.resume.drop(it.profile.id, done.id) }
+            }
+        }
+
+        // Open where the user left off, as a set-top box does.
+        viewModelScope.launch {
+            val last = graph.profiles.lastOpenedId.first() ?: return@launch
+            graph.profiles.get(last)?.let { if (screen == Screen.Profiles) connect(it) }
+        }
+    }
 
     override fun onCleared() {
         player.release()
