@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -217,57 +216,6 @@ fun CategoryRail(
     }
 }
 
-/**
- * The categories on a phone: chips to swipe through, the fixed and pinned
- * ones first. The first chip opens the whole list, to pick from by name and
- * to pin and hide. A long press on a chip pins or unpins it.
- */
-@Composable
-fun CategoryChips(
-    shelf: CategoryShelf,
-    selectedId: String?,
-    onChoose: (String) -> Unit,
-    onPin: (CategoryEntry) -> Unit,
-    onEdit: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val state = rememberLazyListState()
-    // The chosen one in view, when it was chosen from the full list.
-    LaunchedEffect(selectedId, shelf.shown.size) {
-        val at = shelf.shown.indexOfFirst { it.id == selectedId }
-        if (at >= 0 && state.layoutInfo.visibleItemsInfo.none { it.key == selectedId }) state.scrollToItem(at + 1)
-    }
-    LazyRow(modifier, state = state, horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
-        item(key = "cobalt:edit") {
-            CobaltSurface(
-                onClick = onEdit,
-                modifier = Modifier.semantics { contentDescription = "All categories" },
-                container = Cobalt.Raised,
-                focusedScale = 1.03f,
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    Icon(Glyph.LIST, size = 15.dp, tint = Cobalt.Text)
-                    Text("Categories", fontSize = 15.sp, maxLines = 1)
-                }
-            }
-        }
-        items(shelf.shown, key = { it.id }) { entry ->
-            CategoryItem(
-                entry.copy(count = null),
-                selected = entry.id == selectedId,
-                pinned = shelf.isPinned(entry.id),
-                fill = false,
-                onClick = { onChoose(entry.id) },
-                onLongClick = if (shelf.isFixed(entry.id)) null else ({ onPin(entry) }),
-            )
-        }
-    }
-}
-
 /** The sheet for whichever list of categories is being set out, over the screen on show. */
 @Composable
 fun CategorySheets(vm: AppViewModel) {
@@ -281,7 +229,8 @@ fun CategorySheets(vm: AppViewModel) {
                     "search and channel numbers still find them.",
                 shelf = shelf,
                 selectedId = vm.selectedGenreId,
-                onChoose = { vm.selectGenre(it); vm.closeCategories() },
+                // Chosen from here, a phone goes on to the category's channels.
+                onChoose = { vm.openGenre(it); vm.closeCategories() },
                 onPin = { vm.togglePinned(list, it.id, it.title) },
                 onHide = { vm.toggleHidden(list, it.id, it.title) },
                 onMove = { entry, by -> vm.movePinned(list, entry.id, by) },

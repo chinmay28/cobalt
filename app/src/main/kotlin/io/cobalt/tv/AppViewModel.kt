@@ -35,6 +35,7 @@ import io.cobalt.transfers.TransferJob
 import io.cobalt.tv.browse.CategoryBook
 import io.cobalt.tv.browse.CategoryEntry
 import io.cobalt.tv.browse.CategoryPrefs
+import io.cobalt.tv.browse.BrowseLevel
 import io.cobalt.tv.browse.CategoryShelf
 import io.cobalt.tv.browse.EpisodeOrder
 import io.cobalt.tv.browse.Left
@@ -152,6 +153,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     var selectedGenreId: String by mutableStateOf(Genre.ALL)
+        private set
+
+    /** On a phone, live TV as the wall of categories, or the channels of the one chosen from it. */
+    var liveLevel: BrowseLevel by mutableStateOf(BrowseLevel.WALL)
+        private set
+
+    /** On a phone, the library's section as the wall of its categories, or the titles of the one chosen. */
+    var mediaLevel: BrowseLevel by mutableStateOf(BrowseLevel.WALL)
         private set
 
     /** Digits typed on the remote, shown while a number is being entered. */
@@ -325,7 +334,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             graph.portals.lend(profile.id, portal)
             // Back on the list of channels this portal was left on.
             genresKnown = false
-            selectedGenreId = graph.recents.lastList(profile.id) ?: Genre.ALL
+            val leftOn = graph.recents.lastList(profile.id)
+            selectedGenreId = leftOn ?: Genre.ALL
+            liveLevel = BrowseLevel.startsOn(leftOn)
             screen = Screen.Browse
             val firstFetch = viewModelScope.launch { refreshCatalog(s, force = true) }
             sessionJobs += firstFetch
@@ -418,6 +429,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (selectedGenreId == id) return
         selectedGenreId = id
         session?.let { graph.recents.setLastList(it.profile.id, id) }
+    }
+
+    /** A category chosen from a phone's wall of them: on to its channels, and the portal reopens there. */
+    fun openGenre(id: String) {
+        selectedGenreId = id
+        session?.let { graph.recents.setLastList(it.profile.id, id) }
+        liveLevel = BrowseLevel.LIST
+    }
+
+    /** Back to the wall of live TV's categories, or on to the channels of the one that was chosen. */
+    fun showLiveLevel(level: BrowseLevel) {
+        liveLevel = level
     }
 
     // --- Categories: pinned to the top, or hidden ------------------------------
@@ -577,7 +600,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openLibrary(section: MediaSection) {
         val s = session ?: return
         val browser = library ?: LibraryBrowser(listed(s), viewModelScope).also { library = it }
-        if (browser.ui.value?.section != section) browser.open(section)
+        if (browser.ui.value?.section != section) {
+            browser.open(section)
+            // A phone starts a section on the wall of its categories.
+            mediaLevel = BrowseLevel.WALL
+        }
         screen = Screen.Library(section)
     }
 
@@ -600,6 +627,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun selectMediaCategory(id: String) {
         val browser = library ?: return
         val section = browser.ui.value?.section ?: return
+        mediaLevel = BrowseLevel.LIST
         if (id == ResumeBook.CATEGORY_ID) {
             browser.showLocal(id, ResumeBook.CATEGORY_TITLE, leftPartWay(section))
         } else {
@@ -782,6 +810,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun showPosterWall(on: Boolean) {
         posterWall = on
         graph.views.posterWall = on
+    }
+
+    /** Back to the wall of the section's categories, on a phone. */
+    fun showMediaWall() {
+        mediaLevel = BrowseLevel.WALL
+    }
+
+    /** A phone's channels as tiles or a list, as last chosen; null until it is. */
+    var channelTiles: Boolean? by mutableStateOf(graph.views.channelTiles)
+        private set
+
+    fun showChannelTiles(on: Boolean) {
+        channelTiles = on
+        graph.views.channelTiles = on
     }
 
     /** The guide, at [channel], or at the channel playing, or the first in the list. */
@@ -1194,10 +1236,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
 
-        // Open where the user left off, as a set-top box does.
+        // Open where the user left off, as a set-top box does; or the only
+        // portal there is. Settings has the way to the list, for another.
         viewModelScope.launch {
-            val last = graph.profiles.lastOpenedId.first() ?: return@launch
-            graph.profiles.get(last)?.let { if (screen == Screen.Profiles) connect(it) }
+            val ids = graph.profiles.profiles.first().map { it.id }
+            val id = opensAtStart(ids, graph.profiles.lastOpenedId.first()) ?: return@launch
+            graph.profiles.get(id)?.let { if (screen == Screen.Profiles) connect(it) }
         }
     }
 

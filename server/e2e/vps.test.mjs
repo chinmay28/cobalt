@@ -66,6 +66,8 @@ describe('a VPS, set up on a phone', () => {
     expectProblem(/502 \(Bad Gateway\)/)
     expectProblem(/422/)
     await page.goto(server.url)
+    // The only portal is opened without asking; it cannot be reached, and the way to the others is offered.
+    await button(page, 'Other portals').tap()
     await button(page, 'VPS proxy').tap()
     await on(page, 'input[name=vps-host]').waitFor()
     await fitsAFinger(page)
@@ -110,7 +112,8 @@ describe('a VPS, set up on a phone', () => {
 
   it('plays a channel only the VPS can reach', async () => {
     await page.goto(server.url)
-    await on(page, 'button').filter({ hasText: 'Far portal' }).first().tap()
+    // The only portal there is: opened without asking, on its wall of categories.
+    await on(page, '.tiles .tile').first().tap()
     await on(page, '.channel-main').first().tap()
     await moving(page)
   })

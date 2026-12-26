@@ -38,6 +38,10 @@ async function reveal(page) {
   await page.locator('.deck.full.with-banner').waitFor()
 }
 /** Presses a finger on something and keeps it there long enough to count as holding. */
+/** A phone's tile for the category called `name`, pinned or not. */
+const tile = (page, name, within = '') =>
+  visible(page, `${within} .tiles .tile`).filter({ has: page.locator('strong', { hasText: new RegExp(`^(📌 )?${name}$`) }) })
+
 async function longPress(page, locator) {
   await locator.scrollIntoViewIfNeeded()
   const box = await locator.boundingBox()
@@ -569,7 +573,41 @@ describe('on a phone', () => {
     await shot(page, 'phone-editor')
     await visible(page, 'button[type="submit"]').tap()
     await page.getByRole('button', { name: /Demo by hand/ }).first().tap()
-    await visible(page, '.channels .channel').first().waitFor()
+    await visible(page, '.tiles .tile').first().waitFor()
+  })
+
+  it('opens live TV on a wall of tiles, one to a category, two across', async () => {
+    const titles = await visible(page, '.tiles .tile strong').allInnerTexts()
+    assert.deepEqual(titles.slice(0, 3), ['All', '★ Favourites', 'Recent'])
+    assert.ok(titles.includes('Sports'), `the portal's own categories are tiles too: ${titles}`)
+    const boxes = await visible(page, '.tiles .tile').evaluateAll((els) => els.map((el) => {
+      const b = el.getBoundingClientRect()
+      return { x: b.x, y: b.y, w: b.width, h: b.height }
+    }))
+    assert.equal(boxes[0].y, boxes[1].y, 'the first two tiles are side by side')
+    assert.ok(boxes[2].y > boxes[0].y, 'and the third starts the next row')
+    for (const b of boxes) assert.ok(b.h >= 44 && b.w >= 44 && b.x + b.w <= 390, `a tile of ${b.w}×${b.h} at ${b.x}`)
+    await shot(page, 'phone-wall')
+    // A tile opens its channels, as tiles too, with the way back at the top.
+    await tile(page, 'Sports').tap()
+    await visible(page, '.channels.tiled .channel').first().waitFor()
+    const names = await visible(page, '.channels .channel-main strong').allTextContents()
+    assert.deepEqual(names, ['Sport One', 'Sport Two HD', 'Motor Racing'], 'only the category\'s channels')
+    const stars = await visible(page, '.channels.tiled .star').evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((b) => Math.min(b.width, b.height)))
+    assert.ok(stars.every((side) => side >= 44), `a star is big enough to hit: ${stars}`)
+    await shot(page, 'phone-channels')
+    await page.getByRole('button', { name: 'Back to categories' }).tap()
+    await tile(page, 'All').tap()
+    await visible(page, '.channels.tiled .channel').nth(3).waitFor()
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+  })
+
+  it('shows the channels as a list for the asking, and as tiles again', async () => {
+    await page.getByRole('button', { name: 'Show as a list' }).tap()
+    await visible(page, '.channels:not(.tiled) .channel').first().waitFor()
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('cobalt.view-channels'))), 'list')
+    await page.getByRole('button', { name: 'Show as tiles' }).tap()
+    await visible(page, '.channels.tiled .channel').first().waitFor()
   })
 
   it('has its sections along the bottom, and no horizontal scroll', async () => {
@@ -620,11 +658,18 @@ describe('on a phone', () => {
     await page.getByRole('button', { name: 'Remove World Report from favourites' }).waitFor()
   })
 
-  it('opens the categories from the first chip', async () => {
-    await visible(page, '.groups .button').filter({ hasText: 'Categories' }).tap()
+  it('pins a category at a long press on its tile, and opens the list that pins and hides', async () => {
+    await page.getByRole('button', { name: 'Back to categories' }).tap()
+    await longPress(page, tile(page, 'Sports'))
+    await page.waitForFunction(() => document.querySelectorAll('.screen:not([hidden]) .tiles .tile strong')[3]?.textContent.includes('📌 Sports'))
+    assert.match(await visible(page, '.tiles .tile strong').nth(3).innerText(), /📌 Sports/)
+    await longPress(page, tile(page, 'Sports'))
+    await page.waitForFunction(() => ![...document.querySelectorAll('.screen:not([hidden]) .tiles .tile strong')].some((el) => el.textContent.includes('📌')))
+    await page.getByRole('button', { name: 'Pin & hide' }).tap()
     await visible(page, '.cats .cat-row').first().waitFor()
     await shot(page, 'phone-categories')
-    await page.getByRole('button', { name: 'Back' }).tap()
+    await page.getByRole('button', { name: 'Back', exact: true }).tap()
+    await tile(page, 'All').tap()
     await visible(page, '.channels').waitFor()
   })
 
@@ -637,7 +682,13 @@ describe('on a phone', () => {
     await page.getByRole('button', { name: 'Save and test' }).tap()
     await visible(page, '.settings .good').waitFor()
 
+    // The library starts on its categories, as tiles; All is the first.
     await visible(page, '.rail .tab').filter({ hasText: 'Library' }).tap()
+    await visible(page, '.tab-library .tiles .tile').nth(1).waitFor()
+    await shot(page, 'phone-library-wall')
+    await tile(page, 'All', '.tab-library').tap()
+    await visible(page, '.tab-library .cards .card-item').first().waitFor()
+    await shot(page, 'phone-library')
     const film = visible(page, '.tab-library .card-item, .tab-library .row-item').filter({ hasText: 'The Long Harbour' }).first()
     await film.waitFor()
     await longPress(page, film)
@@ -747,6 +798,32 @@ describe('on a phone', () => {
     await page.getByRole('button', { name: 'Back' }).tap()
   })
 
+  it('goes back from a category of the library to the wall of them', async () => {
+    await page.getByRole('button', { name: 'Back to categories' }).tap()
+    await tile(page, 'Comedy', '.tab-library').tap()
+    // What is typed is looked for in the category the tile opened.
+    const box = visible(page, '.tab-library input.find')
+    assert.equal(await box.getAttribute('placeholder'), 'Find in Comedy')
+    await visible(page, '.tab-library .cards .card-item').nth(1).waitFor()
+    await box.fill('lantern')
+    await page.waitForFunction(() => document.querySelectorAll('.tab-library .card-item').length === 1)
+    assert.match(await text(page, '.tab-library .card-item'), /A Lantern at Sea/)
+    assert.match(await page.getByRole('button', { name: 'Back to categories' }).innerText(), /Comedy/)
+  })
+
+  it('opens the only portal there is without asking, and Settings has the way to the others', async () => {
+    // A browser that has never opened a portal here: nothing says which was last.
+    await page.evaluate(() => localStorage.removeItem('cobalt.profile'))
+    await page.reload()
+    await visible(page, '.rail .tab').filter({ hasText: 'Settings' }).tap()
+    assert.match(await text(page, '.settings'), /Demo by hand/)
+    await page.getByRole('button', { name: 'Other portals' }).tap()
+    await page.getByRole('button', { name: 'Add a portal' }).waitFor()
+    // Asked for, the list stays: it does not go straight back in.
+    await page.waitForTimeout(600)
+    assert.equal(await visible(page, '.rail').count(), 0)
+  })
+
   it('never logged an error', () => {
     assert.deepEqual(problems, [])
   })
@@ -781,6 +858,7 @@ describe('in a browser that cannot be fed a stream, as an iPhone\'s cannot', () 
   it('plays a raw transport stream, which the server cuts into HLS for it', async (t) => {
     if (!itself) return t.skip('this browser does not play HLS itself, as Safari does and Chrome has since 142')
     await page.getByRole('button', { name: 'Try the demo portal' }).tap()
+    await tile(page, 'All').tap()
     await visible(page, '.channels .channel').first().waitFor()
     await visible(page, '.channels [data-channel="201"]').tap()
     const playing = await moving(page, 30_000)
@@ -804,6 +882,7 @@ describe('in a browser that cannot be fed a stream, as an iPhone\'s cannot', () 
     await reveal(page)
     await page.locator('.deck.full').getByRole('button', { name: '■ Stop' }).tap()
     await visible(page, '.rail .tab').filter({ hasText: 'Library' }).tap()
+    await tile(page, 'All', '.tab-library').tap()
     await visible(page, '.cards .card-item').filter({ hasText: 'Salt and Iron' }).tap()
     const film = await moving(page, 30_000)
     assert.equal(Math.round(film.duration), 120)

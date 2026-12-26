@@ -13,6 +13,7 @@ import io.cobalt.profiles.ProfileDraft
 import io.cobalt.stalker.MediaSection
 import io.cobalt.tv.FormFactor
 import io.cobalt.tv.Screen
+import io.cobalt.tv.browse.BrowseLevel
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -20,7 +21,7 @@ import org.robolectric.annotation.Config
 import java.time.Duration
 
 /**
- * The same app on a phone held upright: one column, chips to swipe, a
+ * The same app on a phone held upright: one column, walls of tiles, a
  * mini-player, and taps where the TV takes the remote.
  */
 @OptIn(ExperimentalTestApi::class)
@@ -58,10 +59,14 @@ class PhoneTest : AppScenario() {
         rule.runOnUiThread {
             vm.saveProfile(null, ProfileDraft(name = "Living room", portalUrl = portal.url, mac = "00:1A:79:00:00:01"))
         }
-        waitForText("Harbour News 24")
+        // A portal opened for the first time starts on the wall of its categories, a tile to each.
+        waitForText("7 categories")
+        assertEquals(BrowseLevel.WALL, vm.liveLevel)
+        rule.onNode(hasText("Sports") and hasClickAction()).assertExists()
+        shot("p15-wall")
 
-        // The categories: a chip opens the whole list, to find one by name, pin it or hide it.
-        tap("Categories")
+        // The whole list of them, to find one by name, pin it or hide it.
+        tap("Pin & hide")
         waitForText("Live TV categories")
         tapLabelled("Pin Sports")
         rule.waitUntil(10_000) { vm.liveShelf.value.pinned.map { it.title } == listOf("Sports") }
@@ -71,8 +76,28 @@ class PhoneTest : AppScenario() {
         shot("p11-categories")
         tap("Done")
         rule.waitUntil(10_000) { vm.categorySheet == null }
+        waitForText("6 categories")
 
-        // The star on a channel's row is a favourite, without a long press.
+        // A tile opens its channels, as tiles; Back is the wall again.
+        tap("Sports")
+        rule.waitUntil(10_000) { vm.liveLevel == BrowseLevel.LIST && vm.channelsInGenre.value.map { it.name } == listOf("Sport One", "Sport Two HD", "Motor Racing") }
+        waitForText("Motor Racing")
+        rule.onNode(hasContentDescription("Back to categories") and hasClickAction()).assertExists()
+        shot("p16-channel-tiles")
+        back()
+        rule.waitUntil(10_000) { vm.liveLevel == BrowseLevel.WALL }
+        assertEquals(Screen.Browse, vm.screen)
+        tap("All")
+        waitForText("Harbour News 24")
+        // The channels as a list for the asking, and the choice is kept.
+        tapLabelled("Show as a list")
+        rule.waitUntil(10_000) { vm.channelTiles == false }
+        waitForText("Harbour News 24")
+        tapLabelled("Show as tiles")
+        rule.waitUntil(10_000) { vm.channelTiles == true }
+        waitForText("Harbour News 24")
+
+        // The star on a channel's tile is a favourite, without a long press.
         tapLabelled("Add World Report to favourites")
         rule.waitUntil(10_000) { vm.favouriteIds.value.size == 2 }
         quiet()
@@ -108,7 +133,13 @@ class PhoneTest : AppScenario() {
 
         tap("Library")
         rule.waitUntil(10_000) { vm.screen == Screen.Library(MediaSection.VOD) }
+        // The library starts on the wall of the section's categories.
+        waitForText("Drama")
+        assertEquals(BrowseLevel.WALL, vm.mediaLevel)
+        shot("p17-library-wall")
+        tap("All")
         waitForText("The Long Harbour")
+        rule.onNode(hasContentDescription("Back to categories") and hasClickAction()).assertExists()
         rule.onNode(hasContentDescription("Search Video club") and hasClickAction()).assertExists()
         shot("p4-video-club")
         // A film has the same round controls as a channel: back ten seconds, pause, on thirty.
@@ -122,6 +153,10 @@ class PhoneTest : AppScenario() {
         shot("p14-film-player")
         tapLabelled("Back to the list")
         rule.waitUntil(10_000) { vm.screen == Screen.Library(MediaSection.VOD) }
+        // Back from a category is the wall; from the wall, live TV.
+        back()
+        rule.waitUntil(10_000) { vm.mediaLevel == BrowseLevel.WALL }
+        assertEquals(Screen.Library(MediaSection.VOD), vm.screen)
         back()
         rule.waitUntil(10_000) { vm.screen == Screen.Browse }
 
