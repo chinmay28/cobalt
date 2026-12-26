@@ -133,21 +133,24 @@ describe('a VPS, set up on a phone', () => {
     await shot(page, 'phone-vps-diagnostics')
   })
 
-  it('will not go straight from home while this is not the primary client', async () => {
+  it('is in charge, as every client is, while nobody is the primary client', async () => {
     await page.goBack()
-    await on(page, '.vps').filter({ hasText: 'Only the primary client' }).waitFor()
-    assert.equal(await button(page, 'Switch it off').count(), 0)
-    assert.equal(await button(page, 'Forget the VPS').count(), 0)
-    const refused = await page.request.put(`${server.url}/api/vps/on`, { data: { on: false } })
-    assert.equal(refused.status(), 403)
-    assert.equal((await refused.json()).code, 'VPS_NOT_ALLOWED')
-    await fitsAFinger(page)
+    await page.waitForFunction(async () => ((await (await fetch('/api/vps')).json()).control.standing || {}).inCharge === true)
+    // Leaving the proxy is among the primary's rights.
+    await button(page, 'Switch it off').waitFor()
+    assert.equal(await on(page, '.vps').filter({ hasText: 'Only the primary client' }).count(), 0)
+    await button(page, 'Clients and restrictions').tap()
+    const notice = on(page, '.notice').filter({ hasText: 'Nobody is the primary client yet' })
+    await notice.waitFor()
+    assert.match(await notice.innerText(), /every client can/)
+    // So are the clients, the policies and what was watched.
+    await on(page, '.row-item').filter({ hasText: '(this one)' }).waitFor()
+    await button(page, 'New policy').waitFor()
+    await button(page, 'See what was watched').waitFor()
+    await fitsAFinger(page, '.control')
   })
 
   it('becomes the primary client for the asking, while nobody is', async () => {
-    await button(page, 'Clients and restrictions').tap()
-    await on(page, '.notice').filter({ hasText: 'Nobody is the primary client yet' }).waitFor()
-    await fitsAFinger(page, '.control')
     await button(page, 'Make this the primary client').tap()
     await on(page, '.notice.good').filter({ hasText: 'This is the primary client' }).waitFor()
     await on(page, '.row-item').filter({ hasText: '(this one)' }).waitFor()

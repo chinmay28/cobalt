@@ -72,15 +72,8 @@ class VpsTest : AppScenario() {
         back()
         assertTrue(vm.screen is Screen.Vps)
 
-        // Going straight again is the primary client's to do: until this is it, the proxy stays on.
-        rule.waitUntil(15_000) { vm.vps.value.control.standing != null }
-        waitForText("Only the primary client, or one it allows")
-        press("Clients and restrictions")
-        waitForText("Nobody is the primary client yet")
-        press("Become the primary")
-        waitForText("This is the primary client")
-        back()
-        rule.waitUntil(10_000) { vm.vps.value.control.mayLeave }
+        // Nobody is the primary client, so this one is in charge, and may go straight again.
+        rule.waitUntil(15_000) { vm.vps.value.control.standing?.inCharge == true }
 
         // Asked about before it goes straight again.
         press("Switch it off")

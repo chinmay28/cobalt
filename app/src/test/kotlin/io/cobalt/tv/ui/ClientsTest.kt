@@ -52,21 +52,18 @@ class ClientsTest : AppScenario() {
         key(Key.DirectionCenter)
         waitForText("Everything goes by the VPS", 60_000)
 
-        // Not the primary, and nobody is: the proxy is not this client's to switch off.
-        rule.waitUntil(15_000) { vm.vps.value.control.standing != null }
-        waitForText("Only the primary client, or one it allows")
-        assertFalse(vm.vps.value.control.mayLeave)
-        rule.runOnUiThread { vm.onVps { switch(false) } }
-        settle(500)
-        assertTrue(vm.vps.value.on)
+        // Nobody is the primary, so this client is in charge, as every client is.
+        rule.waitUntil(15_000) { vm.vps.value.control.standing?.inCharge == true }
+        assertTrue(vm.vps.value.control.mayLeave)
 
         press("Clients and restrictions")
         waitForText("Nobody is the primary client yet")
+        waitForText("(this one)")
+        waitForText("New policy")
         shot("34-clients-nobody")
         press("Become the primary")
         waitForText("This is the primary client")
         waitForText("(this one, the primary)")
-        rule.waitUntil(10_000) { vm.vps.value.control.mayLeave }
 
         // A policy: live TV to Kids, the video club to Comedy.
         press("New policy")

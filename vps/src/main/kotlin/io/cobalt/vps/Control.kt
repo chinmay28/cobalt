@@ -102,6 +102,8 @@ public data class Standing(
     /** Null when nobody is. */
     val primary: PrimaryView? = null,
     val isPrimary: Boolean = false,
+    /** Whether this client has the primary's rights: it is the primary, or nobody is, and then every client has them. */
+    val inCharge: Boolean = false,
     /** The part is this client's for the asking. */
     val canClaim: Boolean = false,
     /** This client may switch the proxy off: it is the primary, or the primary has said it may. */
@@ -145,7 +147,7 @@ public interface ControlLink {
     public suspend fun claim(): Standing
     public suspend fun resign(): Standing
 
-    // For the primary alone; NOT_PRIMARY for anyone else.
+    // For the primary alone, or for every client while nobody is; NOT_PRIMARY for anyone else.
     public suspend fun clients(): List<ClientView>
 
     /** Puts a client under [policy] (an id; "" for none) and/or says whether it may go [direct]. */

@@ -22,7 +22,8 @@ type Ruled interface {
 	Policy() *control.Policy
 	// IsPrimary says this client writes the policies, and so may see past
 	// its own.
-	IsPrimary() bool
+	// InCharge reports whether this client has the primary's rights.
+	InCharge() bool
 	Report(audit.Entry)
 }
 
@@ -32,7 +33,7 @@ func (s *Server) scope(r *http.Request, section string) control.Scope {
 	if s.Ruled == nil {
 		return control.Scope{}
 	}
-	if r.URL.Query().Get("all") != "" && s.Ruled.IsPrimary() {
+	if r.URL.Query().Get("all") != "" && s.Ruled.InCharge() {
 		return control.Scope{}
 	}
 	policy := s.Ruled.Policy()

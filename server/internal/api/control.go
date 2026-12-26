@@ -23,7 +23,8 @@ const ClientHeader = "X-Cobalt-Client"
 //	DELETE /api/control/primary          give it up; the standing
 //	POST   /api/control/audit            {entries}: what the caller played
 //
-// And for the primary alone, 403 NOT_PRIMARY for anyone else:
+// And for the primary alone, or for every client while nobody is the
+// primary; 403 NOT_PRIMARY for anyone else:
 //
 //	GET    /api/control/clients          every client
 //	PUT    /api/control/clients/{id}     {policy} and/or {direct}: what it is under, whether it may go straight
@@ -196,7 +197,7 @@ func (s *Server) controlRoutes(route func(pattern string, h http.HandlerFunc)) {
 		done(w, err)
 	}))
 	route("GET /api/control/audit", as(func(w http.ResponseWriter, r *http.Request, client string) {
-		if !s.Control.IsPrimary(client) {
+		if !s.Control.InCharge(client) {
 			failed(w, control.ErrNotPrimary)
 			return
 		}

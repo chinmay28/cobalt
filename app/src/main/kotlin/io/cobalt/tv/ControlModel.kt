@@ -76,9 +76,9 @@ class ControlModel(private val link: ControlLink, private val scope: CoroutineSc
 
     private suspend fun load() {
         val standing = link.standing()
-        val clients = if (standing.isPrimary) link.clients() else emptyList()
-        val policies = if (standing.isPrimary) link.policies() else emptyList()
-        _ui.update { it.copy(standing = standing, clients = clients, policies = policies, watched = it.watched.takeIf { standing.isPrimary }) }
+        val clients = if (standing.inCharge) link.clients() else emptyList()
+        val policies = if (standing.inCharge) link.policies() else emptyList()
+        _ui.update { it.copy(standing = standing, clients = clients, policies = policies, watched = it.watched.takeIf { standing.inCharge }) }
     }
 
     fun refresh() = run { }

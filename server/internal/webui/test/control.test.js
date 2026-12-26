@@ -59,6 +59,7 @@ test('how long ago', () => {
 test('who is the primary, and whether its place can be taken', () => {
   const none = primacy({ primary: null, isPrimary: false, canClaim: true }, now)
   assert.equal(none.title, 'Nobody is the primary client yet')
+  assert.match(none.body, /every client can/)
   assert.equal(none.canClaim, true)
   const mine = primacy({ primary: { name: 'Here' }, isPrimary: true, canClaim: false }, now)
   assert.equal(mine.title, 'This is the primary client')
@@ -94,7 +95,7 @@ test('how this client stands, for the settings', () => {
   assert.equal(standingLine({ standing: { isPrimary: true, policy: null } }), 'This is the primary client. Nothing is narrowed here.')
   assert.equal(standingLine({ standing: { isPrimary: false, primary: { name: 'Living room' }, policy: { name: 'Kids' } } }),
     'Living room is the primary client. Lists and searches are narrowed by “Kids”.')
-  assert.match(standingLine({ standing: { isPrimary: false, primary: null, policy: null } }), /^Nobody is the primary client yet\./)
+  assert.match(standingLine({ standing: { isPrimary: false, primary: null, policy: null } }), /^Nobody is the primary client yet, so every client is in charge\./)
 })
 
 test('what was watched, for a row', () => {

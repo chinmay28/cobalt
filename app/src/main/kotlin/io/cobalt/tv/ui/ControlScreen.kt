@@ -73,8 +73,8 @@ fun ControlScreen(vm: AppViewModel, model: ControlModel, here: Screen.Control) {
     var showing by remember { mutableStateOf<Showing>(Showing.Overview) }
     val main = remember { FocusRequester() }
     val touch = LocalLayout.current.touch
-    // Only the primary has more than the first page.
-    val shown = if (ui.standing?.isPrimary == true) showing else Showing.Overview
+    // Only one in charge (the primary, or anyone while nobody is) has more than the first page.
+    val shown = if (ui.standing?.inCharge == true) showing else Showing.Overview
     val leave = {
         when (shown) {
             Showing.Overview -> vm.closeControl(here)
@@ -172,9 +172,9 @@ private fun Overview(vm: AppViewModel, model: ControlModel, ui: ControlUi, main:
             )
             Buttons {
                 if (primacy.canClaim) CobaltButton("Become the primary", onClick = model::claim, style = ButtonStyle.Primary, modifier = Modifier.focusRequester(main))
-                if (primacy.isPrimary) CobaltButton("What was watched", onClick = { model.watched(); show(Showing.Watched) }, style = ButtonStyle.Primary, modifier = Modifier.focusRequester(main))
+                if (primacy.inCharge) CobaltButton("What was watched", onClick = { model.watched(); show(Showing.Watched) }, style = if (primacy.canClaim) ButtonStyle.Normal else ButtonStyle.Primary, modifier = if (primacy.canClaim) Modifier else Modifier.focusRequester(main))
                 if (primacy.isPrimary) CobaltButton("Step down", onClick = model::resign)
-                CobaltButton("Ask again", onClick = model::refresh, modifier = if (primacy.canClaim || primacy.isPrimary) Modifier else Modifier.focusRequester(main))
+                CobaltButton("Ask again", onClick = model::refresh, modifier = if (primacy.canClaim || primacy.inCharge) Modifier else Modifier.focusRequester(main))
             }
             Text(
                 "A policy narrows what is listed and what a search finds, to the categories it names. Each client keeps to it itself; " +
@@ -183,12 +183,12 @@ private fun Overview(vm: AppViewModel, model: ControlModel, ui: ControlUi, main:
             )
         },
         second = {
-            if (primacy.isPrimary) {
+            if (primacy.inCharge) {
                 Heading("Clients")
                 ui.clients.forEach { client ->
                     val policy = ui.policies.firstOrNull { it.id == client.policy }?.name
                     Line(
-                        client.name.ifEmpty { client.id } + if (client.primary) " (this one, the primary)" else "",
+                        client.name.ifEmpty { client.id } + if (client.primary) " (this one, the primary)" else if (client.id == standing.client.id) " (this one)" else "",
                         listOf(
                             policy?.let { "Under “$it”" } ?: "No policy",
                             if (client.primary || client.direct) "may go straight" else "by the VPS only",

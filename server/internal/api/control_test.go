@@ -44,15 +44,20 @@ func TestClientsOfAVPS(t *testing.T) {
 
 	var at control.Standing
 	r.do("GET", "/api/control/standing", nil, &at, ClientHeader, asA)
-	if at.Client.Name != "Living room" || at.Primary != nil || !at.CanClaim || at.Direct {
+	if at.Client.Name != "Living room" || at.Primary != nil || !at.CanClaim || at.IsPrimary || !at.InCharge || !at.Direct {
 		t.Fatalf("before anyone is the primary: %+v", at)
 	}
-	// Nobody is the primary: nobody reads or writes.
-	r.wantFailure(r.do("GET", "/api/control/policies", nil, nil, ClientHeader, asA), http.StatusForbidden, "NOT_PRIMARY")
-	r.wantFailure(r.do("GET", "/api/control/audit", nil, nil, ClientHeader, asA), http.StatusForbidden, "NOT_PRIMARY")
+	// Nobody is the primary: every client has the primary's rights.
+	for _, as := range []string{asA, asB} {
+		for _, path := range []string{"policies", "audit", "clients"} {
+			if res := r.do("GET", "/api/control/"+path, nil, nil, ClientHeader, as); res.StatusCode != http.StatusOK {
+				t.Errorf("%s, while nobody is the primary: %d", path, res.StatusCode)
+			}
+		}
+	}
 
 	r.do("POST", "/api/control/primary", nil, &at, ClientHeader, asA)
-	if !at.IsPrimary || !at.Direct || at.Primary == nil || at.Primary.ID != a {
+	if !at.IsPrimary || !at.InCharge || !at.Direct || at.Primary == nil || at.Primary.ID != a {
 		t.Fatalf("after claiming: %+v", at)
 	}
 	// It holds the part by watching: until it has, B is told the part is there to take.
@@ -88,7 +93,7 @@ func TestClientsOfAVPS(t *testing.T) {
 		t.Fatalf("giving B a policy: %d", res.StatusCode)
 	}
 	r.do("GET", "/api/control/standing", nil, &at, ClientHeader, asB)
-	if at.Policy == nil || at.Policy.Name != "Children" || at.Direct || at.IsPrimary {
+	if at.Policy == nil || at.Policy.Name != "Children" || at.Direct || at.IsPrimary || at.InCharge {
 		t.Fatalf("B's standing: %+v", at)
 	}
 	// Letting B go straight leaves its policy as it was.
@@ -144,7 +149,7 @@ func TestClientsOfAVPS(t *testing.T) {
 	}
 	r.wantFailure(r.do("GET", "/api/control/standing", nil, nil, ClientHeader, asB), http.StatusUnauthorized, "NO_SUCH_CLIENT")
 	r.do("DELETE", "/api/control/primary", nil, &at, ClientHeader, asA)
-	if at.IsPrimary || at.Primary != nil || at.Direct {
+	if at.IsPrimary || at.Primary != nil || !at.InCharge || !at.Direct {
 		t.Errorf("after giving the part up: %+v", at)
 	}
 }
@@ -163,7 +168,7 @@ type underPolicy struct {
 }
 
 func (u *underPolicy) Policy() *control.Policy { return u.policy }
-func (u *underPolicy) IsPrimary() bool         { return u.primary }
+func (u *underPolicy) InCharge() bool          { return u.primary }
 func (u *underPolicy) Report(e audit.Entry) {
 	u.mu.Lock()
 	defer u.mu.Unlock()

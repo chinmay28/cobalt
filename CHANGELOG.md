@@ -14,7 +14,7 @@ the version that commit builds; any other push is an ordinary commit. So a
 release commit adds its own section, with the number that commit will have on
 `main` (merge it as it is, without squashing, or the count changes).
 
-## v2026.12.67
+## v2026.12.68
 
 ### Clients of one VPS
 
@@ -23,6 +23,9 @@ by the same VPS is now a client the VPS's Cobalt TV knows by name. Both apps
 have all of what follows, under *Clients and restrictions* in Settings and on
 the VPS screen.
 
+- **Until a client is the primary, every client is in charge**: each can
+  write and give out policies, read what was watched, and switch the proxy
+  off. Once one becomes the primary, only it can.
 - **A primary client.** Any client can become the primary while nobody is, or
   once the one who is has accessed nothing for a week. The week is counted
   from when the primary last played something by the VPS, and from nothing
@@ -44,9 +47,9 @@ the VPS screen.
 - **Set the VPS up again** from one client, so that the Cobalt TV on the VPS
   is this version. Until then the apps say the VPS has no clients yet, and
   work as before.
-- Once it is, **a client can no longer switch the proxy off until it is the
-  primary or the primary allows it**. Become the primary on the device that is
-  to be in charge first.
+- Nothing is held until a client becomes the primary. From then on, **the
+  other clients cannot switch the proxy off unless the primary allows it**,
+  so become the primary on the device that is to be in charge.
 - A policy is kept by the app it applies to: the VPS carries connections and
   cannot see what is in them. What was left part-way, favourites and recent
   channels are not narrowed; downloads and recordings are not noted.
