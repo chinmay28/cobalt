@@ -79,6 +79,8 @@ type Server struct {
 	signer   *signed.Signer
 	sessions *logins
 	lengths  narrowed
+	// replayed is what each profile played last, for report.
+	replayed replays
 }
 
 // Handler is the server's whole HTTP surface.

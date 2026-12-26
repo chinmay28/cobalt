@@ -4,7 +4,7 @@
 
 import { html, useEffect, useRef, useState } from '../view.js'
 import { useApp, useLoad, Button, Dialog, Header, Notice, Problem, Spinner } from '../ui.js'
-import { LIVE, ago, byDay, elsewhere, narrows, played, primacy, ruleFor, toggled, withRule } from '../control.js'
+import { LIVE, ago, byDay, elsewhere, metrics, narrows, played, primacy, ruleFor, toggled, withRule } from '../control.js'
 
 const when = (iso) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -40,7 +40,10 @@ function ClientDialog({ client, policies, onClose, onChanged }) {
   })
   return html`<${Dialog} title=${client.name} onClose=${onClose}>
     <div class="dialog-body">
-      <p class="muted small">Last watched something ${ago(client.accessed, Date.now())}.${client.primary ? ' This is the primary client.' : ''}</p>
+      <dl class="metrics">
+        ${metrics(client, Date.now(), (iso) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })).map(([name, value]) => html`<div key=${name}><dt>${name}</dt><dd>${value}</dd></div>`)}
+      </dl>
+      <p class="muted small">Last accessed is when it last played something by the VPS. A primary keeps its part for a week from then.</p>
       ${error && html`<${Problem} error=${error} />`}
       <h3>What it lists and finds</h3>
       <div class="row">
@@ -105,7 +108,7 @@ function Primary({ me }) {
                   c.primary ? 'Primary' : '',
                   policy ? `Under “${policy.name}”` : 'Lists everything',
                   !c.primary && c.direct ? 'May go straight' : '',
-                  `Last watched ${ago(c.accessed, Date.now())}`,
+                  `Last accessed ${ago(c.accessed, Date.now())}`,
                 ].filter(Boolean).join(' · ')}</span>
               </span>
               <span class="faint">›</span>

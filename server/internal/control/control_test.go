@@ -51,7 +51,8 @@ func TestCanClaim(t *testing.T) {
 		{"the primary watched yesterday", &Primary{"a", ago(30 * day)}, ago(day), "b", false},
 		{"the primary watched eight days ago", &Primary{"a", ago(30 * day)}, ago(8 * day), "b", true},
 		{"the primary watched just under a week ago", &Primary{"a", ago(30 * day)}, ago(7*day - time.Minute), "b", false},
-		{"the primary took the part yesterday and has watched nothing", &Primary{"a", ago(day)}, time.Time{}, "b", false},
+		{"the primary took the part yesterday and has watched nothing", &Primary{"a", ago(day)}, time.Time{}, "b", true},
+		{"the primary took the part today and watched nine days ago", &Primary{"a", ago(time.Hour)}, ago(9 * day), "b", true},
 		{"the primary took the part a month ago and has watched nothing", &Primary{"a", ago(30 * day)}, time.Time{}, "b", true},
 	} {
 		if got := CanClaim(c.primary, c.accessed, c.who, now); got != c.want {
@@ -86,8 +87,13 @@ func TestThePrimaryIsHeldForAWeekOfItsWatching(t *testing.T) {
 	if err := st.Claim(a); err != nil {
 		t.Errorf("claiming twice: %v", err)
 	}
+	// Taking the part does not hold it: watching does.
+	if s, _ := st.Standing(b); !s.CanClaim || !s.Primary.HeldUntil.IsZero() {
+		t.Errorf("A has watched nothing, and B is told it cannot claim: %+v", s)
+	}
+	st.Accessed(a, c.at)
 	if err := st.Claim(b); !errors.Is(err, ErrHeld) {
-		t.Fatalf("B took it from A at once: %v", err)
+		t.Fatalf("B took it from A, which has just watched: %v", err)
 	}
 	s, _ := st.Standing(b)
 	if s.IsPrimary || s.CanClaim || s.Primary == nil || s.Primary.Name != "A" || !s.Primary.HeldUntil.Equal(c.at.Add(HeldFor)) {

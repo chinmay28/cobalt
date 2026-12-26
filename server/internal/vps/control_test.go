@@ -83,6 +83,13 @@ func TestTwoClientsOfOneVPS(t *testing.T) {
 	if !a.proxy.IsPrimary() || !a.proxy.Control().MayLeave {
 		t.Fatalf("A claimed, and does not know it: %+v", a.proxy.Control())
 	}
+	// A holds the part by watching, not by having taken it.
+	if at := b.refresh(); !at.Standing.CanClaim {
+		t.Fatalf("A has watched nothing, and B is told it cannot claim: %+v", at.Standing)
+	}
+	if err := a.clients.Accessed(a.proxy.Control().Standing.Client.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	b.ask("POST", "primary", nil, nil, http.StatusConflict)
 	if at := b.refresh(); at.Standing.IsPrimary || at.Standing.CanClaim || at.Standing.Primary == nil || at.MayLeave {
 		t.Fatalf("B, with A the primary: %+v", at.Standing)
@@ -151,7 +158,11 @@ func TestTwoClientsOfOneVPS(t *testing.T) {
 	}
 	a.eventually("A's tunnel is back", func() bool { return a.proxy.Status().Tunnel.Up })
 	a.eventually("what B played while away reaches the VPS", func() bool {
-		a.ask("GET", "audit?limit=10", nil, &got, http.StatusOK)
+		// A tunnel that is only just back may yet refuse a connection.
+		status, said, err := a.proxy.Ask(context.Background(), "GET", "audit?limit=10", nil)
+		if err != nil || status != http.StatusOK || json.Unmarshal(said, &got) != nil {
+			return false
+		}
 		return len(got.Entries) == 3 && got.Entries[0].Title == "Salt and Iron"
 	})
 

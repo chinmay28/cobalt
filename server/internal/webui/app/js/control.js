@@ -62,14 +62,15 @@ export function ago(iso, now) {
 
 /**
  * How things stand for this client, as the VPS gave it (`standing`), in
- * words: `{ title, body, canClaim, isPrimary }`.
+ * words: `{ title, body, canClaim, isPrimary }`. The primary holds its part
+ * by what it last accessed, and by nothing else.
  */
 export function primacy(standing, now) {
   const { primary, isPrimary, canClaim } = standing
   if (isPrimary) {
     return {
       isPrimary, canClaim: false, title: 'This is the primary client',
-      body: 'It writes the policies, says which client is under which, and can read what was watched. Another client can take its place only after a week in which this one has watched nothing.',
+      body: 'It writes the policies, says which client is under which, and can read what was watched. Another client can take its place once this one has watched nothing for a week.',
     }
   }
   if (!primary) {
@@ -82,14 +83,32 @@ export function primacy(standing, now) {
   if (canClaim) {
     return {
       isPrimary, canClaim, title: `${name} is the primary client`,
-      body: `It has watched nothing for over a week (last: ${ago(primary.accessed, now)}), so this client can take its place.`,
+      body: primary.accessed
+        ? `It has watched nothing for over a week (last accessed ${ago(primary.accessed, now)}), so this client can take its place.`
+        : 'It has watched nothing yet, so this client can take its place.',
     }
   }
   const left = Math.max(1, Math.ceil((Date.parse(primary.heldUntil) - now) / DAY))
   return {
     isPrimary, canClaim, title: `${name} is the primary client`,
-    body: `It last watched something ${ago(primary.accessed || primary.since, now)}. Its place can be taken only after a week in which it watches nothing: ${left === 1 ? 'a day' : `${left} days`} from now, if it watches nothing more.`,
+    body: `It last accessed something ${ago(primary.accessed, now)}. Its place can be taken only after a week in which it watches nothing: ${left === 1 ? 'a day' : `${left} days`} from now, if it watches nothing more.`,
   }
+}
+
+/**
+ * What there is to say of one client, for the primary: `[[name, value]]`.
+ * `when(iso)` writes a moment out. Last accessed is when it last played
+ * something by the VPS, and is what the primary's week is counted from.
+ */
+export function metrics(client, now, when) {
+  const at = (iso) => (iso ? `${when(iso)} (${ago(iso, now)})` : 'Never')
+  const rows = [['Last accessed', at(client.accessed)], ['Last seen', at(client.seen)], ['First seen', at(client.since)]]
+  if (client.primary) {
+    rows.push(['Primary', client.accessed
+      ? `Its place can be taken from ${when(new Date(Date.parse(client.accessed) + 7 * DAY).toISOString())}, if it watches nothing more`
+      : 'Its place can be taken now: it has watched nothing'])
+  }
+  return rows
 }
 
 /** How this client stands, in a line, for the settings; empty when the VPS has not said. */

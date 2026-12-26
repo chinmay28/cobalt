@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"net/http"
+	"sync"
+	"time"
 
 	"github.com/chinmay28/cobalt/server/internal/audit"
 	"github.com/chinmay28/cobalt/server/internal/control"
@@ -114,9 +116,40 @@ func (s *Server) genreTitle(ctx context.Context, profile, genre string) string {
 	return ""
 }
 
+// replayFor is how long the same thing played again is the same watching:
+// a stream that stalls is opened afresh, and is not watched twice for it.
+const replayFor = 5 * time.Minute
+
+// replays remembers what each profile played last, and when.
+type replays struct {
+	mu   sync.Mutex
+	last map[string]replay
+}
+
+type replay struct {
+	what string
+	at   time.Time
+}
+
+// again reports whether what is what profile played last, within replayFor
+// of now; and notes it as played at now either way.
+func (r *replays) again(profile, what string, now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	was, ok := r.last[profile]
+	if r.last == nil {
+		r.last = map[string]replay{}
+	}
+	r.last[profile] = replay{what, now}
+	return ok && was.what == what && now.Sub(was.at) < replayFor
+}
+
 // report tells the VPS, if this server goes by one, what was played.
 func (s *Server) report(profile string, e audit.Entry) {
 	if s.Ruled == nil || e.Title == "" || e.Kind == "" {
+		return
+	}
+	if s.replayed.again(profile, e.Kind+"\x00"+e.Title+"\x00"+e.Under, time.Now()) {
 		return
 	}
 	if p, err := s.Store.Get(profile); err == nil {

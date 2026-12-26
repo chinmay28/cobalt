@@ -23,8 +23,8 @@ import (
 	"time"
 )
 
-// HeldFor is how long after the primary last watched something, or took the
-// part, nobody else can take it.
+// HeldFor is how long after the primary last accessed something nobody else
+// can take its part.
 const HeldFor = 7 * 24 * time.Hour
 
 // Client is one app that goes by the VPS: an Android device, or a Cobalt
@@ -53,18 +53,15 @@ type Primary struct {
 }
 
 // CanClaim reports whether claimant may be the primary at now. It may when
-// nobody is, when it already is, and when the one who is has neither taken
-// the part nor watched anything for HeldFor. accessed is when the primary
-// last watched something; zero for never.
+// nobody is, when it already is, and when the one who is has accessed
+// nothing for HeldFor. accessed is the primary's last-accessed time: when it
+// last played something by the VPS; zero for never, and then the part is
+// anyone's. Taking the part is not accessing: a primary holds it by watching.
 func CanClaim(primary *Primary, accessed time.Time, claimant string, now time.Time) bool {
 	if primary == nil || primary.Client == claimant {
 		return true
 	}
-	last := primary.Since
-	if accessed.After(last) {
-		last = accessed
-	}
-	return now.Sub(last) > HeldFor
+	return accessed.IsZero() || now.Sub(accessed) > HeldFor
 }
 
 // Standing is how things stand for one client.
@@ -102,7 +99,7 @@ type PrimaryView struct {
 	// Accessed is when it last watched something; HeldUntil when the part
 	// can be taken from it, if it watches nothing more.
 	Accessed  time.Time `json:"accessed,omitzero"`
-	HeldUntil time.Time `json:"heldUntil"`
+	HeldUntil time.Time `json:"heldUntil,omitzero"`
 }
 
 // What a request that cannot be done fails with.
@@ -358,11 +355,9 @@ func (st *Store) Standing(id string) (Standing, error) {
 		if j := st.s.client(p.Client); j >= 0 {
 			v.Name = st.s.Clients[j].Name
 		}
-		last := p.Since
-		if accessed.After(last) {
-			last = accessed
+		if !accessed.IsZero() {
+			v.HeldUntil = accessed.Add(HeldFor)
 		}
-		v.HeldUntil = last.Add(HeldFor)
 		out.Primary = v
 	}
 	if j := st.s.policy(c.Policy); j >= 0 {
