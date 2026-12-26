@@ -14,7 +14,7 @@ the version that commit builds; any other push is an ordinary commit. So a
 release commit adds its own section, with the number that commit will have on
 `main` (merge it as it is, without squashing, or the count changes).
 
-## v2026.12.66
+## v2026.12.67
 
 ### Clients of one VPS
 
