@@ -55,6 +55,40 @@ to the page:
 `server/e2e/` drives the page in a real browser at a phone's size, by touch, and once more with
 Media Source Extensions taken away, as on an iPhone. Add to those walks when you add to the page.
 
+## Clients and the VPS must work across versions
+
+Several clients (Android devices, Cobalt servers) go by one VPS, and each is upgraded when its
+owner gets round to it; the Cobalt TV on the VPS is upgraded only when someone sets the VPS up
+again. So from the first release after v2026.12.61 on (the one that brought clients, a primary,
+policies and what was watched), every version of a client must work with every version of the
+VPS's Cobalt TV from that one onwards, older or newer, and the other way about. That covers
+everything the two say to each other: `/api/control/…`, `/api/login`, the portals copied to the
+VPS, what is kept in `control.json`, the audit files and `vps.json`, and the scripts in
+`server/internal/vps/remote/`. In practice:
+
+- **Add, never change or take away.** A new field is optional and has a default that means what
+  its absence meant. A field, a path, an error code or a value that has shipped keeps its name
+  and its meaning. Something new that cannot be expressed that way gets a new path or a new field.
+- **Both sides skip what they do not know.** Decoding ignores unknown fields (Go's `encoding/json`
+  does; Kotlin's `Json { ignoreUnknownKeys = true }` must stay) and unknown values of a known field
+  are treated as the nearest safe thing, not as an error.
+- **A missing feature is not a failure.** A client that asks an older VPS for something it does not
+  have gets 404, and does without: it says so, and nothing that worked before stops working. A
+  newer VPS never needs something an older client does not send.
+- **Rules both sides compute must agree across versions**: who can be the primary, what a policy's
+  scope is, how a portal is keyed. Changing one changes it for clients that will not be upgraded,
+  so a change needs a way for old and new to tell which rule is in force.
+- **Files written by an older version are read by a newer one, and the other way about** where a
+  downgrade is possible: no renaming of keys, no change of a value's type.
+- **Test it.** `server/internal/vps` and `vps/` each have a test against a VPS from before there
+  were clients (`TestAVPSFromBeforeThereWereClients`, "a VPS from before there were clients holds
+  nobody"). When you add to what is said between the two, add the case where the other end has
+  never heard of it.
+
+The Android app and the web app also speak to the same VPS, so this is the parity rule's other
+half: the Kotlin in `vps/` and the Go in `server/internal/{control,audit,vps,api}` are two
+implementations of one protocol.
+
 ## Checks before you push
 
 ```bash

@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.Dispatcher
@@ -57,12 +58,20 @@ class VpsProxyTest {
     private var router = Router()
     private var others = mutableListOf<AutoCloseable>()
 
-    private fun open(): VpsProxy {
+    private val waiting = object : PlayedStore {
+        var text: String? = null
+        override fun read() = text
+        override fun write(text: String?) { this.text = text }
+    }
+
+    private var every = 300L
+
+    private fun open(store: VpsStore = this.store, name: String = "cobalt-tv@test"): VpsProxy {
         router = Router()
         return VpsProxy(
-            scope, router, store, mirrored = { mine },
+            scope, router, store, mirrored = { mine }, played = waiting, controlEveryMillis = every,
             portals = { mine.take(1).map { Named(it.name, PortalConfig(it.portalUrl, DeviceIdentity(MacAddress.parse(mac)!!, timezone = "Europe/London"))) } },
-            version = "v1", timezone = { "Europe/London" }, keyName = "cobalt-tv@test",
+            version = "v1", timezone = { "Europe/London" }, keyName = name,
             turned = { turns.incrementAndGet() }, pack = { it.write(ByteArray(3_000_000)) }, mirrorEveryMillis = 20,
         )
     }
@@ -176,6 +185,14 @@ class VpsProxyTest {
         assertFalse(proxy.status.value.on)
         aim()
         setUp()
+        // Only the primary, or one it lets, reaches the portals without the proxy.
+        eventually("the VPS says how this client stands") { proxy.status.value.control.standing != null }
+        assertFalse(proxy.status.value.control.mayLeave)
+        proxy.switch(false)
+        proxy.forget()
+        assertTrue(proxy.status.value.on)
+        assertTrue(runBlocking { proxy.control.claim() }.isPrimary)
+        assertTrue(proxy.status.value.control.mayLeave)
         proxy.switch(false)
         fetch()
         assertEquals(1, router.ways().direct)
@@ -190,6 +207,143 @@ class VpsProxyTest {
         assertEquals(VpsStatus(), proxy.status.value)
         aim()
         assertNotEquals(key, proxy.status.value.publicKey)
+    }
+
+    private class Kept : VpsStore {
+        var on = false
+        var text: String? = null
+        override fun read() = on to text
+        override fun write(on: Boolean, text: String?) { this.on = on; this.text = text }
+    }
+
+    @Test
+    fun `two clients of one VPS`() = runBlocking {
+        aim()
+        setUp()
+        val first = proxy
+        assertTrue(first.control.claim().isPrimary)
+        // It holds the part by watching.
+        first.report(Played("channel", "Weather"))
+        eventually("the first is seen to have watched") { vps.cobalt.played().size == 1 }
+        // A second device, set up on the same machine.
+        val second = open(Kept(), "cobalt-tv@second").also { proxy = it }
+        aim()
+        setUp()
+        eventually("the second hears how it stands") { second.status.value.control.standing != null }
+        assertEquals(listOf("cobalt-tv@test", "cobalt-tv@second"), vps.cobalt.clients())
+        second.status.value.control.standing!!.let {
+            assertFalse(it.isPrimary)
+            assertFalse(it.canClaim)
+            assertEquals("cobalt-tv@test", it.primary?.name)
+        }
+        assertEquals("PRIMARY_HELD", runCatching { second.control.claim() }.exceptionOrNull().let { (it as ControlException).code })
+        assertEquals("NOT_PRIMARY", runCatching { second.control.clients() }.exceptionOrNull().let { (it as ControlException).code })
+        second.switch(false)
+        assertTrue(second.status.value.on, "one that is not the primary stays behind the proxy")
+
+        // The primary writes a policy and puts the second under it.
+        val policy = first.control.savePolicy(Policy(name = "Kids", rules = listOf(PolicyRule("one/c", "One", Control.LIVE, listOf(PolicyCategory("3", "Kids"))))))
+        val other = first.control.clients().single { !it.primary }
+        first.control.setClient(other.id, policy = policy.id)
+        eventually("the second hears of its policy") { second.status.value.control.standing?.policy == policy }
+        assertEquals(listOf(policy), first.control.policies())
+        assertNull(first.status.value.control.standing?.policy)
+
+        // What each plays is told to the VPS, and only the primary reads it.
+        second.report(Played("film", "Northbound", category = "Drama", portal = "One", portalKey = "one/c"))
+        first.report(Played("channel", "News 1"))
+        eventually("both are told") { vps.cobalt.played().size == 3 }
+        val page = first.control.watched(limit = 1)
+        assertEquals(1, page.entries.size)
+        assertTrue(page.next > 0)
+        val all = page.entries + first.control.watched(before = page.next).entries
+        assertEquals(setOf("cobalt-tv@second: film Northbound", "cobalt-tv@test: channel News 1", "cobalt-tv@test: channel Weather"), all.map { "${it.clientName}: ${it.kind} ${it.title}" }.toSet())
+        assertEquals(listOf("Northbound"), first.control.watched(client = other.id).entries.map { it.title })
+        assertNull(waiting.text)
+
+        // Let go straight by the primary, the second may leave.
+        first.control.setClient(other.id, direct = true)
+        eventually("the second hears it may leave") { second.status.value.control.mayLeave }
+        second.switch(false)
+        assertFalse(second.status.value.on)
+        // What is watched with the proxy off goes nowhere near the VPS.
+        second.report(Played("film", "Unseen"))
+        assertNull(waiting.text)
+
+        // A week after the primary last watched, its part is anyone's.
+        second.switch(true)
+        vps.cobalt.now = { System.currentTimeMillis() + 8 * 24 * 3600 * 1000L }
+        eventually("the tunnel is up again") { runCatching { runBlocking { second.control.standing() } }.isSuccess }
+        assertTrue(second.control.claim().isPrimary)
+        eventually("the first hears it is not the primary") { first.status.value.control.standing?.isPrimary == false }
+    }
+
+    @Test
+    fun `how a client stands outlasts the app and a VPS that cannot be asked`() {
+        aim()
+        setUp()
+        runBlocking {
+            proxy.control.claim()
+            val policy = proxy.control.savePolicy(Policy(name = "Kids", rules = listOf(PolicyRule("one/c", section = "vod"))))
+            proxy.control.setClient(proxy.control.standing().client.id, policy = policy.id)
+            proxy.control.resign()
+        }
+        assertFalse(proxy.status.value.control.mayLeave)
+        vps.reaches = { false }
+        proxy.close()
+        proxy = open()
+        val control = proxy.status.value.control
+        assertEquals("Kids", control.standing?.policy?.name)
+        assertFalse(control.mayLeave)
+        proxy.forget()
+        assertTrue(proxy.status.value.on)
+        // What is played meanwhile waits, through another restart, for the VPS to be back.
+        proxy.report(Played("episode", "Pilot", under = "The Show, Season 1"))
+        assertEquals(VpsProxy.UNREACHABLE, runCatching { runBlocking { proxy.control.standing() } }.exceptionOrNull().let { (it as ControlException).code })
+        assertTrue(waiting.text!!.contains("Pilot"))
+        proxy.close()
+        proxy = open()
+        vps.reaches = { true }
+        eventually("it is told once the VPS is back") { vps.cobalt.played() == listOf("cobalt-tv@test: episode Pilot") }
+        eventually("and waits no more") { waiting.text == null }
+    }
+
+    @Test
+    fun `what is played is told at once, not at the next look`() {
+        every = 3_600_000
+        proxy = open()
+        aim()
+        setUp()
+        eventually("the VPS says how this client stands") { proxy.status.value.control.standing != null }
+        Thread.sleep(300)
+        proxy.report(Played("film", "Northbound"))
+        eventually("it is told") { vps.cobalt.played() == listOf("cobalt-tv@test: film Northbound") }
+    }
+
+    @Test
+    fun `a VPS from before there were clients holds nobody`() {
+        vps.cobalt.old = true
+        aim()
+        setUp()
+        eventually("it is found to be old") { proxy.status.value.control.unsupported }
+        assertEquals(VpsProxy.UNSUPPORTED, runCatching { runBlocking { proxy.control.claim() } }.exceptionOrNull().let { (it as ControlException).code })
+        proxy.report(Played("film", "Northbound"))
+        assertNull(waiting.text)
+        assertTrue(proxy.status.value.control.mayLeave)
+        proxy.switch(false)
+        assertFalse(proxy.status.value.on)
+    }
+
+    @Test
+    fun `a client the VPS no longer knows is made known again`() = runBlocking {
+        aim()
+        setUp()
+        proxy.control.claim()
+        vps.cobalt.forgetClients()
+        val standing = proxy.control.standing()
+        assertFalse(standing.isPrimary)
+        assertTrue(standing.canClaim)
+        assertEquals(listOf("cobalt-tv@test"), vps.cobalt.clients())
     }
 
     @Test

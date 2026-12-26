@@ -26,6 +26,7 @@ import androidx.tv.material3.Text
 import io.cobalt.tv.AppViewModel
 import io.cobalt.tv.CategoryList
 import io.cobalt.tv.ShareTest
+import io.cobalt.tv.ControlText
 import io.cobalt.tv.VpsText
 import io.cobalt.tv.save.Sizes
 import io.cobalt.tv.ui.components.TvTextField
@@ -75,6 +76,11 @@ fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
                     style = Cobalt.Lede,
                 )
                 CobaltButton(if (line.isEmpty()) "Set up VPS proxy" else "VPS proxy", onClick = vm::openVps, modifier = Modifier.padding(top = 10.dp))
+                if (vps.ready) {
+                    // Who is the primary of the clients that go by it, and what is narrowed here.
+                    ControlText.standingLine(vps.control).takeIf { it.isNotEmpty() }?.let { Text(it, style = Cobalt.Lede, modifier = Modifier.padding(top = 10.dp)) }
+                    CobaltButton("Clients and restrictions", onClick = vm::openControl, modifier = Modifier.padding(top = 10.dp))
+                }
                 Section("Video decoding")
                 Text(
                     "This device's hardware decoders play almost everything. If a channel stutters or shows green " +
