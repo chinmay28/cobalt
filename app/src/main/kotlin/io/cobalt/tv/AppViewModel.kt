@@ -3,6 +3,7 @@ package io.cobalt.tv
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import android.app.Application
+import android.graphics.Bitmap
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
@@ -41,6 +42,9 @@ import io.cobalt.tv.browse.EpisodeOrder
 import io.cobalt.tv.browse.Left
 import io.cobalt.tv.browse.Neighbours
 import io.cobalt.tv.browse.RecentChannels
+import io.cobalt.tv.browse.Still
+import io.cobalt.tv.browse.blank
+import io.cobalt.tv.browse.covers
 import io.cobalt.tv.browse.Resume
 import io.cobalt.tv.browse.ResumeBook
 import io.cobalt.tv.save.DownloadPlan
@@ -63,6 +67,7 @@ import io.cobalt.vps.VpsProxy
 import io.cobalt.vps.VpsStatus
 import io.cobalt.vps.Ways
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -78,6 +83,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
 import java.time.ZoneId
 import java.util.TimeZone
 import java.util.UUID
@@ -237,6 +243,50 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             .stateIn(viewModelScope, SharingStarted.Eagerly, CategoryShelf())
 
+    /** The stills kept of the open portal's channels, by channel id: what each was showing when it was watched last. */
+    val stills: StateFlow<Map<String, Still>> =
+        snapshotFlow { session }
+            .flatMapLatest { s -> s?.let { graph.frames.stills(it.profile.id) } ?: flowOf(emptyMap()) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /** The still for each live genre's tile, by genre id: that of the channel watched last in it. */
+    val liveCovers: StateFlow<Map<String, Still>> =
+        snapshotFlow { session }
+            .flatMapLatest { s ->
+                if (s == null) return@flatMapLatest flowOf(emptyMap())
+                combine(
+                    graph.frames.stills(s.profile.id),
+                    graph.recents.ids(s.profile.id),
+                    channelsOf(s),
+                    s.favourites.ids,
+                    graph.categories.prefs(CategoryBook.liveScope(s.profile.id)),
+                ) { stills, recent, channels, favourites, prefs ->
+                    val byId = channels.associateBy { it.id }
+                    val starred = favourites.toSet()
+                    covers(recent, { it in stills }, { liveLists(byId[it], starred, prefs.hidden) })
+                        .mapNotNull { (list, id) -> stills[id]?.let { list to it } }
+                        .toMap()
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /**
+     * [picture] is what the channel playing shows now: it is kept as that
+     * channel's still, unless nothing is playing, it is not a channel, or
+     * the picture is only black.
+     */
+    fun keepStill(picture: Bitmap) {
+        val s = session ?: return
+        val channel = (player.state.value as? PlaybackState.Playing)?.item as? Channel ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val pixels = IntArray(picture.width * picture.height)
+            picture.getPixels(pixels, 0, picture.width, 0, 0, picture.width, picture.height)
+            if (blank(pixels)) return@launch
+            val jpeg = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, 60, it) }.toByteArray()
+            graph.frames.keep(s.profile.id, channel.id, jpeg)
+        }
+    }
+
     /** Whether the genres have come from the cache or the portal yet: until then nothing is known to be missing. */
     private var genresKnown = false
 
@@ -293,6 +343,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             graph.categories.forget(profile.id)
             graph.recents.forget(profile.id)
             graph.resume.forget(profile.id)
+            withContext(Dispatchers.IO) { graph.frames.forget(profile.id) }
             showToast("Removed ${profile.name}")
         }
     }
@@ -1271,6 +1322,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         player.release()
+    }
+}
+
+/**
+ * The ids of the genres [channel] is in, as the list of them has them: All
+ * (unless its own genre is hidden), the favourites if it is one, the
+ * channels watched last, and its own. None for a channel that has gone.
+ */
+internal fun liveLists(channel: Channel?, favourites: Set<String>, hidden: Set<String>): List<String> {
+    if (channel == null) return emptyList()
+    return buildList {
+        if (channel.genreId !in hidden) add(Genre.ALL)
+        if (channel.id in favourites) add(FavouritesBook.GENRE_ID)
+        add(RecentChannels.GENRE_ID)
+        channel.genreId?.let(::add)
     }
 }
 

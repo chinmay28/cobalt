@@ -8,6 +8,7 @@ import { move, ensureFocus, focus } from './spatial.js'
 import { Prefs } from './prefs.js'
 import { ResumeBook } from './resume.js'
 import { Kept } from './kept.js'
+import { Frames } from './frames.js'
 import { Deck } from './deck.js'
 import { watchHolds, KeyHold } from './hold.js'
 import { App, Problem, Spinner, Sessions } from './ui.js'
@@ -84,7 +85,7 @@ function Root() {
         setToast({ text, key: ++serial })
       },
     }
-    return { api, nav, actions, kept, deck, prefs: new Prefs(kept), book: new ResumeBook(kept), sessions: new Sessions() }
+    return { api, nav, actions, kept, deck, frames: new Frames(storage()), prefs: new Prefs(kept), book: new ResumeBook(kept), sessions: new Sessions() }
   }, [])
   const { deck } = app
   useEffect(() => deck.subscribe(() => redraw((n) => n + 1)), [deck])

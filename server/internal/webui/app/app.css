@@ -492,6 +492,14 @@ input.find { width: 14rem; padding: 0.4rem 0.8rem; border-radius: 2rem; }
   border-radius: 0.9rem; border-color: hsl(var(--hue) 45% 30%); background: linear-gradient(150deg, hsl(var(--hue) 60% 23%), var(--raised) 90%); }
 .button.tile[aria-current="true"] { border-color: var(--accent-bright); box-shadow: inset 0 0 0 1px var(--accent-bright); }
 .button.tile:active { filter: brightness(1.25); }
+/* A tile with a still of what was watched last: the still fills it, dimmed towards the name. */
+.button.tile.shot { position: relative; overflow: hidden; min-height: 0; aspect-ratio: 16 / 10; }
+.tile-shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tile.shot::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(3, 8, 36, 0.35), rgba(3, 8, 36, 0) 40%, rgba(3, 8, 36, 0.88)); }
+.tile.shot .tile-top, .tile.shot strong { position: relative; z-index: 1; }
+.tile.shot .tile-mark { visibility: hidden; }
+.tile.shot strong { text-shadow: 0 0 0.3rem #000; }
+.channels.tiled .picture.logo.shot img { padding: 0; object-fit: cover; }
 .tile-top { display: flex; width: 100%; align-items: flex-start; justify-content: space-between; }
 .tile-mark { width: 2.5rem; height: 2.5rem; border-radius: 0.7rem; background: hsl(var(--hue) 55% 38%); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; }
 .tile .count { color: var(--text); background: rgba(3, 8, 36, 0.45); border-radius: 1rem; padding: 0.05rem 0.5rem; }

@@ -95,6 +95,8 @@ fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
     val shelf by vm.liveShelf.collectAsState()
     val favourites by vm.favouriteIds.collectAsState()
     val channels by vm.channelsInGenre.collectAsState()
+    val stills by vm.stills.collectAsState()
+    val covers by vm.liveCovers.collectAsState()
     val playback by vm.player.state.collectAsState()
     val playing = playback.channelOrNull()
     var focused by remember { mutableStateOf<Channel?>(null) }
@@ -182,6 +184,7 @@ fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
                         modifier = Modifier.onFocusChanged { if (it.isFocused) focused = channel },
                         onClick = { vm.watch(channel) },
                         onFavourite = { vm.toggleFavourite(channel) },
+                        still = stills[channel.id],
                     )
                 }
             }
@@ -225,6 +228,7 @@ fun BrowseScreen(vm: AppViewModel, session: ActiveSession) {
                     onEdit = { vm.editCategories(live) },
                     modifier = Modifier.weight(1f),
                     waiting = if (vm.catalogStatus is CatalogStatus.Failed) null else "Fetching the channel list…",
+                    stills = covers,
                 )
                 return@AppShell
             }
@@ -412,7 +416,7 @@ private fun Preview(
                 .border(1.dp, Cobalt.Border, RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            if (playback.channelOrNull() != null) VideoSurface(vm.player.player, Modifier.fillMaxSize())
+            if (playback.channelOrNull() != null) VideoSurface(vm.player.player, Modifier.fillMaxSize(), onStill = vm::keepStill)
             when (playback) {
                 PlaybackState.Idle -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Logo(44.dp)

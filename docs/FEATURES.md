@@ -56,6 +56,7 @@ where it also fails a change to either app's code that neither changes this file
 | The categories over the picture while a channel plays full screen | yes | yes | |
 | On a phone, the categories as a wall of tiles, each in a colour of its own with how many channels it holds; a tap opens one, a long-press pins it, and its channels have the way back to the wall | yes | yes | A category has the same colour in both apps. The portal reopens on the channels it was left on. |
 | On a phone, channels as tiles (logo, number, star, what is on now) or as a list, the choice remembered | yes | yes | |
+| On a phone, a channel's tile shows a still of what it was showing when it was last watched, in place of its logo; a category's tile shows the still of the channel watched last in it | yes | yes | A still is taken soon after the picture comes and every half minute while it plays, and is kept on the device or in the browser that took it (the newest 40 to a portal), not shared between them. A picture that cannot be copied (a protected stream, or a decoder that hands over only black) leaves the logo. |
 | A stream that drops is asked for again, a few times, before giving up | yes | yes | |
 
 ## Guide

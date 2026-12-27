@@ -276,7 +276,7 @@ private fun MiniPicture(vm: AppViewModel, playback: PlaybackState) {
         Modifier.width(96.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(Color.Black),
         contentAlignment = Alignment.Center,
     ) {
-        VideoSurface(vm.player.player, Modifier.fillMaxSize())
+        VideoSurface(vm.player.player, Modifier.fillMaxSize(), onStill = vm::keepStill)
         when (playback) {
             is PlaybackState.Opening -> Text("Tuning…", fontSize = 11.sp)
             is PlaybackState.Retrying -> Text("Reconnecting…", fontSize = 11.sp)

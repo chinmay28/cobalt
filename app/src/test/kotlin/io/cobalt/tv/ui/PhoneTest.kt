@@ -1,6 +1,10 @@
 package io.cobalt.tv.ui
 
+import android.graphics.Bitmap
 import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import io.cobalt.tv.CobaltApp
+import java.io.ByteArrayOutputStream
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -114,6 +118,26 @@ class PhoneTest : AppScenario() {
         rule.waitUntil(10_000) { vm.screen == Screen.Browse }
         rule.waitUntil(10_000) { rule.onAllNodes(hasContentDescription("Now playing: full screen")).fetchSemanticsNodes().isNotEmpty() }
         shot("p2-browse")
+
+        // What the channel showed is kept, and is on its tile in place of the logo; and on the tiles of its categories.
+        // (Nothing decodes a picture here, so the still is put where the player would put one.)
+        val picture = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF2A7FB8.toInt()) }
+        val jpeg = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, 60, it) }.toByteArray()
+        val watched = vm.channelsInGenre.value.first { it.name == "Harbour News 24" }
+        ApplicationProvider.getApplicationContext<CobaltApp>().graph.frames.keep(vm.session!!.profile.id, watched.id, jpeg)
+        rule.waitUntil(10_000) { vm.stills.value.keys == setOf(watched.id) }
+        rule.waitUntil(10_000) { rule.onAllNodes(hasContentDescription("Last watched on Harbour News 24")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(hasContentDescription("Last watched on World Report")).assertDoesNotExist()
+        shot("p18-channel-stills")
+        back()
+        rule.waitUntil(10_000) { vm.liveLevel == BrowseLevel.WALL }
+        rule.waitUntil(10_000) { rule.onAllNodes(hasContentDescription("Last watched in All")).fetchSemanticsNodes().isNotEmpty() }
+        shot("p19-wall-stills")
+        rule.onNode(hasContentDescription("Last watched in News")).assertExists()
+        rule.onNode(hasContentDescription("Last watched in Sports")).assertDoesNotExist()
+        shot("p19-wall-stills")
+        tap("All")
+        waitForText("Harbour News 24")
 
         tap("Guide")
         rule.waitUntil(10_000) { vm.screen == Screen.Guide }

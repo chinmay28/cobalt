@@ -150,7 +150,7 @@ const MORE = [
 
 /** Adds a portal, or changes or removes `profile`. `onDone()` when anything was saved. */
 export function Editor({ profile, onDone, onRemoved }) {
-  const { api, nav, prefs, book } = useApp()
+  const { api, nav, prefs, book, frames } = useApp()
   const [draft, setDraft] = useState(() => {
     const from = profile || {}
     const d = {}
@@ -179,6 +179,7 @@ export function Editor({ profile, onDone, onRemoved }) {
     try {
       await api.deleteProfile(profile.id)
       prefs.forget(profile.id)
+      frames.forget(profile.id)
       book.clear(profile.id)
       if (onRemoved) return onRemoved()
       if (onDone) onDone(null)

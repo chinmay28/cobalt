@@ -21,6 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import io.cobalt.stalker.StalkerPortal
 import io.cobalt.transfers.FileTransferStore
 import io.cobalt.tv.browse.CategoryBook
+import io.cobalt.tv.browse.FrameStore
 import io.cobalt.tv.browse.KeyValue
 import io.cobalt.tv.browse.PrefsKeyValue
 import io.cobalt.tv.browse.RecentChannels
@@ -102,6 +103,9 @@ class AppGraph(context: Context) {
 
     /** Which of two ways the guide and the library were last looked at. */
     val views = ViewChoices(places)
+
+    /** A still of each channel watched, for its tile and its category's. */
+    val frames = FrameStore(File(context.filesDir, "frames"))
 
     // --- Saving: films, folders and recordings, sent as they are read.
 

@@ -648,10 +648,29 @@ describe('on a phone', () => {
     await page.locator('.deck.full').waitFor()
     await reveal(page)
     await page.locator('.player-top').getByRole('button', { name: 'Back' }).tap()
+    // A still of the picture is kept while it plays, for the tiles.
+    await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('cobalt.frame.')))
     await visible(page, '.strip-player').getByRole('button', { name: 'Stop' }).tap()
     await page.locator('.deck.idle').waitFor()
     // What was on last is offered there instead.
     assert.match(await text(page, '.strip-player'), /Sport Two HD/)
+  })
+
+  it('shows a still of what was watched last on its channel\'s tile, and on its category\'s', async () => {
+    const stills = () => visible(page, '.channels.tiled .picture.shot img')
+    await stills().first().waitFor()
+    const watched = await visible(page, '.channels.tiled .channel').filter({ has: page.locator('.picture.shot') }).locator('strong').allTextContents()
+    assert.ok(watched.includes('Sport Two HD'), `stills on ${watched}`)
+    assert.match(await stills().first().getAttribute('src'), /^data:image\/jpeg/)
+    assert.ok(await stills().first().evaluate((img) => img.complete && img.naturalWidth > 0 && img.naturalWidth <= 320), 'the still is a picture, tile-sized')
+    assert.ok(await visible(page, '.channels.tiled .picture:not(.shot)').count() > 0, 'a channel never watched keeps its logo')
+    await shot(page, 'phone-channel-stills')
+
+    await page.getByRole('button', { name: 'Back to categories' }).tap()
+    for (const name of ['All', 'Recent', 'Sports']) await tile(page, name).locator('.tile-shot').waitFor()
+    assert.equal(await tile(page, 'News').locator('.tile-shot').count(), 0, 'nothing was watched in News')
+    await shot(page, 'phone-wall-stills')
+    await tile(page, 'All').tap()
   })
 
   it('stars a channel at a tap', async () => {

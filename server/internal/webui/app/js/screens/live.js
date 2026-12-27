@@ -4,7 +4,7 @@
 // category, and the channels of the one tapped as tiles or as a list.
 
 import { html, useCallback, useEffect, useMemo, useRef, useState } from '../view.js'
-import { useApp, useSession, useLoad, useNow, useActions, useStretch, useLanding, useDeck, useNarrow, usePrefs, held, Sentinel, Button, Problem, Spinner, Picture, Bar } from '../ui.js'
+import { useApp, useSession, useLoad, useNow, useActions, useStretch, useLanding, useDeck, useNarrow, usePrefs, useFrames, held, Sentinel, Button, Problem, Spinner, Picture, Bar } from '../ui.js'
 import { Action } from '../keys.js'
 import { ChannelNumberEntry } from '../number.js'
 import { clock, onNow, progress, remaining } from '../timetext.js'
@@ -12,6 +12,7 @@ import { arrange } from '../categories.js'
 import { staysOn } from '../deck.js'
 import { MAX_CHANNELS } from '../guidegrid.js'
 import { Level, startsOn, tiled } from '../tiles.js'
+import { covers } from '../frames.js'
 import { useCategoryEntries, LIVE_FIXED, CategoryWall } from './categories.js'
 
 /** How long after the last number key a channel number counts as finished. */
@@ -110,6 +111,13 @@ export function useOnNow(profileId, channelId) {
   return list
 }
 
+/** The ids of the categories a channel is in, as the wall of them has them. */
+export function listsOf(channel, favourites, hidden = []) {
+  if (!channel) return []
+  const genre = `g:${channel.genreId}`
+  return [...(hidden.includes(genre) ? [] : ['all']), ...(favourites.has(channel.id) ? ['fav'] : []), 'recent', genre]
+}
+
 /** The channels of a group: `all` leaves out those of hidden categories. */
 export function channelsOf(group, channels, favourites, recent, hidden = []) {
   if (group === 'all') return hidden.length ? channels.filter((c) => !hidden.includes(`g:${c.genreId}`)) : channels
@@ -145,6 +153,14 @@ export function Live({ active }) {
   // A phone: the wall of categories, or the channels of the one chosen from it.
   const [level, setLevel] = useState(() => startsOn(prefs.lastList(profile.id)))
   const tiles = tiled(prefs.view('channels'), narrow)
+  // The still of the channel watched last in each category, for its tile.
+  const frames = useFrames()
+  const stills = frames.ids(profile.id).join('\n')
+  const pictures = useMemo(() => {
+    const byId = new Map(channels.map((c) => [c.id, c]))
+    const found = covers(recent, (id) => !!frames.get(profile.id, id), (id) => listsOf(byId.get(id), favourites, kept.hidden))
+    return new Map([...found].map(([list, id]) => [list, frames.get(profile.id, id)]))
+  }, [stills, channels, recent, favourites, kept.hidden.join()])
 
   const play = (channel) => session.playChannel(channel, shownList.includes(channel) ? shownList : channels)
   const [digits, pushDigit] = useNumberEntry((n) => {
@@ -232,7 +248,9 @@ export function Live({ active }) {
         <button type="button" class="button channel-main" data-focus=${index === 0 ? 'first' : ''} data-channel=${c.id} data-index=${index}
           onClick=${() => play(c)} ...${held(() => session.toggleFavourite(c.id))}>
           <span class="channel-number">${c.number || ''}</span>
-          <${Picture} cls="logo" src=${c.logo} fallback=${initials(c.name)} />
+          ${tiles && frames.get(profile.id, c.id)
+            ? html`<${Picture} cls="logo shot" src=${frames.get(profile.id, c.id)} fallback=${initials(c.name)} />`
+            : html`<${Picture} cls="logo" src=${c.logo} fallback=${initials(c.name)} />`}
           <span class="channel-text">
             <strong>${c.name}</strong>
             ${on
@@ -253,7 +271,7 @@ export function Live({ active }) {
   if (narrow) {
     return html`<div class="phone-page">
       ${level === Level.WALL
-        ? html`<${CategoryWall} title="Live TV" shelf=${shelf} current=${group} onChoose=${open} onPin=${pin} onManage=${manage} />`
+        ? html`<${CategoryWall} title="Live TV" shelf=${shelf} current=${group} pictures=${pictures} onChoose=${open} onPin=${pin} onManage=${manage} />`
         : html`<div class="column framed">
           <header class="bar-top">
             <${Button} kind="chip back" label="Back to categories" onPress=${() => setLevel(Level.WALL)}>‹ ${current.title}<//>

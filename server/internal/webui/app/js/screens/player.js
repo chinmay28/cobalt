@@ -20,6 +20,7 @@ import { attach, mediaError } from '../playback.js'
 import { capabilities, wantsHls } from '../engine.js'
 import { around } from '../episodes.js'
 import { staysOn } from '../deck.js'
+import { still } from '../frames.js'
 import { KeyHold } from '../hold.js'
 import { playbackProblem } from '../messages.js'
 import { clock, span, onNow, progress, remaining } from '../timetext.js'
@@ -51,7 +52,7 @@ const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w)
 const NO_NEIGHBOURS = Object.freeze({ previous: null, next: null })
 
 export function Player({ active }) {
-  const { api, nav, book, info, prefs, deck } = useApp()
+  const { api, nav, book, info, prefs, deck, frames } = useApp()
   const session = useSession()
   const cur = deck.current
   const full = !!cur && deck.full
@@ -313,6 +314,25 @@ export function Player({ active }) {
       clearInterval(timer)
     }
   }, [key, profile && profile.id])
+
+  // --- a still of a channel, for its tile the next time ---
+
+  // Soon after the picture comes, then every half minute, and once more as
+  // the channel is left: the last of them is what the tile shows.
+  useEffect(() => {
+    if (!isChannel || !profile || state.phase !== Phase.PLAYING) return undefined
+    const keep = () => {
+      const url = still(video.current)
+      if (url) frames.set(profile.id, channel.id, url)
+    }
+    const first = setTimeout(keep, 2500)
+    const timer = setInterval(keep, 30_000)
+    return () => {
+      clearTimeout(first)
+      clearInterval(timer)
+      keep()
+    }
+  }, [key, profile && profile.id, state.phase])
 
   // --- small: the picture sits over the place a screen leaves for it ---
 

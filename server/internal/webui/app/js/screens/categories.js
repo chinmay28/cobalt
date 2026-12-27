@@ -58,10 +58,13 @@ export function useCategoryEntries(scope) {
  * the id of the category that was open last, and `busy` says the portal has
  * not answered yet.
  */
-export function CategoryWall({ title, shelf, first = [], current, busy = false, onChoose, onPin, onManage }) {
-  const tile = (e, kind) => html`<li key=${e.id}>
-    <button type="button" class=${`button tile t${tint(e.title)}`} aria-current=${e.id === current ? 'true' : undefined}
+export function CategoryWall({ title, shelf, first = [], current, busy = false, pictures, onChoose, onPin, onManage }) {
+  const tile = (e, kind) => {
+    const shot = pictures && pictures.get(e.id)
+    return html`<li key=${e.id}>
+    <button type="button" class=${`button tile t${tint(e.title)} ${shot ? 'shot' : ''}`} aria-current=${e.id === current ? 'true' : undefined}
       data-focus onClick=${() => onChoose(e.id)} ...${held(kind === 'fixed' ? undefined : () => onPin(e))}>
+      ${shot && html`<img class="tile-shot" src=${shot} alt="" decoding="async" />`}
       <span class="tile-top">
         <span class="tile-mark" aria-hidden="true">${monogram(e.title) || '▦'}</span>
         ${e.count !== undefined && html`<span class="count">${e.count}</span>`}
@@ -69,6 +72,7 @@ export function CategoryWall({ title, shelf, first = [], current, busy = false, 
       <strong class="clamp">${kind === 'pinned' ? '📌 ' : ''}${e.title}</strong>
     </button>
   </li>`
+  }
   const shown = first.length + shelf.shown.length
   return html`<div class="column framed">
     <header class="bar-top wall-head">

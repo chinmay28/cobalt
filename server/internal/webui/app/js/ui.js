@@ -192,6 +192,14 @@ export function usePrefs() {
   return prefs
 }
 
+/** The stills kept of channels, drawn again when one is kept. */
+export function useFrames() {
+  const { frames } = useApp()
+  const [, again] = useState(0)
+  useEffect(() => frames.subscribe(() => again((n) => n + 1)), [frames])
+  return frames
+}
+
 /** Whether the window is a phone's: one column, the sections along the bottom. */
 export function useNarrow() {
   // A phone held either way up: narrow, or too short to be anything else.

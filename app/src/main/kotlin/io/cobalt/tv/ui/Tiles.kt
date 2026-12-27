@@ -1,5 +1,7 @@
 package io.cobalt.tv.ui
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,11 +21,16 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -37,6 +44,7 @@ import io.cobalt.stalker.Channel
 import io.cobalt.tv.ActiveSession
 import io.cobalt.tv.browse.CategoryEntry
 import io.cobalt.tv.browse.CategoryShelf
+import io.cobalt.tv.browse.Still
 import io.cobalt.tv.browse.Tiles
 import io.cobalt.tv.ui.components.ButtonStyle
 import io.cobalt.tv.ui.components.CobaltButton
@@ -45,6 +53,8 @@ import io.cobalt.tv.ui.components.Glyph
 import io.cobalt.tv.ui.components.Icon
 import io.cobalt.tv.ui.components.ProgressLine
 import io.cobalt.tv.ui.theme.Cobalt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** A tile is at least this wide: two across on a phone held upright, more on its side. */
 val TileWidth: Dp = 150.dp
@@ -71,6 +81,8 @@ fun CategoryWall(
     modifier: Modifier = Modifier,
     /** What to say while there are no categories to show yet. */
     waiting: String? = null,
+    /** A still for a category's tile, by its id: what was watched last in it. */
+    stills: Map<String, Still> = emptyMap(),
 ) {
     Column(modifier) {
         val shown = shelf.shown.size
@@ -89,6 +101,7 @@ fun CategoryWall(
                     entry,
                     pinned = shelf.isPinned(entry.id),
                     selected = entry.id == selectedId,
+                    still = stills[entry.id],
                     onClick = { onChoose(entry.id) },
                     onLongClick = if (shelf.isFixed(entry.id)) null else ({ onPin(entry) }),
                 )
@@ -105,9 +118,21 @@ fun CategoryWall(
     }
 }
 
-/** One category: its monogram on its own colour, how much it holds, and its name. */
+/**
+ * The picture [still] is, filling [modifier] and cropped to it; nothing
+ * until it has been read, or if it cannot be.
+ */
 @Composable
-private fun CategoryTile(entry: CategoryEntry, pinned: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
+fun StillPicture(still: Still, describes: String, modifier: Modifier = Modifier) {
+    val picture by produceState<ImageBitmap?>(null, still) {
+        value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(still.file.path)?.asImageBitmap() }
+    }
+    picture?.let { Image(it, contentDescription = describes, contentScale = ContentScale.Crop, modifier = modifier) }
+}
+
+/** One category: its monogram on its own colour, or a still of what was watched last in it; how much it holds, and its name. */
+@Composable
+private fun CategoryTile(entry: CategoryEntry, pinned: Boolean, selected: Boolean, still: Still?, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
     val hue = TileHues[Tiles.tint(entry.title)]
     CobaltSurface(
         onClick = onClick,
@@ -118,35 +143,46 @@ private fun CategoryTile(entry: CategoryEntry, pinned: Boolean, selected: Boolea
         border = if (selected) Cobalt.AccentBright else Color.hsl(hue, 0.45f, 0.30f),
         focusedScale = 1.03f,
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 104.dp)
-                .background(Brush.linearGradient(listOf(Color.hsl(hue, 0.60f, 0.23f), Cobalt.Raised)))
-                .padding(12.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(Color.hsl(hue, 0.55f, 0.38f)), contentAlignment = Alignment.Center) {
-                    val mark = Tiles.monogram(entry.title)
-                    if (mark.isEmpty()) Icon(Glyph.GRID, size = 18.dp, tint = Cobalt.Text) else Text(mark, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Cobalt.Text, maxLines = 1)
-                }
-                Box(Modifier.weight(1f))
-                entry.count?.let {
-                    Text(
-                        it.toString(),
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = Cobalt.Text,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0x73030824)).padding(horizontal = 8.dp, vertical = 1.dp),
-                    )
-                }
+        Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color.hsl(hue, 0.60f, 0.23f), Cobalt.Raised)))) {
+            if (still != null) {
+                StillPicture(still, "Last watched in ${entry.title}", Modifier.matchParentSize())
+                // Dimmed towards the name, which is read over it.
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x59030824), Color(0x00030824), Color(0xE0030824)))))
             }
-            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (pinned) Icon(Glyph.PIN, size = 12.dp, tint = Cobalt.AccentBright)
-                Text(entry.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 104.dp)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    Box(
+                        Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(if (still == null) Color.hsl(hue, 0.55f, 0.38f) else Color.Transparent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val mark = Tiles.monogram(entry.title)
+                        if (still != null) Unit
+                        else if (mark.isEmpty()) Icon(Glyph.GRID, size = 18.dp, tint = Cobalt.Text)
+                        else Text(mark, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Cobalt.Text, maxLines = 1)
+                    }
+                    Box(Modifier.weight(1f))
+                    entry.count?.let {
+                        Text(
+                            it.toString(),
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = Cobalt.Text,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0x73030824)).padding(horizontal = 8.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+                Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (pinned) Icon(Glyph.PIN, size = 12.dp, tint = Cobalt.AccentBright)
+                    Text(entry.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
@@ -196,6 +232,8 @@ fun ChannelTile(
     modifier: Modifier,
     onClick: () -> Unit,
     onFavourite: () -> Unit,
+    /** What the channel was showing when it was watched last, in place of its logo. */
+    still: Still? = null,
 ) {
     val guide = rememberGuide(session, channel.id)
     val current = guide?.firstOrNull { it.startMillis <= now && now < it.endMillis }
@@ -210,7 +248,13 @@ fun ChannelTile(
     ) {
         Column(Modifier.fillMaxWidth().padding(8.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-                ChannelLogo(channel, Modifier.fillMaxSize())
+                if (still != null) {
+                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Color(0x14FFFFFF))) {
+                        StillPicture(still, "Last watched on ${channel.name}", Modifier.fillMaxSize())
+                    }
+                } else {
+                    ChannelLogo(channel, Modifier.fillMaxSize())
+                }
                 Text(
                     channel.number.toString(),
                     fontFamily = FontFamily.Monospace,

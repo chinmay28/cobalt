@@ -182,7 +182,7 @@ fun PlayerScreen(vm: AppViewModel, session: ActiveSession) {
                 )
             },
     ) {
-        VideoSurface(vm.player.player, Modifier.fillMaxSize())
+        VideoSurface(vm.player.player, Modifier.fillMaxSize(), onStill = vm::keepStill)
         val castingTo by vm.player.castingTo.collectAsState()
         castingTo?.let { CastingNotice(it, Modifier.fillMaxSize()) }
 
