@@ -29,6 +29,10 @@ const (
 	TooLarge Kind = "TOO_LARGE"
 	// Busy: the share is taking as many files in parts as it will at once.
 	Busy Kind = "BUSY"
+	// Full: there is no room left for the file.
+	Full Kind = "FULL"
+	// Denied: the place is there, and may not be written to.
+	Denied Kind = "DENIED"
 	// StoreFailed: every byte arrived and the share could not store the file.
 	// Asking again tries again. Message is the share's own reason.
 	StoreFailed Kind = "STORE_FAILED"
@@ -82,32 +86,40 @@ func (e *Error) Passing() bool {
 	return false
 }
 
-// Text is one line a person can read. address is the share's address.
+// Text is one line a person can read. address is where files are saved: the
+// share's address, or the folder's path.
 func (e *Error) Text(address string) string {
 	switch e.Kind {
 	case Unreachable:
-		return "SAND did not answer at " + address
+		return "The share did not answer at " + address
 	case WrongPassword:
-		return "The password for SAND was not accepted"
+		return "The share's password was not accepted"
 	case NotWebDAV:
 		return address + " is not a WebDAV share"
 	case NoParts:
-		return "This server does not take a file in parts. SAND Harbor needs updating."
+		return "This server does not take a file in parts"
 	case NoFolder:
 		return "The folder at " + address + " is not there and could not be made"
 	case Locked:
-		return "The file is locked on SAND by another program"
+		return "The file is locked by another program"
 	case TooLarge:
-		return `SAND refuses a file this large. Raise "Largest upload" in its machine settings.`
+		return `The share refuses a file this large. On SAND, raise "Largest upload" in its machine settings.`
 	case Busy:
-		return "SAND is already taking as many files as it will at once"
+		return "The share is already taking as many files as it will at once"
+	case Full:
+		return "There is no room left at " + address
+	case Denied:
+		return "Nothing may be written at " + address
 	case StoreFailed:
-		return "SAND could not store the file: " + e.Message
+		return "The file could not be stored: " + e.Message
 	}
-	if strings.TrimSpace(e.Message) == "" {
-		return fmt.Sprintf("SAND refused the request (%d)", e.Code)
+	switch {
+	case e.Code == 0 && strings.TrimSpace(e.Message) != "":
+		return "Saving to " + address + " failed: " + e.Message
+	case strings.TrimSpace(e.Message) == "":
+		return fmt.Sprintf("The share refused the request (%d)", e.Code)
 	}
-	return fmt.Sprintf("SAND refused the request: %s (%d)", e.Message, e.Code)
+	return fmt.Sprintf("The share refused the request: %s (%d)", e.Message, e.Code)
 }
 
 // AsError gives the share's failure in err, or nil if err is none of ours.

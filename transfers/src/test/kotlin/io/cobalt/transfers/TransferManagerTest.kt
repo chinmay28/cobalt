@@ -69,7 +69,7 @@ class TransferManagerTest {
         links: LinkSource = portal.links,
     ): TransferManager {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also { scopes += it }
-        return TransferManager(scope, store, links, to, http, System::currentTimeMillis, { logs += it }, timing).also { it.start() }
+        return TransferManager(scope, store, links, { to()?.let(Place::Dav) }, http, System::currentTimeMillis, { logs += it }, timing).also { it.start() }
     }
 
     private fun bytes(n: Int, seed: Int = n) = Random(seed).nextBytes(n)
@@ -295,7 +295,7 @@ class TransferManagerTest {
         share.storeFailures = 99
         manager.enqueue(listOf(film("day", total = film.size.toLong())))
         val failed = manager.failed("day")
-        assertTrue(failed.error!!.startsWith("SAND could not store the file")) { failed.error }
+        assertTrue(failed.error!!.startsWith("The file could not be stored")) { failed.error }
         assertEquals(1, portal.hits("/day").size)
     }
 
@@ -862,16 +862,16 @@ class TransferManagerTest {
         portal.file("/night", bytes(10 * KIB))
         val none = manager(to = { null })
         none.enqueue(listOf(film("night")))
-        assertEquals("SAND is not set up. Add its address in Settings.", none.failed("night").error)
+        assertEquals("There is nowhere to save to. Choose where in Settings.", none.failed("night").error)
 
         val wrong = manager(to = { here().copy(password = "guess") })
         wrong.enqueue(listOf(film("night")))
-        assertEquals("The password for SAND was not accepted", wrong.failed("night").error)
+        assertEquals("The share's password was not accepted", wrong.failed("night").error)
 
-        share.takesParts = false
-        val old = manager()
-        old.enqueue(listOf(film("night")))
-        assertEquals("This server does not take a file in parts. SAND Harbor needs updating.", old.failed("night").error)
+        share.dav = false
+        val other = manager()
+        other.enqueue(listOf(film("night")))
+        assertTrue(other.failed("night").error!!.endsWith("is not a WebDAV share"))
         assertEquals(0, portal.linksGiven)
     }
 

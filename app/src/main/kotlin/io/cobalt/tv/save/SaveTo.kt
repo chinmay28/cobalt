@@ -4,21 +4,122 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import io.cobalt.transfers.Place
 import io.cobalt.webdav.Share
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Where films and recordings are saved: SAND's WebDAV share, and the password that opens it. */
-data class SaveTo(val url: String = "", val password: String = "") {
-    /** The share to save to, or null until a usable address is set. */
-    val share: Share? get() = ShareUrl.normalize(url)?.let { Share(it, password) }
+/** The kinds of place there are to save to. */
+enum class SaveKind(val key: String) {
+    /** A WebDAV share on the network: SAND Harbor's, a NAS's, any other. */
+    SHARE("share"),
+
+    /** A folder on this device's own storage. */
+    FOLDER("folder");
+
+    companion object {
+        /** The kind kept as [key]. One that is not known is a share: what there was before there were kinds. */
+        fun of(key: String?): SaveKind = entries.firstOrNull { it.key == key } ?: SHARE
+    }
+}
+
+/**
+ * Where films and recordings are saved: a WebDAV share and the password that
+ * opens it, or a folder on this device. The share's address and password are
+ * kept while a folder is what is saved to, so that going back is one press.
+ */
+data class SaveTo(
+    val url: String = "",
+    val password: String = "",
+    val kind: SaveKind = SaveKind.SHARE,
+    val dir: String = "",
+    /** The user name the share is opened as. Empty for the one always sent, which SAND ignores and a NAS does not. */
+    val user: String = "",
+) {
+    /** The share, or null until a usable address is set. */
+    val share: Share?
+        get() = ShareUrl.normalize(url)?.let { if (user.isBlank()) Share(it, password) else Share(it, password, user.trim()) }
+
+    /** The place to save to, or null until one is set. */
+    val place: Place?
+        get() = when (kind) {
+            SaveKind.SHARE -> share?.let(Place::Dav)
+            SaveKind.FOLDER -> dir.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isAbsolute }?.let(Place::Folder)
+        }
+}
+
+/** A folder on this device that can be saved to, as Settings offers it. */
+data class LocalPlace(
+    val title: String,
+    val dir: File,
+    /** What a person is told of it. */
+    val note: String,
+    /** Android asks the person before an app may write there. */
+    val needsPermission: Boolean,
+)
+
+/** The folders on this device there are to save to. */
+object LocalPlaces {
+    /** The folder everything goes under, in a place other apps look in. */
+    const val FOLDER = "Cobalt TV"
+
+    /** From this version of Android on, an app writes its own files into Downloads unasked. */
+    private const val SCOPED = 30
+
+    /**
+     * What Settings offers. [downloads] is the device's shared Downloads
+     * folder, where a player or a file manager finds what is saved.
+     * [appFolders] are the app's own folders on each storage volume, the
+     * device's first (as `getExternalFilesDirs` gives them): on a USB drive or
+     * an SD card, that folder is the only one Android lets an app write to.
+     * [sdk] is the version of Android.
+     */
+    fun offered(downloads: File?, appFolders: List<File?>, sdk: Int): List<LocalPlace> = buildList {
+        if (downloads != null) {
+            add(
+                LocalPlace(
+                    title = "Downloads on this device",
+                    dir = File(downloads, FOLDER),
+                    note = "Where other apps look: a player or a file manager opens what is saved.",
+                    needsPermission = sdk < SCOPED,
+                ),
+            )
+        }
+        appFolders.drop(1).filterNotNull().forEachIndexed { index, dir ->
+            add(
+                LocalPlace(
+                    title = if (index == 0) "A drive plugged into this device" else "Another drive plugged into this device",
+                    dir = dir,
+                    note = "A USB drive or SD card. Android lets an app write only to its own folder on one, " +
+                        "and removes that folder if the app is uninstalled.",
+                    needsPermission = false,
+                ),
+            )
+        }
+        if (isEmpty()) {
+            appFolders.firstOrNull()?.let {
+                add(LocalPlace("This device", it, "The app's own folder, removed if the app is uninstalled.", needsPermission = false))
+            }
+        }
+    }
+}
+
+/** What is said of a place that has been tried. (The web app's are in place.js.) */
+object PlaceText {
+    /** [whole] is a share's word that it takes no file in parts. */
+    fun saved(place: Place, whole: Boolean): String = when {
+        place is Place.Folder -> "✓ A test file was written to ${place.name} and removed."
+        whole -> "✓ The share took a test file. It does not take a file in parts, so a download that is interrupted there begins again."
+        else -> "✓ The share answered and took a test file."
+    }
 }
 
 /** A share's address as typed, made into one a request can be sent to. */
@@ -105,25 +206,45 @@ class SaveToSettings(private val prefs: SharedPreferences, private val secrets: 
     private val _current = MutableStateFlow(read())
     val current: StateFlow<SaveTo> = _current.asStateFlow()
 
-    /** The share to save to now, or null if none is set. */
+    /** The share, or null if none is set. */
     fun share(): Share? = _current.value.share
 
-    fun set(url: String, password: String) {
-        val saved = SaveTo(url.trim(), password)
+    /** The place to save to now, or null if none is set. */
+    fun place(): Place? = _current.value.place
+
+    /** Saves to the share at [url] from here on, opened as [user] (empty for the user name SAND is sent). */
+    fun set(url: String, password: String, user: String = "") {
+        val saved = _current.value.copy(url = url.trim(), password = password, kind = SaveKind.SHARE, user = user.trim())
         prefs.edit()
             .putString(URL, saved.url)
+            .putString(USER, saved.user)
             .putString(PASSWORD, if (password.isEmpty()) "" else secrets.seal(password))
+            .putString(KIND, saved.kind.key)
             .apply()
+        _current.value = saved
+    }
+
+    /** Saves to the folder at [dir] on this device from here on. The share's address and password stay kept. */
+    fun setFolder(dir: String) {
+        val saved = _current.value.copy(kind = SaveKind.FOLDER, dir = dir.trim())
+        prefs.edit().putString(KIND, saved.kind.key).putString(DIR, saved.dir).apply()
         _current.value = saved
     }
 
     private fun read(): SaveTo = SaveTo(
         url = prefs.getString(URL, "").orEmpty(),
         password = prefs.getString(PASSWORD, "").orEmpty().takeIf { it.isNotEmpty() }?.let(secrets::open).orEmpty(),
+        // Kept before there were kinds, there is no kind: it was a share.
+        kind = SaveKind.of(prefs.getString(KIND, null)),
+        dir = prefs.getString(DIR, "").orEmpty(),
+        user = prefs.getString(USER, "").orEmpty(),
     )
 
     private companion object {
         const val URL = "save_to_url"
         const val PASSWORD = "save_to_password"
+        const val KIND = "save_to_kind"
+        const val DIR = "save_to_dir"
+        const val USER = "save_to_user"
     }
 }

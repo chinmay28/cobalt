@@ -84,7 +84,7 @@ class RealShareTest {
             job("cut", Kind.FILE, "Interrupted.mkv", total = cut.size.toLong()),
             job("channel", Kind.LIVE, "News.ts", endsAt = System.currentTimeMillis() + 2_500),
         )
-        val manager = TransferManager(scope, MemoryTransferStore(), portal.links, { share }, http, log = { logs += it })
+        val manager = TransferManager(scope, MemoryTransferStore(), portal.links, { Place.Dav(share) }, http, log = { logs += it })
         manager.start()
         manager.enqueue(jobs)
         try {

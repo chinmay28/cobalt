@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chinmay28/cobalt/server/internal/sink"
 	"github.com/chinmay28/cobalt/server/internal/webdav"
 )
 
@@ -246,15 +247,24 @@ type Unobtainable struct{ Message string }
 
 func (e *Unobtainable) Error() string { return e.Message }
 
-// Shares gives the share to save to as it is set now, and false while none
+// Places gives the place to save to as it is set now, and false while none
 // is. It is asked each time a job starts, so a change in Settings counts from
 // the next job.
-type Shares interface {
-	Share() (webdav.Share, bool)
+type Places interface {
+	Place() (sink.Place, bool)
 }
 
-// ShareFunc is a function as a Shares.
+// PlaceFunc is a function as a Places.
+type PlaceFunc func() (sink.Place, bool)
+
+// Place calls f.
+func (f PlaceFunc) Place() (sink.Place, bool) { return f() }
+
+// ShareFunc is a function that gives a WebDAV share, as a Places.
 type ShareFunc func() (webdav.Share, bool)
 
-// Share calls f.
-func (f ShareFunc) Share() (webdav.Share, bool) { return f() }
+// Place is the share f gives.
+func (f ShareFunc) Place() (sink.Place, bool) {
+	share, ok := f()
+	return sink.Place{Share: share}, ok
+}

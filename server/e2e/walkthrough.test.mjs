@@ -411,7 +411,7 @@ describe('with a remote, on a television', () => {
   })
 
   it('sets up a share to save to, which is tried before it is kept', async () => {
-    await ok(page, page.getByRole('button', { name: 'Set up a share' }))
+    await ok(page, page.getByRole('button', { name: 'Choose where to save' }))
     await ok(page, page.getByRole('button', { name: 'Fill in the demo share' }))
     assert.equal(await visible(page, 'input[name="sand-url"]').inputValue(), server.shareUrl)
     // A wrong password is the share's to turn away, and nothing is kept.
@@ -435,7 +435,7 @@ describe('with a remote, on a television', () => {
     await visible(page, '.cards .card-item').nth(4).waitFor()
     await visible(page, '.cards .card-item').filter({ hasText: 'A Lantern at Sea' }).first().focus()
     await hold(page, 'Enter')
-    const dialog = page.getByRole('dialog', { name: 'Save to SAND' })
+    const dialog = page.getByRole('dialog', { name: 'Download' })
     await dialog.getByText('Every file sized.').waitFor()
     assert.match(await dialog.innerText(), /1\s*file/)
     assert.match(await dialog.innerText(), /383 KB/)
@@ -444,7 +444,7 @@ describe('with a remote, on a television', () => {
     // The focus is on Download, so OK is all it takes.
     assert.equal(await focused(page), 'Download')
     await press(page, 'Enter')
-    await page.locator('.toast').filter({ hasText: 'Queued to save to SAND' }).waitFor()
+    await page.locator('.toast').filter({ hasText: 'Queued to save' }).waitFor()
     await dialog.waitFor({ state: 'detached' })
     // Back on what was held.
     assert.match(await focused(page), /A Lantern at Sea/)
@@ -474,7 +474,7 @@ describe('with a remote, on a television', () => {
     await ok(page, visible(page, '.channels .channel-main').filter({ hasText: 'Sport One' }))
     await moving(page)
     await hold(page, 'Enter')
-    const dialog = page.getByRole('dialog', { name: 'Record to SAND' })
+    const dialog = page.getByRole('dialog', { name: 'Record' })
     await dialog.waitFor()
     assert.match(await dialog.innerText(), /Sport One/)
     await shot(page, 'record')
@@ -542,11 +542,12 @@ describe('on a phone', () => {
   let browser
   let page
   let problems
+  let expectProblem
 
   before(async () => {
     server = await startServer()
     browser = await launch()
-    ;({ page, problems } = await openPage(browser, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: shots ? 2 : 1 }))
+    ;({ page, problems, expect: expectProblem } = await openPage(browser, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: shots ? 2 : 1 }))
     await page.goto(server.url)
   })
   after(async () => {
@@ -630,7 +631,7 @@ describe('on a phone', () => {
 
   it('sets up the share with a thumb, and saves a film at a long press', async () => {
     await visible(page, '.rail .tab').filter({ hasText: 'Settings' }).tap()
-    await page.getByRole('button', { name: 'Set up a share' }).tap()
+    await page.getByRole('button', { name: 'Choose where to save' }).tap()
     const size = await visible(page, 'input[name="sand-url"]').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
     assert.ok(size >= 16, `the share address is typed at ${size}px`)
     await page.getByRole('button', { name: 'Fill in the demo share' }).tap()
@@ -641,7 +642,7 @@ describe('on a phone', () => {
     const film = visible(page, '.tab-library .card-item, .tab-library .row-item').filter({ hasText: 'The Long Harbour' }).first()
     await film.waitFor()
     await longPress(page, film)
-    const dialog = page.getByRole('dialog', { name: 'Save to SAND' })
+    const dialog = page.getByRole('dialog', { name: 'Download' })
     await dialog.getByText('Every file sized.').waitFor()
     // The dialog is no wider than the phone, and its button no smaller than a thumb.
     const box = await dialog.boundingBox()
@@ -673,7 +674,7 @@ describe('on a phone', () => {
     await moving(page)
     await reveal(page)
     await page.locator('.deck.full').getByRole('button', { name: '● Record' }).tap()
-    const dialog = page.getByRole('dialog', { name: 'Record to SAND' })
+    const dialog = page.getByRole('dialog', { name: 'Record' })
     await dialog.waitFor()
     await page.locator('.toast').waitFor({ state: 'detached' })
     await shot(page, 'phone-record')
@@ -745,6 +746,48 @@ describe('on a phone', () => {
       await page.unroute(list)
     }
     await page.getByRole('button', { name: 'Back' }).tap()
+  })
+
+  it('changes to a folder on the server with a thumb, and saves a film into it', async () => {
+    await visible(page, '.rail .tab').filter({ hasText: 'Settings' }).tap()
+    await page.getByRole('button', { name: 'Change where to save' }).tap()
+    const kind = page.getByRole('button', { name: 'A folder on the server' })
+    assert.ok((await kind.boundingBox()).height >= 44, 'the kind of place is smaller than a thumb')
+    await kind.tap()
+    // A folder has a path and nothing else to ask for.
+    assert.equal(await page.locator('input[name="sand-url"], input[name="sand-password"]').count(), 0)
+    const path = visible(page, 'input[name="sand-path"]')
+    const size = await path.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+    assert.ok(size >= 16, `the folder's path is typed at ${size}px`)
+    // One that starts nowhere is turned away.
+    await path.fill('Videos')
+    expectProblem(/400/)
+    await page.getByRole('button', { name: 'Save and test' }).tap()
+    await visible(page, '.settings .notice.bad').waitFor()
+    await path.fill(server.folder)
+    await page.getByRole('button', { name: 'Save and test' }).tap()
+    await visible(page, '.settings .good').waitFor()
+    assert.match(await text(page, '.settings .good'), /written to the folder/)
+    assert.ok((await text(page, '.settings')).includes(server.folder))
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+    await shot(page, 'phone-folder')
+
+    await visible(page, '.rail .tab').filter({ hasText: 'Library' }).tap()
+    const film = visible(page, '.tab-library .card-item, .tab-library .row-item').filter({ hasText: 'A Lantern at Sea' }).first()
+    await film.waitFor()
+    await longPress(page, film)
+    const dialog = page.getByRole('dialog', { name: 'Download' })
+    await dialog.getByText('Every file sized.').waitFor()
+    assert.ok((await dialog.innerText()).includes(`To ${server.folder}/Video club`), await dialog.innerText())
+    await page.locator('.toast').waitFor({ state: 'detached' })
+    await dialog.getByRole('button', { name: 'Download', exact: true }).tap()
+    await dialog.waitFor({ state: 'detached' })
+    const saved = 'Video club/A Lantern at Sea (2022).mp4'
+    const deadline = Date.now() + 30_000
+    while (server.inFolder(saved) !== FILM_BYTES) {
+      assert.ok(Date.now() < deadline, `the film in the folder is ${server.inFolder(saved)} bytes`)
+      await new Promise((r) => setTimeout(r, 100))
+    }
   })
 
   it('never logged an error', () => {

@@ -87,7 +87,7 @@ private fun DownloadPreview(vm: AppViewModel, plan: DownloadPlan) {
     val download = remember { FocusRequester() }
     val cancel = remember { FocusRequester() }
     Overlay(onDismiss = vm::dismissDialog) {
-        Kicker("Save to SAND")
+        Kicker("Save")
         Text(plan.title, style = Cobalt.H1, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
 
         Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
@@ -119,7 +119,7 @@ private fun DownloadPreview(vm: AppViewModel, plan: DownloadPlan) {
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            "Sent to SAND as it is read, in parts; nothing is kept on this device. It carries on with the app closed, " +
+            "Saved as it is read, in parts. It carries on with the app closed, " +
                 "and picks up from the last whole part if the network drops.",
             style = Cobalt.Small,
             modifier = Modifier.padding(top = 10.dp),
@@ -211,7 +211,7 @@ private fun RecordDialog(vm: AppViewModel, channel: Channel) {
     val first = remember { FocusRequester() }
 
     Overlay(onDismiss = vm::dismissDialog) {
-        Kicker("Record to SAND")
+        Kicker("Record")
         Text(channel.name, style = Cobalt.H1, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         if (current != null) Text("On now: ${current.title}  ·  ${time.range(current)}", style = Cobalt.Lede, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
@@ -242,7 +242,7 @@ private fun RecordDialog(vm: AppViewModel, channel: Channel) {
             CobaltButton("+ 15 min", onClick = { minutes = (minutes + STEP).coerceAtMost(MAX_MINUTES) }, compact = true)
         }
         Text(
-            "Recorded as it is broadcast, straight to Recordings on SAND, with the app closed or the TV on something else. " +
+            "Recorded as it is broadcast, straight to Recordings where Settings says to save, with the app closed or the TV on something else. " +
                 "A recording is a stream of its own: on an account that allows one at a time, the channel on screen may stop.",
             style = Cobalt.Small,
             modifier = Modifier.padding(top = 14.dp),
@@ -289,11 +289,11 @@ private fun Recording(vm: AppViewModel, channel: Channel, job: TransferJob) {
 private fun NoShareDialog(vm: AppViewModel) {
     val settings = remember { FocusRequester() }
     Overlay(onDismiss = vm::dismissDialog) {
-        Kicker("Save to SAND")
+        Kicker("Save")
         Text("Nowhere to save to yet", style = Cobalt.H1, modifier = Modifier.padding(top = 4.dp))
         Text(
-            "Cobalt TV saves films and recordings straight to SAND Harbor's WebDAV share on your network. " +
-                "Give it the share's address and password in Settings, then come back.",
+            "Cobalt TV saves films and recordings to a share on your network (SAND Harbor, a NAS, any WebDAV server) " +
+                "or to this device. Choose where in Settings, then come back.",
             style = Cobalt.Lede,
             modifier = Modifier.padding(top = 8.dp),
         )

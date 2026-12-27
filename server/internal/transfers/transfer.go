@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/chinmay28/cobalt/server/internal/sink"
 	"github.com/chinmay28/cobalt/server/internal/webdav"
 )
 
@@ -35,7 +36,7 @@ type progress struct {
 type transfer struct {
 	env
 	job    Job
-	client *webdav.Client
+	client sink.Sink
 	src    source
 	endsAt func() time.Time
 	meter  *meter
@@ -53,7 +54,7 @@ type transfer struct {
 	pace int64
 }
 
-func newTransfer(e env, job Job, client *webdav.Client, src source, endsAt func() time.Time, m *meter,
+func newTransfer(e env, job Job, client sink.Sink, src source, endsAt func() time.Time, m *meter,
 	speed func(int64), report func(progress)) *transfer {
 	t := &transfer{env: e, job: job, client: client, src: src, endsAt: endsAt, meter: m, speed: speed, report: report,
 		live: job.Kind == Live, path: job.Path, folders: job.Folders(), sent: job.Bytes, total: Unknown, cursor: job.Cursor}
@@ -109,10 +110,10 @@ func (t *transfer) untilStored(ctx context.Context) (int64, error) {
 			return length, err
 		}
 		if t.live {
-			return 0, fail("SAND lost the recording before it was stored")
+			return 0, fail("The recording was lost where it was being saved, before it was stored")
 		}
 		if restarts++; restarts > t.t.restarts {
-			return 0, fail("SAND kept losing the file before it was stored")
+			return 0, fail("The file kept being lost where it was being saved, before it was stored")
 		}
 		t.log("the share lost the file; beginning it again")
 	}
@@ -240,7 +241,7 @@ func (t *transfer) once(ctx context.Context) (int64, error) {
 					return t.finish(ctx, at)
 				}
 				if moves++; moves > t.t.restarts {
-					return 0, fail("SAND kept losing its place in the file")
+					return 0, fail("The file kept having to begin again: what was sent of it was not kept")
 				}
 				t.log(fmt.Sprintf("the share is at %d, not %d; going there", at, t.sent))
 				t.cursor = ""
@@ -325,7 +326,7 @@ func (t *transfer) send(ctx context.Context, from int64, part []byte) (outcome, 
 				if t.live {
 					return dropped, 0, nil
 				}
-				return 0, 0, fail("SAND kept discarding what was sent to it")
+				return 0, 0, fail("What was sent kept being discarded where it was being saved")
 			}
 			if err := t.sleep(ctx, t.t.backoff(tries)); err != nil {
 				return 0, 0, err

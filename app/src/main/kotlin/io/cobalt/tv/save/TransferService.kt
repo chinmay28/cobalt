@@ -119,7 +119,7 @@ class TransferService : Service() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(CHANNEL) == null) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Saving to SAND", NotificationManager.IMPORTANCE_LOW).apply {
+                NotificationChannel(CHANNEL, "Saving", NotificationManager.IMPORTANCE_LOW).apply {
                     description = "Films being saved and channels being recorded"
                     setShowBadge(false)
                 },
@@ -197,7 +197,7 @@ data class TransferNotice(
                     busy = true,
                     recording = true,
                 )
-                else -> TransferNotice("Saving to SAND", if (waiting > 0) "$waiting waiting" else "Finishing", null, busy = waiting > 0, recording = false)
+                else -> TransferNotice("Saving", if (waiting > 0) "$waiting waiting" else "Finishing", null, busy = waiting > 0, recording = false)
             }
         }
     }
@@ -234,7 +234,7 @@ object TransferText {
         return when (job.state) {
             State.QUEUED -> if (job.sent > 0) "Waiting · ${Sizes.bytes(job.sent)} saved so far" else "Waiting"
             State.PAUSED -> if (job.sent > 0) "Paused · ${Sizes.bytes(job.sent)} saved so far" else "Paused"
-            State.STORING -> "Being stored on SAND · ${Sizes.bytes(job.sent)}"
+            State.STORING -> "Being stored · ${Sizes.bytes(job.sent)}"
             State.DONE -> "Saved · ${Sizes.bytes(job.sent)}"
             State.CANCELLED -> "Cancelled"
             State.FAILED -> job.error ?: "Failed"

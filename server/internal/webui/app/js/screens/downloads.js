@@ -1,4 +1,4 @@
-// Downloads: what is being saved to SAND, what is waiting, and what is done.
+// Downloads: what is being saved, what is waiting, and what is done.
 
 import { html, useEffect, useState } from '../view.js'
 import { useApp, useNow, Button, Header, Bar } from '../ui.js'
@@ -54,7 +54,7 @@ export function Downloads({ active }) {
   const touch = matchMedia('(pointer: coarse)').matches
 
   return html`<div class="page">
-    <${Header} title="Downloads" under=${jobs ? (share ? summary(jobs) : 'Nowhere to save to yet: set SAND’s share in Settings.') : ''}>
+    <${Header} title="Downloads" under=${jobs ? (share ? summary(jobs) : 'Nowhere to save to yet: choose where in Settings.') : ''}>
       <span class="grow"></span>
       ${all.pause && html`<${Button} kind="quiet" onPress=${() => act(() => api.allTransfers('pause'))}>Pause all<//>`}
       ${all.resume && html`<${Button} kind="quiet" onPress=${() => act(() => api.allTransfers('resume'))}>Resume all<//>`}
@@ -67,8 +67,8 @@ export function Downloads({ active }) {
       ${jobs && list.length === 0 && html`<div class="empty">
         <h2>Nothing saved yet</h2>
         <p>${touch
-          ? 'Press and hold a film, a series or a season in the Video club to save it to SAND, or tap Download all for the whole list. Tap ● Record while watching a channel to record it.'
-          : 'Hold OK on a film, a series or a season in the Video club to save it to SAND, or choose Download all for the whole list. Hold OK while watching a channel to record it.'}</p>
+          ? 'Press and hold a film, a series or a season in the Video club to save it, or tap Download all for the whole list. Tap ● Record while watching a channel to record it.'
+          : 'Hold OK on a film, a series or a season in the Video club to save it, or choose Download all for the whole list. Hold OK while watching a channel to record it.'}</p>
       </div>`}
       <ul class="jobs">
         ${list.map((job, index) => html`<li class=${`job ${job.state}`} key=${job.id}>

@@ -205,6 +205,9 @@ func (r *savingRig) profile(mac string) string {
 
 // sandSeen is the share as GET /api/sand tells of it.
 type sandSeen struct {
+	Kind        string
+	Path        string
+	Whole       bool
 	Configured  bool
 	URL         string
 	User        string
@@ -404,7 +407,7 @@ func TestAShareIsTriedOutAndKept(t *testing.T) {
 	// As a person types it: no scheme's case, a folder with slashes about it.
 	typed := strings.Replace(r.sand, "http://", "HTTP://", 1)
 	text := r.want(http.StatusOK, "PUT", "/api/sand", map[string]string{"url": typed, "user": "pi", "password": davfake.DefaultPassword, "folder": "/Cobalt/Films/"}, &got)
-	want := sandSeen{Configured: true, URL: r.sand, User: "pi", Folder: "Cobalt/Films", HasPassword: true}
+	want := sandSeen{Configured: true, Kind: "share", URL: r.sand, User: "pi", Folder: "Cobalt/Films", HasPassword: true}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("answered %s, want %+v", text, want)
 	}
@@ -560,14 +563,6 @@ func TestAShareThatWillNotDoIsNotKept(t *testing.T) {
 
 	// The server's own page is no share either.
 	r.refused(http.StatusBadGateway, "SAND_NOT_DAV", "PUT", "/api/sand", with(map[string]string{"url": r.url + "/"}))
-
-	r.fake.SetTakesParts(false)
-	f = r.refused(http.StatusBadGateway, "SAND_FAILED", "PUT", "/api/sand", good)
-	if !strings.Contains(f.Detail, "parts") {
-		t.Errorf("a share that takes no parts: %+v", f)
-	}
-	r.fake.SetTakesParts(true)
-	unset("a share that takes no parts")
 
 	r.fake.AnswerAll(http.StatusForbidden)
 	f = r.refused(http.StatusBadGateway, "SAND_FORBIDDEN", "PUT", "/api/sand", good)
@@ -1378,9 +1373,8 @@ func TestAFailedDownloadIsTriedAgain(t *testing.T) {
 	film := r.named(r.items(id, map[string]string{"section": "vod"}), "Salt and Iron")
 	plan, _ := r.plan(id, map[string]any{"item": film})
 
-	// The share stops taking files in parts: SAND, put back to an old
-	// version.
-	r.fake.SetTakesParts(false)
+	// The share stops being one: something else answers at its address.
+	r.fake.SetDAV(false)
 	r.want(http.StatusOK, "POST", "/api/plans/"+plan+"/queue", map[string]any{}, nil)
 	job := r.transfers().Jobs[0]
 	failed := r.await(job.ID, "failed")
@@ -1402,7 +1396,7 @@ func TestAFailedDownloadIsTriedAgain(t *testing.T) {
 	job = r.transfers().Jobs[0]
 	r.await(job.ID, "failed")
 
-	r.fake.SetTakesParts(true)
+	r.fake.SetDAV(true)
 	var retried jobSeen
 	r.want(http.StatusOK, "POST", "/api/transfers/"+job.ID+"/retry", map[string]any{}, &retried)
 	if retried.Error != "" || retried.State == "failed" {
@@ -1825,5 +1819,97 @@ func TestWhenAJobIsShownItsTimesAreOnesAPageCanRead(t *testing.T) {
 	data, _ = json.Marshal(viewOf(transfers.Job{ID: "j", Kind: transfers.File, State: transfers.Done, CreatedAt: at, FinishedAt: at, Total: 5, Bytes: 5}))
 	if text := string(data); strings.Contains(text, "endsAt") || !strings.Contains(text, `"finishedAt":"2026-12-21T20:00:00.123Z"`) || !strings.Contains(text, `"total":5`) {
 		t.Errorf("a file: %s", text)
+	}
+}
+
+// --- places that are not SAND's share ---
+
+func TestAFolderOnTheServerIsSavedInto(t *testing.T) {
+	r := newSavingRig(t)
+	id := r.profile("00:1A:79:00:00:01")
+	dir := filepath.Join(t.TempDir(), "Videos", "Cobalt")
+
+	for _, bad := range []map[string]string{
+		{"kind": "folder"},
+		{"kind": "folder", "path": "Videos"},
+		{"kind": "tape", "path": dir},
+	} {
+		r.refused(http.StatusBadRequest, "BAD_REQUEST", "PUT", "/api/sand", bad)
+	}
+	// One that cannot be made is not kept.
+	blocked := filepath.Join(t.TempDir(), "a file")
+	os.WriteFile(blocked, nil, 0o644)
+	f := r.refused(http.StatusBadGateway, "SAND_FORBIDDEN", "PUT", "/api/sand", map[string]string{"kind": "folder", "path": filepath.Join(blocked, "x")})
+	if !strings.Contains(f.Error, blocked) {
+		t.Errorf("a folder that cannot be made: %+v", f)
+	}
+	var got sandSeen
+	r.want(http.StatusOK, "GET", "/api/sand", nil, &got)
+	if got.Configured {
+		t.Fatalf("kept all the same, as %+v", got)
+	}
+
+	r.want(http.StatusOK, "PUT", "/api/sand", map[string]string{"kind": "folder", "path": dir + "/"}, &got)
+	if !got.Configured || got.Kind != "folder" || got.Path != dir || got.URL != "" || got.HasPassword || got.Whole {
+		t.Fatalf("the folder as set: %+v", got)
+	}
+	if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
+		t.Errorf("trying the folder left %v: %v", left, err)
+	}
+	if len(r.fake.Requests()) != 0 {
+		t.Error("the share was asked about a folder")
+	}
+
+	film := r.named(r.items(id, map[string]string{"section": "vod"}), "Salt and Iron")
+	plan, planned := r.plan(id, map[string]any{"item": film})
+	if !strings.HasPrefix(planned.Folder, filepath.ToSlash(dir)+"/") {
+		t.Errorf("the plan says it goes to %q", planned.Folder)
+	}
+	r.want(http.StatusOK, "POST", "/api/plans/"+plan+"/queue", map[string]any{}, nil)
+	job := r.transfers().Jobs[0]
+	r.await(job.ID, "done")
+	data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(job.Path)))
+	if err != nil || !bytes.Equal(data, r.theFilm()) {
+		t.Fatalf("%d bytes in the folder: %v", len(data), err)
+	}
+
+	// It is still the folder after a restart, and is forgotten when asked.
+	r.restart()
+	got = sandSeen{}
+	r.want(http.StatusOK, "GET", "/api/sand", nil, &got)
+	if got.Kind != "folder" || got.Path != dir {
+		t.Errorf("after a restart: %+v", got)
+	}
+	r.want(http.StatusNoContent, "DELETE", "/api/sand", nil, nil)
+	got = sandSeen{}
+	r.want(http.StatusOK, "GET", "/api/sand", nil, &got)
+	if got.Configured || got.Kind != "" {
+		t.Errorf("forgotten, it is %+v", got)
+	}
+}
+
+func TestAShareThatTakesNoPartsIsKeptAndSaidToBeOne(t *testing.T) {
+	r := newSavingRig(t)
+	id := r.profile("00:1A:79:00:00:01")
+	r.fake.SetTakesParts(false)
+	var got sandSeen
+	r.want(http.StatusOK, "PUT", "/api/sand", map[string]string{"url": r.sand, "password": davfake.DefaultPassword, "folder": "Cobalt"}, &got)
+	if !got.Configured || got.Kind != "share" || !got.Whole {
+		t.Fatalf("a plain share as set: %+v", got)
+	}
+	film := r.named(r.items(id, map[string]string{"section": "vod"}), "Salt and Iron")
+	plan, _ := r.plan(id, map[string]any{"item": film})
+	r.want(http.StatusOK, "POST", "/api/plans/"+plan+"/queue", map[string]any{}, nil)
+	job := r.transfers().Jobs[0]
+	r.await(job.ID, "done")
+	if data, ok := r.fake.File("/Cobalt/" + job.Path); !ok || !bytes.Equal(data, r.theFilm()) {
+		t.Fatalf("%d bytes on the share", len(data))
+	}
+	// SAND's own share is not said to be one.
+	r.fake.SetTakesParts(true)
+	got = sandSeen{}
+	r.want(http.StatusOK, "PUT", "/api/sand", map[string]string{"url": r.sand, "password": davfake.DefaultPassword, "folder": "Cobalt"}, &got)
+	if got.Whole {
+		t.Errorf("SAND's share: %+v", got)
 	}
 }

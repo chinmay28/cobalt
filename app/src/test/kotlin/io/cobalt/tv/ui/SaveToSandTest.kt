@@ -50,12 +50,12 @@ class SaveToSandTest : AppScenario() {
         assertNull(vm.dialog)
 
         // The share's address and password, tried against the share as they are kept.
-        waitForText("Save to SAND")
+        waitForText("Where to save")
         rule.runOnUiThread { vm.setSaveTo(share.url().removePrefix("http://"), "not the password") }
-        waitForText("The password for SAND was not accepted")
+        waitForText("The share's password was not accepted")
         rule.runOnUiThread { vm.setSaveTo(share.url(), share.password) }
         rule.waitUntil(10_000) { vm.shareTest is ShareTest.Ok }
-        waitForText("SAND answered and the password opens it")
+        waitForText("The share answered and took a test file")
         shot("17-save-to-sand")
         back()
         rule.waitUntil(10_000) { vm.screen == Screen.Library(MediaSection.VOD) }
@@ -92,7 +92,7 @@ class SaveToSandTest : AppScenario() {
         press("Download 12 files")
         assertNull(vm.dialog)
         assertEquals(12, vm.transfers.value.size)
-        waitForText("Saving 12 files to SAND")
+        waitForText("Saving 12 files")
 
         press("Downloads")
         rule.waitUntil(10_000) { vm.screen is Screen.Transfers }

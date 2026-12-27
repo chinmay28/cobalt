@@ -405,6 +405,7 @@ func TestEveryErrorHasALineAPersonCanRead(t *testing.T) {
 		{Kind: webdav.NoParts}, {Kind: webdav.NoFolder}, {Kind: webdav.Locked}, {Kind: webdav.TooLarge},
 		{Kind: webdav.Busy}, {Kind: webdav.StoreFailed, Message: "no room"},
 		{Kind: webdav.Refused, Code: 500, Message: "boom"}, {Kind: webdav.Refused, Code: 500},
+		{Kind: webdav.Full}, {Kind: webdav.Denied}, {Kind: webdav.Refused, Message: "input/output error"},
 	}
 	for _, e := range all {
 		if len(e.Text(address)) <= 10 {
@@ -415,11 +416,14 @@ func TestEveryErrorHasALineAPersonCanRead(t *testing.T) {
 		}
 	}
 	for i, want := range map[int]string{
-		0:  "SAND did not answer at " + address,
-		1:  "The password for SAND was not accepted",
-		8:  "SAND could not store the file: no room",
-		9:  "SAND refused the request: boom (500)",
-		10: "SAND refused the request (500)",
+		0:  "The share did not answer at " + address,
+		1:  "The share's password was not accepted",
+		8:  "The file could not be stored: no room",
+		9:  "The share refused the request: boom (500)",
+		10: "The share refused the request (500)",
+		11: "There is no room left at " + address,
+		12: "Nothing may be written at " + address,
+		13: "Saving to " + address + " failed: input/output error",
 	} {
 		if got := all[i].Text(address); got != want {
 			t.Errorf("%v reads %q, want %q", all[i].Kind, got, want)

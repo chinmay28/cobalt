@@ -47,7 +47,7 @@ class TransferServiceTest {
         assertNotNull(shadow.lastForegroundNotification)
         assertTrue(shadow.lastForegroundNotification.extras.getString("android.title")!!.isNotBlank())
         val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        assertEquals("Saving to SAND", manager.getNotificationChannel("saving").name)
+        assertEquals("Saving", manager.getNotificationChannel("saving").name)
 
         // The job ends (there is nowhere to save to), and after a moment the service stops itself.
         val deadline = System.currentTimeMillis() + 20_000

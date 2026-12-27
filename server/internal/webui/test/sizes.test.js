@@ -43,7 +43,7 @@ test('a job in a line', () => {
   assert.equal(progressLine(job({ bytes: 50 * MB, total: 200 * MB, rate: 5 * MB }), 0), '50.0 MB of 200 MB · 5.00 MB/s · 30 s left')
   assert.equal(progressLine(job({ bytes: 50 * MB, total: 200 * MB }), 0), '50.0 MB of 200 MB · starting…')
   assert.equal(progressLine(job({ bytes: 50 * MB, rate: MB }), 0), '50.0 MB · 1.00 MB/s')
-  assert.equal(progressLine(job({ state: 'storing' }), 0), 'SAND is storing it…')
+  assert.equal(progressLine(job({ state: 'storing' }), 0), 'Being stored…')
   assert.equal(progressLine(job({ state: 'paused' }), 0), 'Paused')
   assert.equal(progressLine(job({ state: 'paused', bytes: 5 * MB }), 0), 'Paused · 5.00 MB sent so far')
   assert.equal(progressLine(job({ state: 'done', bytes: 3 * MB }), 0), 'Saved · 3.00 MB')

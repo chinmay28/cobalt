@@ -1,7 +1,7 @@
 // A Cobalt server with its demo portal, and a browser pointed at it.
 
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -68,6 +68,15 @@ export async function startServer(env = {}) {
         headers: { Authorization: `Basic ${Buffer.from('cobalt:open sesame').toString('base64')}` },
       })
       return { status: res.status, bytes: (await res.arrayBuffer()).byteLength }
+    },
+    /** A folder on the server's own disk to save into, and a file in it by its path: its size, or -1. */
+    folder: join(data, 'saved'),
+    inFolder(path) {
+      try {
+        return statSync(join(data, 'saved', path)).size
+      } catch {
+        return -1
+      }
     },
     log: () => log,
     async stop() {

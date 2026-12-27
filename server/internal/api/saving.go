@@ -60,8 +60,9 @@ const (
 	maxUnder = 8
 )
 
-// Saving is saving to SAND, the WebDAV share: where the share is, the queue
-// of films and recordings on their way to it, and the working out of what a
+// Saving is saving what the portal plays: where to (SAND Harbor's share, a
+// NAS or any other WebDAV share, a folder on this machine), the queue of
+// films and recordings on their way there, and the working out of what a
 // folder holds before it is queued.
 //
 // The contract:
@@ -71,7 +72,8 @@ const (
 //     the next Saving over the same directory picks up. Between the two,
 //     Routes may be given any number of muxes.
 //   - What is saved is read by this server and sent on a part at a time: no
-//     file is ever held whole, here or on disk.
+//     file is ever held whole in memory, nor on disk unless a folder on
+//     this machine is where it is being saved.
 //   - The share's password is kept in the data directory, in a file only its
 //     owner reads, and is never sent to a page or to the log. Nor is a link.
 //   - It is safe for use by many goroutines at once.
@@ -117,7 +119,7 @@ func NewSaving(dir string, sessions Sessions, streams *http.Client, log func(str
 	s.settings = settings
 	s.manager = transfers.NewManager(transfers.Options{
 		Links:  transfers.LinkFunc(s.link),
-		Shares: settings,
+		Places: settings,
 		Store:  transfers.FileStore(filepath.Join(dir, transfersFile)),
 		HTTP:   s.http, ShareHTTP: s.share,
 		Log: s.log,
@@ -227,7 +229,14 @@ func (s *Saving) failWith(w http.ResponseWriter, r *http.Request, err error) {
 
 // sandView is the share as a page is told of it: never its password.
 type sandView struct {
-	Configured  bool   `json:"configured"`
+	Configured bool `json:"configured"`
+	// Kind is "share" or "folder"; "" while nothing is set.
+	Kind string `json:"kind,omitempty"`
+	// Path is the folder on the server, for a folder.
+	Path string `json:"path,omitempty"`
+	// Whole says the share takes no file in parts, so that one interrupted
+	// begins again. It is said when a share has just been tried out.
+	Whole       bool   `json:"whole,omitempty"`
 	URL         string `json:"url"`
 	User        string `json:"user"`
 	Folder      string `json:"folder"`
@@ -239,7 +248,10 @@ func (s *Saving) sand() sandView {
 	if !ok {
 		return sandView{}
 	}
-	return sandView{Configured: true, URL: kept.URL, User: kept.User, Folder: kept.Folder, HasPassword: kept.Password != ""}
+	if kept.Local() {
+		return sandView{Configured: true, Kind: save.KindFolder, Path: kept.Path}
+	}
+	return sandView{Configured: true, Kind: save.KindShare, URL: kept.URL, User: kept.User, Folder: kept.Folder, HasPassword: kept.Password != ""}
 }
 
 func (s *Saving) getSand(w http.ResponseWriter, r *http.Request) {
@@ -250,6 +262,8 @@ func (s *Saving) getSand(w http.ResponseWriter, r *http.Request) {
 // was kept before stays if not.
 func (s *Saving) putSand(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Kind     string `json:"kind"`
+		Path     string `json:"path"`
 		URL      string `json:"url"`
 		User     string `json:"user"`
 		Password string `json:"password"`
@@ -258,7 +272,7 @@ func (s *Saving) putSand(w http.ResponseWriter, r *http.Request) {
 	if !read(w, r, &body) {
 		return
 	}
-	next, err := save.Settings{URL: body.URL, User: body.User, Password: body.Password, Folder: body.Folder}.Clean()
+	next, err := save.Settings{Kind: body.Kind, Path: body.Path, URL: body.URL, User: body.User, Password: body.Password, Folder: body.Folder}.Clean()
 	var bad *save.BadSettings
 	if errors.As(err, &bad) {
 		writeJSON(w, http.StatusBadRequest, failure{Error: bad.Reason, Code: "BAD_REQUEST", Fields: map[string]string{bad.Field: bad.Reason}})
@@ -276,12 +290,13 @@ func (s *Saving) putSand(w http.ResponseWriter, r *http.Request) {
 	if kept, ok := s.settings.Get(); ok && next.Password == "" && kept.SameServer(next) {
 		next.Password = kept.Password
 	}
-	share, _ := next.Share()
+	place, _ := next.Place()
 	ctx, cancel := context.WithTimeout(r.Context(), tryWithin)
 	defer cancel()
-	if err := save.Try(ctx, s.share, share); err != nil {
+	info, err := save.TryPlace(ctx, s.share, place)
+	if err != nil {
 		if r.Context().Err() == nil {
-			status, f := sandFailure(err, share.Folder())
+			status, f := sandFailure(err, place.String())
 			s.log("the share was tried and would not do: " + f.Error)
 			writeJSON(w, status, f)
 		}
@@ -292,8 +307,10 @@ func (s *Saving) putSand(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "INTERNAL", "the share answered, and its settings could not be kept on the server")
 		return
 	}
-	s.log("saving to " + share.Folder())
-	writeJSON(w, http.StatusOK, s.sand())
+	s.log("saving to " + place.String())
+	view := s.sand()
+	view.Whole = info.Whole
+	writeJSON(w, http.StatusOK, view)
 }
 
 func (s *Saving) forgetSand(w http.ResponseWriter, r *http.Request) {
@@ -326,9 +343,9 @@ func sandFailure(err error, address string) (int, failure) {
 		f.Code = "SAND_AUTH"
 	case e.Kind == webdav.NotWebDAV:
 		f.Code = "SAND_NOT_DAV"
-	case e.Kind == webdav.NoFolder, e.Kind == webdav.Refused && e.Code == http.StatusForbidden:
+	case e.Kind == webdav.NoFolder, e.Kind == webdav.Denied, e.Kind == webdav.Refused && e.Code == http.StatusForbidden:
 		f.Code = "SAND_FORBIDDEN"
-	case e.Kind == webdav.Refused && e.Code == http.StatusInsufficientStorage:
+	case e.Kind == webdav.Full, e.Kind == webdav.Refused && e.Code == http.StatusInsufficientStorage:
 		f.Code = "SAND_FULL"
 	default:
 		// The page shows what the share said, where it said anything.
@@ -342,8 +359,8 @@ func sandFailure(err error, address string) (int, failure) {
 // configured reports whether there is a share to save to; false, having
 // answered, if there is none.
 func (s *Saving) configured(w http.ResponseWriter) bool {
-	if _, ok := s.settings.Share(); !ok {
-		fail(w, http.StatusConflict, "SAND_NOT_SET", "there is nowhere to save to yet: set up the share first")
+	if _, ok := s.settings.Place(); !ok {
+		fail(w, http.StatusConflict, "SAND_NOT_SET", "there is nowhere to save to yet: choose where in Settings first")
 		return false
 	}
 	return true
@@ -394,9 +411,12 @@ func viewOf(job transfers.Job) transferView {
 	return v
 }
 
-// shareView is the share as the list of transfers names it.
+// shareView is where things are saved as the list of transfers names it:
+// a share's address and folder, or a folder's path.
 type shareView struct {
 	Configured bool   `json:"configured"`
+	Kind       string `json:"kind,omitempty"`
+	Path       string `json:"path,omitempty"`
 	URL        string `json:"url"`
 	Folder     string `json:"folder"`
 }
@@ -412,7 +432,10 @@ func (s *Saving) listTransfers(w http.ResponseWriter, r *http.Request) {
 		out.Jobs[i] = viewOf(job)
 	}
 	if kept, ok := s.settings.Get(); ok {
-		out.Share = &shareView{Configured: true, URL: kept.URL, Folder: kept.Folder}
+		out.Share = &shareView{Configured: true, Kind: save.KindShare, URL: kept.URL, Folder: kept.Folder}
+		if kept.Local() {
+			out.Share = &shareView{Configured: true, Kind: save.KindFolder, Path: kept.Path}
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -735,7 +758,12 @@ func (s *Saving) viewOfPlan(plan save.Plan) planView {
 		}
 	}
 	if kept, ok := s.settings.Get(); ok && len(plan.Files) > 0 {
-		if kept.Folder != "" {
+		switch {
+		case kept.Local():
+			// A folder on this machine is named whole: there is no share
+			// whose name would say where it is.
+			common = append([]string{strings.TrimRight(filepath.ToSlash(kept.Path), "/")}, common...)
+		case kept.Folder != "":
 			common = append([]string{kept.Folder}, common...)
 		}
 		v.Folder = strings.Join(common, "/")

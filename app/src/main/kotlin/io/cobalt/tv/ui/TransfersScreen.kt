@@ -51,7 +51,7 @@ import io.cobalt.tv.ui.theme.LocalLayout
 import io.cobalt.tv.ui.theme.screenPadding
 
 /**
- * Everything being saved to SAND: what is on its way, with how far it has
+ * Everything being saved: what is on its way, with how far it has
  * got, then what is waiting, then what is done or went wrong. Each can be
  * cancelled, tried again, or taken off the list.
  */
@@ -78,7 +78,7 @@ fun TransfersScreen(vm: AppViewModel, here: Screen.Transfers) {
         }
         Text("Downloads", style = Cobalt.H1, modifier = Modifier.padding(top = 14.dp))
         Text(
-            saveTo.share?.let { "${summary(jobs)}  ·  to ${it.folder}" } ?: "Nowhere to save to yet: set SAND's share in Settings.",
+            saveTo.place?.let { "${summary(jobs)}  ·  to ${it.name}" } ?: "Nowhere to save to yet: choose where in Settings.",
             style = Cobalt.Lede,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -171,10 +171,10 @@ private fun Empty(touch: Boolean, modifier: Modifier) {
         Text("Nothing saved yet", style = Cobalt.H2)
         Text(
             if (touch) {
-                "Press and hold a film, a series or a season in the Video club to save it to SAND, or tap Download all " +
+                "Press and hold a film, a series or a season in the Video club to save it, or tap Download all " +
                     "for the whole list. Tap ● Record while watching a channel to record it."
             } else {
-                "Hold OK on a film, a series or a season in the Video club to save it to SAND, or choose Download all " +
+                "Hold OK on a film, a series or a season in the Video club to save it, or choose Download all " +
                     "for the whole list. Hold OK while watching a channel to record it."
             },
             style = Cobalt.Lede,

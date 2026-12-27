@@ -83,7 +83,7 @@ export function progressLine(job, now) {
     case 'paused':
       return job.bytes > 0 ? `Paused · ${sent} sent so far` : 'Paused'
     case 'storing':
-      return 'SAND is storing it…'
+      return 'Being stored…'
     case 'done':
       return job.kind === 'live' ? `Recorded · ${sent}` : `Saved · ${sent}`
     case 'cancelled':

@@ -107,7 +107,7 @@ func (r *rig) here() (webdav.Share, bool) {
 func (r *rig) manager(change ...func(*Options)) *Manager {
 	r.t.Helper()
 	timing := quick()
-	o := Options{Links: r.portal.links(), Shares: ShareFunc(r.here), HTTP: r.http, Log: r.log, timing: &timing}
+	o := Options{Links: r.portal.links(), Places: ShareFunc(r.here), HTTP: r.http, Log: r.log, timing: &timing}
 	for _, c := range change {
 		c(&o)
 	}
@@ -547,7 +547,7 @@ func TestAShareThatFailsToStoreIsAskedAgainAndNotForEver(t *testing.T) {
 	r.share.SetStoreFailures(99)
 	m.Add(film("day", int64(len(data))))
 	failed := r.failed(m, "day")
-	if !strings.HasPrefix(failed.Error, "SAND could not store the file") {
+	if !strings.HasPrefix(failed.Error, "The file could not be stored") {
 		t.Errorf("failed with %q", failed.Error)
 	}
 	if !failed.Retryable {
@@ -1384,15 +1384,15 @@ func TestNoShareOrOneThatWillNotHaveUsFailsTheJobInPlainWords(t *testing.T) {
 	r := newRig(t)
 	r.portal.file("/night", randomBytes(10*kib))
 	none := r.manager(func(o *Options) {
-		o.Shares = ShareFunc(func() (webdav.Share, bool) { return webdav.Share{}, false })
+		o.Places = ShareFunc(func() (webdav.Share, bool) { return webdav.Share{}, false })
 	})
 	none.Add(film("night", Unknown))
-	if got := r.failed(none, "night").Error; got != "SAND is not set up. Add its address in Settings." {
+	if got := r.failed(none, "night").Error; got != "There is nowhere to save to. Choose where in Settings." {
 		t.Errorf("with no share it failed with %q", got)
 	}
 
 	wrong := r.manager(func(o *Options) {
-		o.Shares = ShareFunc(func() (webdav.Share, bool) {
+		o.Places = ShareFunc(func() (webdav.Share, bool) {
 			share, _ := r.here()
 			share.Password = "guess"
 			return share, true
@@ -1400,18 +1400,18 @@ func TestNoShareOrOneThatWillNotHaveUsFailsTheJobInPlainWords(t *testing.T) {
 	})
 	wrong.Add(film("night", Unknown))
 	failed := r.failed(wrong, "night")
-	if failed.Error != "The password for SAND was not accepted" {
+	if failed.Error != "The share's password was not accepted" {
 		t.Errorf("with the wrong password it failed with %q", failed.Error)
 	}
 	if strings.Contains(strings.Join(r.logged(), "\n"), "guess") || strings.Contains(failed.Error, "guess") {
 		t.Error("the password was written down")
 	}
 
-	r.share.SetTakesParts(false)
-	old := r.manager()
-	old.Add(film("night", Unknown))
-	if got := r.failed(old, "night").Error; got != "This server does not take a file in parts. SAND Harbor needs updating." {
-		t.Errorf("with a share that takes no parts it failed with %q", got)
+	r.share.SetDAV(false)
+	other := r.manager()
+	other.Add(film("night", Unknown))
+	if got := r.failed(other, "night").Error; !strings.HasSuffix(got, "is not a WebDAV share") {
+		t.Errorf("with something that is no share it failed with %q", got)
 	}
 	if n := r.portal.linksGiven(); n != 0 {
 		t.Errorf("%d links asked for, want none", n)
@@ -1750,7 +1750,7 @@ func TestAFileTheShareLosesWhileStoringItIsBegunAgain(t *testing.T) {
 		})
 		r.share.Forget()
 	}
-	if got := r.failed(m, "day").Error; got != "SAND kept losing the file before it was stored" {
+	if got := r.failed(m, "day").Error; got != "The file kept being lost where it was being saved, before it was stored" {
 		t.Errorf("failed with %q", got)
 	}
 }

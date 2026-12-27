@@ -34,7 +34,7 @@ class VpsTest : AppScenario() {
         rule.runOnUiThread { vm.saveProfile(null, ProfileDraft(name = "Living room", portalUrl = portal.url, mac = "00:1A:79:00:00:01")) }
         waitForText("Harbour News 24")
         rule.runOnUiThread { vm.openSettings() }
-        waitForText("Save to SAND")
+        waitForText("Where to save")
         press("Set up VPS proxy")
         waitForText("VPS address")
         press("Next")

@@ -2,6 +2,7 @@ package save
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/chinmay28/cobalt/server/internal/davfake"
+	"github.com/chinmay28/cobalt/server/internal/sink"
 	"github.com/chinmay28/cobalt/server/internal/webdav"
 )
 
@@ -324,9 +326,6 @@ func TestTryingAShareSaysWhatIsWrongWithIt(t *testing.T) {
 	if _, err := try(func(f *davfake.Share, _ *webdav.Share) { f.SetDAV(false) }, davfake.Options{}); kind(err) != webdav.NotWebDAV {
 		t.Errorf("not a share: %v", err)
 	}
-	if _, err := try(func(f *davfake.Share, _ *webdav.Share) { f.SetTakesParts(false) }, davfake.Options{}); kind(err) != webdav.NoParts {
-		t.Errorf("a share that takes no parts: %v", err)
-	}
 	if _, err := try(func(_ *davfake.Share, s *webdav.Share) { s.URL = "http://127.0.0.1:1/dav/" }, davfake.Options{}); kind(err) != webdav.Unreachable {
 		t.Errorf("nothing there: %v", err)
 	}
@@ -363,5 +362,136 @@ func TestTryingAShareStopsWhenNobodyIsWaiting(t *testing.T) {
 	cancel()
 	if err := Try(ctx, nil, share); !errors.Is(err, context.Canceled) {
 		t.Errorf("after the context was done: %v", err)
+	}
+}
+
+// --- places that are not SAND's share ---
+
+func TestAFolderOnThisMachineIsKeptByItsPathAlone(t *testing.T) {
+	got, err := Settings{Kind: KindFolder, Path: " /mnt/nas//Cobalt/ ", URL: "http://sand/dav/", Password: "left over"}.Clean()
+	if want := (Settings{Kind: KindFolder, Path: "/mnt/nas/Cobalt"}); err != nil || got != want {
+		t.Fatalf("cleaned: %#v, %v; want %#v", got, err, want)
+	}
+	place, ok := got.Place()
+	if !ok || !place.Local() || place.Dir != "/mnt/nas/Cobalt" || got.String() != "/mnt/nas/Cobalt" {
+		t.Errorf("place %#v %v, reads %q", place, ok, got)
+	}
+	if _, ok := got.Share(); ok {
+		t.Error("a folder is a share")
+	}
+	if got.SameServer(got) {
+		t.Error("a folder is on a server a password may be sent to")
+	}
+	for _, c := range []struct {
+		typed Settings
+		field string
+	}{
+		{Settings{Kind: KindFolder}, "path"},
+		{Settings{Kind: KindFolder, Path: "Videos"}, "path"},
+		{Settings{Kind: KindFolder, Path: "./Videos"}, "path"},
+		{Settings{Kind: KindFolder, Path: "/mnt/a\x00b"}, "path"},
+		{Settings{Kind: KindFolder, Path: "/" + strings.Repeat("x", 2000)}, "path"},
+		{Settings{Kind: "tape", URL: "http://sand/dav/"}, "kind"},
+	} {
+		_, err := c.typed.Clean()
+		var bad *BadSettings
+		if !errors.As(err, &bad) || bad.Field != c.field || bad.Reason == "" {
+			t.Errorf("%#v: %v, want the %s refused", c.typed, err, c.field)
+		}
+	}
+	// A share says so, or says nothing, as a file from before there were
+	// folders does.
+	for _, kind := range []string{"", KindShare} {
+		share, err := Settings{Kind: kind, URL: "sand/dav"}.Clean()
+		if place, ok := share.Place(); err != nil || !ok || place.Local() || place.Share.URL != "http://sand/dav/" {
+			t.Errorf("kind %q: %#v, %v", kind, share, err)
+		}
+	}
+}
+
+func TestAFolderIsKeptAndReadBack(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sand.json")
+	store, _ := OpenSettings(path)
+	want := Settings{Kind: KindFolder, Path: "/mnt/nas/Cobalt"}
+	if err := store.Put(want); err != nil {
+		t.Fatal(err)
+	}
+	again, err := OpenSettings(path)
+	if got, ok := again.Get(); err != nil || !ok || got != want {
+		t.Fatalf("read back %#v %v %v", got, ok, err)
+	}
+	if place, ok := again.Place(); !ok || place.Dir != "/mnt/nas/Cobalt" {
+		t.Errorf("place %#v %v", place, ok)
+	}
+	if _, ok := again.Share(); ok {
+		t.Error("a folder was given as a share")
+	}
+}
+
+// A file written before there were kinds holds a share, and a version from
+// then reads a share written now: the keys it knows are as they were.
+func TestSettingsFromBeforeThereWereFoldersAreAShare(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sand.json")
+	old := `{"url": "http://sand/dav/", "user": "me", "password": "open sesame", "folder": "Cobalt"}`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenSettings(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	place, ok := store.Place()
+	if !ok || place.Local() || place.Share.URL != "http://sand/dav/Cobalt/" || place.Share.Password != "open sesame" {
+		t.Fatalf("place %#v %v", place, ok)
+	}
+	kept, _ := store.Get()
+	if err := store.Put(kept); err != nil {
+		t.Fatal(err)
+	}
+	var written map[string]any
+	data, _ := os.ReadFile(path)
+	if err := json.Unmarshal(data, &written); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{"url": "http://sand/dav/", "user": "me", "password": "open sesame", "folder": "Cobalt"} {
+		if written[key] != want {
+			t.Errorf("%s written as %v, want %q", key, written[key], want)
+		}
+	}
+	if _, has := written["kind"]; has {
+		t.Error("a share is written with a kind an older version would not know")
+	}
+}
+
+func TestTryingAFolderWritesIntoItAndLeavesNothing(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "new", "Cobalt")
+	info, err := TryPlace(context.Background(), nil, sink.Place{Dir: dir})
+	if err != nil || info.Whole {
+		t.Fatalf("trying a folder: %+v, %v", info, err)
+	}
+	left, err := os.ReadDir(dir)
+	if err != nil || len(left) != 0 {
+		t.Errorf("the folder holds %v: %v", left, err)
+	}
+	blocked := filepath.Join(t.TempDir(), "a file")
+	os.WriteFile(blocked, nil, 0o644)
+	if _, err := TryPlace(context.Background(), nil, sink.Place{Dir: filepath.Join(blocked, "x")}); !webdav.IsKind(err, webdav.NoFolder) {
+		t.Errorf("a folder under a file: %v", err)
+	}
+}
+
+func TestTryingAShareThatTakesNoPartsSaysSoAndLeavesNothing(t *testing.T) {
+	fake, share := fakeShare(t, davfake.Options{}, "Cobalt")
+	fake.SetTakesParts(false)
+	info, err := TryPlace(context.Background(), nil, sink.Place{Share: share})
+	if err != nil || !info.Whole {
+		t.Fatalf("trying a plain share: %+v, %v", info, err)
+	}
+	if stored := fake.Stored(); len(stored) != 0 {
+		t.Errorf("left on the share: %v", stored)
+	}
+	fake.SetTakesParts(true)
+	if info, err := TryPlace(context.Background(), nil, sink.Place{Share: share}); err != nil || info.Whole {
+		t.Errorf("trying SAND's share: %+v, %v", info, err)
 	}
 }

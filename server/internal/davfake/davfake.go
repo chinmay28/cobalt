@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -104,6 +105,8 @@ type Options struct {
 //     a file of that length is stored there already.
 //   - DELETE gives an upload up and removes what is stored: 204, or 404 if
 //     there was nothing.
+//   - PUT with no Content-Range stores the whole body, and MOVE gives a
+//     stored file the name in Destination: what any WebDAV server does.
 //   - GET and HEAD read a stored file, with ranges.
 //
 // A Share is safe for use by many goroutines at once.
@@ -459,6 +462,33 @@ func (s *Share) answer(r *http.Request, path, header string, body []byte, cut bo
 			return status(http.StatusNoContent)
 		}
 		return text(http.StatusNotFound, "nothing there")
+
+	case "MOVE":
+		// A file takes another name, over whatever had it: how a server
+		// that takes no parts is given a file that is whole or not there.
+		file, ok := s.files[path]
+		if !ok {
+			return text(http.StatusNotFound, "nothing there")
+		}
+		to, err := url.Parse(r.Header.Get("Destination"))
+		rest, inside := strings.CutPrefix(to.Path+"/", Prefix)
+		if err != nil || !inside || clean(rest) == "/" {
+			return text(http.StatusBadGateway, "the destination is not on the share")
+		}
+		dest := clean(rest)
+		if !s.folders[parent(dest)] {
+			return text(http.StatusConflict, "the folder is not there")
+		}
+		_, replaced := s.files[dest]
+		if replaced && strings.EqualFold(r.Header.Get("Overwrite"), "F") {
+			return text(http.StatusPreconditionFailed, "something is there already")
+		}
+		delete(s.files, path)
+		s.files[dest] = file
+		if replaced {
+			return status(http.StatusNoContent)
+		}
+		return status(http.StatusCreated)
 
 	case http.MethodGet, http.MethodHead:
 		file, ok := s.files[path]

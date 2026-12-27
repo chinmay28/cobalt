@@ -477,7 +477,7 @@ input.find { width: 14rem; padding: 0.4rem 0.8rem; border-radius: 2rem; }
 .watched-time { flex: none; min-width: 3.4rem; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 .watched-who { flex: none; max-width: 40%; text-align: right; overflow-wrap: anywhere; }
 @media (pointer: coarse) {
-  .control .button.chip { min-height: 44px; }
+  .control .button.chip, .settings .form .button.chip { min-height: 44px; }
 }
 
 /* --- a phone, either way up, or any narrow window: one column, the sections along the bottom --- */

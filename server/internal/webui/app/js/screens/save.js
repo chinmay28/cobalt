@@ -1,10 +1,11 @@
-// Saving to SAND: the questions asked before anything is sent. What is
+// Saving a film or a recording: the questions asked before anything is sent. What is
 // saved is read by the Cobalt server and sent on by it, so it carries on
 // with this page closed.
 
 import { html, useEffect, useRef, useState } from '../view.js'
 import { useApp, useSession, useNow, Button, Dialog, Spinner } from '../ui.js'
 import { problem } from '../messages.js'
+import { isSet, placeLine } from '../place.js'
 import { clock } from '../timetext.js'
 import { bytes, minutes as inWords } from '../sizes.js'
 
@@ -20,7 +21,7 @@ function useShare() {
   const [share, setShare] = useState(null)
   useEffect(() => {
     let wanted = true
-    api.sand().then((s) => wanted && setShare(s), () => wanted && setShare({ url: '' }))
+    api.sand().then((s) => wanted && setShare(s), () => wanted && setShare({ configured: false }))
     return () => {
       wanted = false
     }
@@ -38,8 +39,8 @@ function Nowhere({ onClose }) {
     session.show('settings')
   }
   return html`<div class="dialog-body">
-    <p>Cobalt TV saves films and recordings straight to SAND Harbor's WebDAV share on your network. Give it the share's
-      address and password in Settings, then come back.</p>
+    <p>Cobalt TV saves films and recordings to a share on your network (SAND Harbor, a NAS, any WebDAV server) or to a
+      folder on the Cobalt server. Choose where in Settings, then come back.</p>
     <div class="row">
       <${Button} kind="primary" first onPress=${settings}>Open Settings<//>
       <${Button} onPress=${onClose}>Cancel<//>
@@ -69,10 +70,10 @@ export function RecordDialog({ channel, onAir, onClose }) {
     }
   }
 
-  if (!share) return html`<${Dialog} title="Record to SAND" onClose=${onClose}><div class="dialog-body"><${Spinner}>One moment…<//></div><//>`
-  if (!share.url) return html`<${Dialog} title="Nowhere to save to yet" onClose=${onClose}><${Nowhere} onClose=${onClose} /><//>`
+  if (!share) return html`<${Dialog} title="Record" onClose=${onClose}><div class="dialog-body"><${Spinner}>One moment…<//></div><//>`
+  if (!isSet(share)) return html`<${Dialog} title="Nowhere to save to yet" onClose=${onClose}><${Nowhere} onClose=${onClose} /><//>`
   const failure = state.error ? problem(state.error) : null
-  return html`<${Dialog} title="Record to SAND" onClose=${onClose}>
+  return html`<${Dialog} title="Record" onClose=${onClose}>
     <div class="dialog-body">
       <h3>${channel.number ? `${channel.number}  ` : ''}${channel.name}</h3>
       ${onAir && html`<p class="muted clamp">On now: ${onAir.title} · ${clock(onAir.start)}–${clock(onAir.end)}</p>`}
@@ -86,7 +87,7 @@ export function RecordDialog({ channel, onAir, onClose }) {
         <span class="record-length"><strong>${inWords(minutes)}</strong><span class="muted small">until ${clock(now + minutes * 60_000)}</span></span>
         <${Button} onPress=${() => setMinutes(Math.min(MAX_MINUTES, minutes + STEP))} label="Fifteen minutes more">+ 15 min<//>
       </div>
-      <p class="muted small">Recorded as it is broadcast, straight to Recordings on SAND, with this page closed or the screen on
+      <p class="muted small">Recorded as it is broadcast, straight to Recordings in <code>${placeLine(share)}</code>, with this page closed or the screen on
         something else. A recording is a stream of its own: on an account that allows one at a time, the channel on screen may stop.</p>
       ${failure && html`<p class="field-error">${failure.title}. ${failure.body}</p>`}
       <div class="row">
@@ -124,7 +125,7 @@ export function SaveDialog({ what, onClose }) {
   const queued = useRef(false)
 
   useEffect(() => {
-    if (!share || !share.url) return undefined
+    if (!isSet(share)) return undefined
     let wanted = true
     let timer = null
     const look = async () => {
@@ -147,14 +148,14 @@ export function SaveDialog({ what, onClose }) {
       clearTimeout(timer)
       if (planId.current && !queued.current) api.dropPlan(planId.current)
     }
-  }, [share && share.url])
+  }, [isSet(share)])
 
   const download = async () => {
     setState({ busy: true, error: null })
     try {
       const got = await api.queuePlan(planId.current)
       queued.current = true
-      nav.toast(got.queued === 1 ? 'Queued to save to SAND' : `${got.queued} files queued to save to SAND`)
+      nav.toast(got.queued === 1 ? 'Queued to save' : `${got.queued} files queued to save`)
       onClose()
     } catch (error) {
       setState({ busy: false, error })
@@ -162,14 +163,14 @@ export function SaveDialog({ what, onClose }) {
   }
 
   const title = what.item ? what.item.name : what.title
-  if (!share) return html`<${Dialog} title="Save to SAND" onClose=${onClose}><div class="dialog-body"><${Spinner}>One moment…<//></div><//>`
-  if (!share.url) return html`<${Dialog} title="Nowhere to save to yet" onClose=${onClose}><${Nowhere} onClose=${onClose} /><//>`
+  if (!share) return html`<${Dialog} title="Download" onClose=${onClose}><div class="dialog-body"><${Spinner}>One moment…<//></div><//>`
+  if (!isSet(share)) return html`<${Dialog} title="Nowhere to save to yet" onClose=${onClose}><${Nowhere} onClose=${onClose} /><//>`
   const failure = state.error ? problem(state.error) : null
   const files = plan ? plan.files : []
   const total = !plan || plan.listing || !files.length ? '…'
     : plan.bytes === 0 && !plan.measuring ? 'Unknown'
     : `${bytes(plan.bytes)}${plan.measuring || plan.unknown > 0 ? ' +' : ''}`
-  return html`<${Dialog} title="Save to SAND" onClose=${onClose} wide>
+  return html`<${Dialog} title="Download" onClose=${onClose} wide>
     <div class="dialog-body">
       <h3 class="clamp">${title}</h3>
       <div class="figures">
@@ -186,8 +187,8 @@ export function SaveDialog({ what, onClose }) {
       ${plan && html`<p class="muted small">${planNote(plan)}</p>`}
       ${plan && plan.folder && html`<p class="muted small">To <code>${plan.folder}</code></p>`}
       ${!plan && !failure && html`<${Spinner}>Looking…<//>`}
-      <p class="muted small">Sent to SAND as it is read, in parts, by the Cobalt server; nothing is kept on this device. It carries on
-        with this page closed, and picks up from the last whole part if the network drops.</p>
+      <p class="muted small">Saved as it is read, in parts, by the Cobalt server; nothing is kept on this device. It carries on
+        with this page closed, and picks up where it was if the network drops.</p>
       ${failure && html`<p class="field-error">${failure.title}. ${failure.body}</p>`}
       <div class="row">
         <${Button} kind="primary" first onPress=${download} disabled=${state.busy || !files.length}>

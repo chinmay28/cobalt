@@ -45,6 +45,9 @@ import io.cobalt.tv.browse.ResumeBook
 import io.cobalt.tv.save.DownloadPlan
 import io.cobalt.tv.save.DownloadPlanner
 import io.cobalt.tv.save.PlanTarget
+import io.cobalt.tv.save.LocalPlace
+import io.cobalt.tv.save.PlaceText
+import io.cobalt.tv.save.SaveKind
 import io.cobalt.tv.save.SaveTo
 import io.cobalt.tv.save.Sizes
 import io.cobalt.tv.save.recordingJob
@@ -103,13 +106,13 @@ sealed interface SaveDialog {
     data object NoShare : SaveDialog
 }
 
-/** How asking the share about itself went. */
+/** How trying the place to save to went. */
 sealed interface ShareTest {
     data object Idle : ShareTest
     data object Testing : ShareTest
 
-    /** It answered, the password opened it, and it takes files in parts of up to [maxPartSize]. */
-    data class Ok(val maxPartSize: Long) : ShareTest
+    /** A test file was written there and removed. [line] says so, in the words for that kind of place. */
+    data class Ok(val line: String) : ShareTest
     data class Failed(val message: String) : ShareTest
 }
 
@@ -851,7 +854,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { account = s.portal.accountInfo().getOrNull() ?: emptyList() }
     }
 
-    // --- Saving to SAND -------------------------------------------------
+    // --- Saving: to a share, or to a folder on this device ----------------
 
     /** Everything being saved, waiting, and done, newest last. */
     val transfers: StateFlow<List<TransferJob>> = graph.transfers.jobs
@@ -899,7 +902,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun plan(target: PlanTarget, section: MediaSection) {
         val s = session ?: return
-        if (graph.saveTo.share() == null) {
+        if (graph.saveTo.place() == null) {
             dialog = SaveDialog.NoShare
             return
         }
@@ -914,13 +917,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val jobs = plan.jobs(s.profile.id, System.currentTimeMillis()) { UUID.randomUUID().toString() }
         graph.transfers.enqueue(jobs)
         dismissDialog()
-        showToast(if (jobs.size == 1) "Saving ${jobs.first().title} to SAND" else "Saving ${jobs.size} files to SAND")
+        showToast(if (jobs.size == 1) "Saving ${jobs.first().title}" else "Saving ${jobs.size} files")
     }
 
     /** Record, in the player: asks for how long. */
     fun askRecord(channel: Channel? = player.channel) {
         channel ?: return
-        dialog = if (graph.saveTo.share() == null) SaveDialog.NoShare else SaveDialog.Record(channel)
+        dialog = if (graph.saveTo.place() == null) SaveDialog.NoShare else SaveDialog.Record(channel)
     }
 
     /** Records [channel] from now for [minutes], whatever the app is doing meanwhile. */
@@ -973,24 +976,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Has every paused file wait its turn again. */
     fun resumeAllTransfers() = graph.transfers.resumeAll()
 
-    /** Keeps the address and password, and asks the share whether they are right. */
-    fun setSaveTo(url: String, password: String) {
-        graph.saveTo.set(url, password)
+    /** Saves to the share at [url] from here on, opened as [user] if one is given, and tries it out. */
+    fun setSaveTo(url: String, password: String, user: String = "") {
+        graph.saveTo.set(url, password, user)
         testSaveTo()
     }
 
+    /** Saves to the folder at [dir] on this device from here on, and tries it out. */
+    fun setSaveFolder(dir: String) {
+        graph.saveTo.setFolder(dir)
+        testSaveTo()
+    }
+
+    /** The folders on this device there are to save to. */
+    fun localPlaces(): List<LocalPlace> = graph.localPlaces()
+
+    /** The person did not let the app write to the device's storage. Nothing is changed. */
+    fun saveFolderRefused() {
+        shareTestJob?.cancel()
+        shareTest = ShareTest.Failed("Cobalt TV was not allowed to write to this device's storage, so nothing can be saved there.")
+    }
+
+    /** Tries the place out the way saving goes: a small file is written into it, and removed. */
     fun testSaveTo() {
         shareTestJob?.cancel()
-        val share = graph.saveTo.share() ?: run {
-            shareTest = if (saveTo.value.url.isBlank()) ShareTest.Idle else ShareTest.Failed("That is not an address. It looks like http://192.168.1.20:8123/dav/")
+        val place = graph.saveTo.place() ?: run {
+            val kept = saveTo.value
+            shareTest = if (kept.kind == SaveKind.SHARE && kept.url.isNotBlank()) {
+                ShareTest.Failed("That is not an address. It looks like http://192.168.1.20:8123/dav/")
+            } else {
+                ShareTest.Idle
+            }
             return
         }
         shareTest = ShareTest.Testing
         shareTestJob = viewModelScope.launch {
-            val result = graph.testShare(share)
+            val result = graph.testPlace(place)
             shareTest = result.fold(
-                onSuccess = { ShareTest.Ok(it.maxPartSize) },
-                onFailure = { e -> ShareTest.Failed((e as? DavException)?.error?.message(share.folder) ?: (e.message ?: "The test failed")) },
+                onSuccess = { ShareTest.Ok(PlaceText.saved(place, it.whole)) },
+                onFailure = { e -> ShareTest.Failed((e as? DavException)?.error?.message(place.name) ?: (e.message ?: "The test failed")) },
             )
         }
     }

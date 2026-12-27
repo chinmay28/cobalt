@@ -28,7 +28,15 @@ import io.cobalt.tv.CategoryList
 import io.cobalt.tv.ShareTest
 import io.cobalt.tv.ControlText
 import io.cobalt.tv.VpsText
-import io.cobalt.tv.save.Sizes
+import io.cobalt.tv.save.LocalPlace
+import io.cobalt.tv.save.SaveKind
+import io.cobalt.tv.save.SaveTo
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import io.cobalt.tv.ui.components.TvTextField
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
@@ -158,16 +166,41 @@ fun SettingsScreen(vm: AppViewModel, here: Screen.Settings) {
 }
 
 /**
- * Where films and recordings are saved: the address of SAND's WebDAV share
- * and the password that opens it, tried against the share as they are kept.
+ * Where films and recordings are saved: a share on the network (its address
+ * and the password that opens it) or a folder on this device. Whichever is
+ * chosen is tried out as it is kept: a small file is written there, and
+ * removed.
  */
 @Composable
 private fun SaveToSection(vm: AppViewModel) {
     val saved by vm.saveTo.collectAsState()
+    var kind by remember(saved.kind) { mutableStateOf(saved.kind) }
+    Section("Where to save")
+    Text(
+        "Films, series and recordings go to a share on your network (SAND Harbor, a NAS, any WebDAV server) or to this device.",
+        style = Cobalt.Lede,
+    )
+    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        CobaltTab("A share on the network", selected = kind == SaveKind.SHARE, onClick = { kind = SaveKind.SHARE })
+        CobaltTab("This device", selected = kind == SaveKind.FOLDER, onClick = { kind = SaveKind.FOLDER })
+    }
+    when (kind) {
+        SaveKind.SHARE -> SaveToShare(vm, saved)
+        SaveKind.FOLDER -> SaveToDevice(vm, saved)
+    }
+    when (val test = vm.shareTest) {
+        ShareTest.Idle -> Unit
+        ShareTest.Testing -> Text("Trying it…", style = Cobalt.Small, modifier = Modifier.padding(top = 8.dp))
+        is ShareTest.Ok -> Text(test.line, style = Cobalt.Small.copy(color = Cobalt.AccentBright), modifier = Modifier.padding(top = 8.dp))
+        is ShareTest.Failed -> Text(test.message, style = Cobalt.Small.copy(color = Cobalt.Warn), modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+@Composable
+private fun SaveToShare(vm: AppViewModel, saved: SaveTo) {
     var url by remember(saved.url) { mutableStateOf(saved.url) }
     var password by remember(saved.password) { mutableStateOf(saved.password) }
-    Section("Save to SAND")
-    Text("Films, series and recordings go straight to SAND Harbor's WebDAV share.", style = Cobalt.Lede)
+    var user by remember(saved.user) { mutableStateOf(saved.user) }
     TvTextField(
         label = "Share address",
         value = url,
@@ -178,27 +211,60 @@ private fun SaveToSection(vm: AppViewModel) {
         modifier = Modifier.padding(top = 10.dp),
     )
     TvTextField(
+        label = "User",
+        value = user,
+        onValueChange = { user = it },
+        note = "A NAS's WebDAV user. SAND has none: leave it empty.",
+        modifier = Modifier.padding(top = 8.dp),
+    )
+    TvTextField(
         label = "Password",
         value = password,
         onValueChange = { password = it },
         secret = true,
-        note = "The vault's password, or a sub vault's for /sub/<name>/.",
+        note = "On SAND, the vault's password, or a sub vault's for /sub/<name>/. On a NAS, the WebDAV user's.",
         modifier = Modifier.padding(top = 8.dp),
     )
     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        CobaltButton("Save and test", onClick = { vm.setSaveTo(url, password) })
+        CobaltButton("Save and test", onClick = { vm.setSaveTo(url, password, user) })
         CobaltButton("Downloads", onClick = vm::openTransfers, style = ButtonStyle.Ghost)
     }
-    when (val test = vm.shareTest) {
-        ShareTest.Idle -> Unit
-        ShareTest.Testing -> Text("Asking SAND…", style = Cobalt.Small, modifier = Modifier.padding(top = 8.dp))
-        is ShareTest.Ok -> Text(
-            "✓ SAND answered and the password opens it. Files go in parts of up to ${Sizes.bytes(test.maxPartSize)}.",
-            style = Cobalt.Small.copy(color = Cobalt.AccentBright),
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        is ShareTest.Failed -> Text(test.message, style = Cobalt.Small.copy(color = Cobalt.Warn), modifier = Modifier.padding(top = 8.dp))
+}
+
+/** The folders on this device there are to save to. Choosing one keeps it, having asked Android where it must be asked. */
+@Composable
+private fun SaveToDevice(vm: AppViewModel, saved: SaveTo) {
+    val context = LocalContext.current
+    val places = remember { vm.localPlaces() }
+    var asked by remember { mutableStateOf<LocalPlace?>(null) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val place = asked
+        asked = null
+        if (granted && place != null) vm.setSaveFolder(place.dir.path) else vm.saveFolderRefused()
     }
+    val choose = { place: LocalPlace ->
+        val allowed = !place.needsPermission ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        if (allowed) {
+            vm.setSaveFolder(place.dir.path)
+        } else {
+            asked = place
+            ask.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+    }
+    if (places.isEmpty()) {
+        Text("This device has no storage an app can save to.", style = Cobalt.Small, modifier = Modifier.padding(top = 10.dp))
+    }
+    places.forEach { place ->
+        val current = saved.kind == SaveKind.FOLDER && saved.dir == place.dir.path
+        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CobaltButton(place.title, onClick = { choose(place) }, style = if (current) ButtonStyle.Primary else ButtonStyle.Normal)
+            if (current) Text("Saving here", style = Cobalt.Small.copy(color = Cobalt.AccentBright))
+        }
+        Text(place.dir.path, fontFamily = FontFamily.Monospace, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+        Text(place.note, style = Cobalt.Small, modifier = Modifier.padding(top = 2.dp))
+    }
+    CobaltButton("Downloads", onClick = vm::openTransfers, style = ButtonStyle.Ghost, modifier = Modifier.padding(top = 10.dp))
 }
 
 @Composable
