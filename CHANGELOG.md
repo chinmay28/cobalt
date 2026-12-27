@@ -14,6 +14,51 @@ the version that commit builds; any other push is an ordinary commit. So a
 release commit adds its own section, with the number that commit will have on
 `main` (merge it as it is, without squashing, or the count changes).
 
+## v2026.12.73
+
+### A phone, in tiles
+
+Both apps set a phone out in tiles now; a television keeps its lists.
+
+- **Live TV opens on a wall of categories**, a tile to each, two across, each
+  in a colour of its own with how many channels it holds. A tap opens one, a
+  long-press pins it, and its channels have the way back to the wall. A
+  portal reopens on the channels it was left on.
+- **Channels are tiles too**: logo, number, a star to tap, and what is on
+  now. One button shows them as a list instead, and the choice is kept.
+- **A still of what was watched last.** A channel's tile shows what it was
+  showing when it was last watched, in place of its logo, and a category's
+  tile shows the still of the channel watched last in it. A still is taken a
+  few seconds after the picture comes and every half minute while it plays.
+  Stills stay on the device or in the browser that took them, the newest 40
+  to a portal. A picture that cannot be copied leaves the logo.
+- **The library opens on its categories as tiles**, Continue watching first;
+  a tap opens one as posters or a list.
+
+### The only portal opens by itself
+
+With one portal, both apps go straight into it. *Other portals* in the web
+app's Settings, and *Switch portal* in the Android app's, are the way to the
+list.
+
+### Save to a place: SAND, any WebDAV share, or a folder
+
+Saving went only to SAND Harbor's share. Both apps now save films, folders
+and recordings to any of:
+
+- **SAND Harbor's share**, as before;
+- **any other WebDAV share** (a NAS, Nextcloud, rclone). Such a server cannot
+  say how far a file got, so a file that was interrupted or paused begins
+  again there; Settings says so when it tries one;
+- **a folder**: on the device for Android (Downloads, or the app's folder on
+  a USB drive or SD card), on the server for the web app (a disk, a mounted
+  NAS). The server's service can write under `/mnt`, `/media` and `/srv`.
+
+What was set up before is kept as it was: a share.
+
+Each release so far is signed with a key of its own, so take the old Android
+app off the device before putting this one on.
+
 ## v2026.12.68
 
 ### Clients of one VPS
