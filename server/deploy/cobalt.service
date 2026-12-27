@@ -22,9 +22,14 @@ ExecStart=/usr/local/bin/cobalt serve
 Restart=on-failure
 RestartSec=3
 
-# It needs the network and one directory, and is given nothing else.
+# It needs the network and one directory, and is given nothing else but the
+# places a disk or a NAS is mounted, for films saved to a folder there (the
+# folder must still be one the cobalt user may write to; one that is missing
+# is passed over). Saving anywhere else takes a drop-in with its own
+# ReadWritePaths= (systemctl edit cobalt).
 StateDirectory=cobalt
 StateDirectoryMode=0700
+ReadWritePaths=-/mnt -/media -/srv
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

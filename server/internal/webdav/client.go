@@ -16,6 +16,9 @@ import (
 type Info struct {
 	// MaxPartSize is the most bytes one part may hold.
 	MaxPartSize int64 `json:"maxPartSize"`
+	// Whole says the place does not take a file in parts: the file goes in
+	// one piece, and begins again if it is interrupted.
+	Whole bool `json:"whole,omitempty"`
 }
 
 // Progress is the share's answer to a part, or to the question of how far a
@@ -94,6 +97,10 @@ func New(share Share, client *http.Client) *Client {
 	}
 	return &Client{share: share, http: client}
 }
+
+// Close does nothing: a Client holds nothing between requests. It is there
+// so that a Client is used as the other places files are saved to are.
+func (c *Client) Close() {}
 
 // Probe asks the share what it is, and makes its folder if it is not there:
 // what a Test button does. It fails with NotWebDAV or NoParts for a server
@@ -492,4 +499,90 @@ func maxSize(header string) (int64, bool) {
 		return n, true
 	}
 	return 0, false
+}
+
+// takesParts asks the share whether it takes a file in parts, and nothing
+// else: no folder is made.
+func (c *Client) takesParts(ctx context.Context) (bool, error) {
+	base, err := c.base()
+	if err != nil {
+		return false, err
+	}
+	a, err := c.send(ctx, http.MethodOptions, base, controlWithin, "", nil, nil)
+	if err != nil {
+		return false, err
+	}
+	if err := refusal(a); err != nil {
+		return false, err
+	}
+	_, ok := maxSize(a.header.Get(partsHeader))
+	return ok, nil
+}
+
+// move gives the file at from the name at to, over whatever has it.
+func (c *Client) move(ctx context.Context, from, to string) error {
+	source, err := c.file(from)
+	if err != nil {
+		return err
+	}
+	dest, err := c.file(to)
+	if err != nil {
+		return err
+	}
+	limited, cancel := context.WithTimeout(ctx, controlWithin)
+	defer cancel()
+	req, err := http.NewRequestWithContext(limited, "MOVE", source.String(), http.NoBody)
+	if err != nil {
+		return &Error{Kind: Unreachable, Err: err}
+	}
+	req.SetBasicAuth(c.share.user(), c.share.Password)
+	req.Header.Set("Destination", dest.String())
+	req.Header.Set("Overwrite", "T")
+	res, err := c.http.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return &Error{Kind: Unreachable, Err: err}
+	}
+	defer res.Body.Close()
+	text, _ := io.ReadAll(io.LimitReader(res.Body, maxMessage))
+	line, _, _ := strings.Cut(strings.TrimSpace(string(text)), "\n")
+	a := answer{code: res.StatusCode, header: res.Header, body: strings.TrimSpace(line)}
+	switch a.code {
+	case http.StatusConflict:
+		return fail(NoFolder)
+	case http.StatusForbidden:
+		return fail(Denied)
+	case http.StatusInsufficientStorage:
+		return fail(Full)
+	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented:
+		return refused(a.code, "this server would not give the file its name once it had it")
+	}
+	return refusal(a)
+}
+
+// stream sends one PUT of the file at at whose body is read from body until
+// it ends: total bytes, or however many there turn out to be when total is
+// Unknown. It has no time limit of its own; ctx ends it.
+func (c *Client) stream(ctx context.Context, at place, body io.Reader, total int64) (answer, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, at.String(), body)
+	if err != nil {
+		return answer{}, err
+	}
+	if total >= 0 {
+		req.ContentLength = total
+	} else {
+		req.ContentLength = -1
+	}
+	req.SetBasicAuth(c.share.user(), c.share.Password)
+	req.Header.Set("Content-Type", "application/octet-stream")
+	res, err := c.http.Do(req)
+	if err != nil {
+		return answer{}, err
+	}
+	defer res.Body.Close()
+	text, _ := io.ReadAll(io.LimitReader(res.Body, maxMessage))
+	line, _, _ := strings.Cut(strings.TrimSpace(string(text)), "\n")
+	return answer{code: res.StatusCode, header: res.Header, body: strings.TrimSpace(line)}, nil
 }

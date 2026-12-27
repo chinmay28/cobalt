@@ -4,13 +4,21 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- Saving to SAND carries on with the app closed: a foreground service
+    <!-- Saving carries on with the app closed: a foreground service
          holds the process, the CPU and the Wi-Fi up, and says so in a
          notification. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- Saving to Downloads on this device. From Android 11 an app writes its
+         own files there unasked; before that the person is asked, and on
+         Android 10 the app must also say it keeps to the old way of
+         reaching storage (requestLegacyExternalStorage, below). -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
 
     <!-- One app for a TV (no touchscreen; a Fire TV is not leanback) and for a
          phone or tablet: it works out which it is on at start (FormFactor). -->
@@ -24,6 +32,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:networkSecurityConfig="@xml/network_security_config"
+        android:requestLegacyExternalStorage="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.Cobalt">
 
@@ -45,7 +54,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Films and recordings on their way to SAND. -->
+        <!-- Films and recordings on their way to where they are saved. -->
         <service
             android:name=".save.TransferService"
             android:exported="false"

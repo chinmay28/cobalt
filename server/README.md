@@ -187,7 +187,7 @@ switcher. Plain `http` on the home network is enough for that on an iPhone.
 - **Tap** where a remote presses OK, **long-press** where it holds OK: a channel to make it a
   favourite (or tap its ★), a category to pin it, a film to download it.
 - **Downloads and recordings** are the ↓ chip at the end of the Library's sections; ● Record is
-  under the banner of a channel that is playing. See [Saving to SAND](#saving-to-sand).
+  under the banner of a channel that is playing. See [Saving films and recordings](#saving-films-and-recordings).
 - **A channel plays the whole screen.** Tap for the controls: previous, pause and next in the
   middle of the picture, the way back at the top left, Favourite, Record, Last, Guide and Stop
   under the banner. Swipe up or down for the next or previous channel. Turn the phone and the
@@ -240,18 +240,25 @@ categories are pinned or hidden are kept by the server (under its data directory
 phone and the television agree. A browser keeps only which portal it had open and how it
 likes its lists shown.
 
-## Saving to SAND
+## Saving films and recordings
 
-Films, whole series and recordings of live channels can be saved to
-[SAND Harbor](https://github.com/chinmay28/SandHarbor)'s WebDAV share, as the Android app
-saves them. Here it is **the server that does it**: the Pi reads the file from the portal and
-sends it on to the share in parts, so a download carries on with the page closed and the phone
-in a pocket, and nothing is ever stored on the Pi or the phone.
+Films, whole series and recordings of live channels can be saved, as the Android app saves
+them. Here it is **the server that does it**: the Pi reads the file from the portal and writes
+it where it is to go, so a download carries on with the page closed and the phone in a pocket.
 
-1. **Settings → Set up a share**: the share's address as SAND shows it
-   (`http://sand.local:8080/dav/`), its user and password, and a folder to put things in. *Save
-   and test* writes a test file and takes it away again; the settings are kept only if that
-   worked.
+1. **Settings → Where to save → Choose where to save**, one of:
+   - **A share on the network**: any WebDAV share.
+     [SAND Harbor](https://github.com/chinmay28/SandHarbor)'s as SAND shows it
+     (`http://sand.local:8080/dav/`), a NAS's, Nextcloud's, `rclone serve webdav`; with its user
+     and password, and a folder to put things in. Nothing is stored on the Pi on the way.
+   - **A folder on the server**: a path on the Pi, such as `/mnt/usb/films` for a USB disk or
+     the place a NAS is mounted (SMB, NFS). The service's user (`cobalt`) must be able to write
+     there, and as the installer sets the service up it is let write only under `/mnt`,
+     `/media` and `/srv`: for a folder elsewhere, `sudo systemctl edit cobalt` and add
+     `[Service]` / `ReadWritePaths=/the/folder`.
+
+   *Save and test* writes a test file and takes it away again; the settings are kept only if
+   that worked.
 2. **Hold OK on a film, a series, a season or an album** (long-press on a phone). The files
    are counted and sized first; *Download* queues them. *↓ All* and *↓ Download all* do the
    same for a whole list.
@@ -262,12 +269,20 @@ in a pocket, and nothing is ever stored on the Pi or the phone.
    *Pause all*, *Resume all* and *Cancel all* do it to every download at once, and leave a
    recording alone.
 
-One file is sent at a time, in parts of at most 16 MiB, and picked up from the last whole part
-after a dropped network or a restart of the server. A file lands as
+One file is sent at a time, in parts of at most 16 MiB. SAND Harbor's share (and any that says
+it takes a file in parts) and a folder are picked up from where the file had got to after a
+dropped network or a restart of the server. Any other WebDAV server is sent a file in one
+request, as `.<name>.part` until it is whole, and cannot be asked how far it got: there an
+interrupted or paused file begins again and a recording that is cut off keeps nothing; *Save and
+test* says when a share is of this kind. A file lands as
 `<folder>/Video club/<series>/Season 1/Episode 1.mp4`, a recording as
 `<folder>/Recordings/<channel> <date> <time>.ts`.
 
-The share's password is kept on the Pi in `sand.json` beside `profiles.json`, readable by the
+Whoever can open the page can set the folder, and so have the server write films under any
+path its user can write to. As the installer sets it up that is little: its own state, and
+what the `cobalt` user has been given under `/mnt`, `/media` and `/srv`.
+
+Where to save, and a share's password, are kept on the Pi in `sand.json` beside `profiles.json`, readable by the
 service's user alone, and is never sent back to a page or written to the log. The queue is in
 `transfers.json`.
 
@@ -406,7 +421,9 @@ internal/tshls/       a transport stream cut into HLS as it arrives, for Safari
 internal/keep/        what a portal's screens remember, kept for all of them
 internal/save/        saving: what a folder holds and how large, what each file is called, the share's settings
 internal/transfers/   the queue of downloads and recordings: a part at a time, carried on after a restart
-internal/webdav/      SAND Harbor's WebDAV share: a file sent in parts
+internal/webdav/      a WebDAV share: a file sent in parts (SAND Harbor's) or whole (any other)
+internal/localdir/    a folder on the server, saved into
+internal/sink/        the one contract those keep, and a place to save to
 internal/davfake/     that share, pretended, for the tests and for --demo
 internal/diag/        the last things said to a portal, for when it will not answer
 internal/parity/      docs/FEATURES.md read and checked: both apps, or the reason why not

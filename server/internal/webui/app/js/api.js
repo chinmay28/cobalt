@@ -172,11 +172,11 @@ export class Api {
    * `{ id, kind: 'hls'|'mpegts'|'file', url, seekable, type }`.
    */
   play(id, what, signal) { return this.call('POST', `/api/profiles/${enc(id)}/play`, what, signal) }
-  // --- saving to SAND ---
+  // --- saving (the paths say sand: SAND's share was the first place there was) ---
 
   /** Where things are saved: `{ url, user, hasPassword }`, with an empty `url` when nowhere yet. */
   sand(signal) { return this.call('GET', '/api/sand', undefined, signal) }
-  /** Asks the share whether `{ url, user, password }` are right, and keeps them if so. */
+  /** Has the server try a place out (`{ kind: 'share', url, user, password, folder }` or `{ kind: 'folder', path }`), and keep it if it will do. */
   saveSand(share) { return this.call('PUT', '/api/sand', share) }
   forgetSand() { return this.call('DELETE', '/api/sand') }
 

@@ -31,7 +31,12 @@ import io.cobalt.transfers.TransferManager
 import io.cobalt.tv.save.KeystoreSecrets
 import io.cobalt.tv.save.PortalHub
 import io.cobalt.tv.save.PortalLinks
+import io.cobalt.tv.save.LocalPlace
+import io.cobalt.tv.save.LocalPlaces
 import io.cobalt.tv.save.SaveToSettings
+import io.cobalt.transfers.Place
+import io.cobalt.transfers.tryPlace
+import android.os.Environment
 import io.cobalt.tv.save.TransferService
 import io.cobalt.tv.save.PlayedFile
 import io.cobalt.tv.save.VpsSettings
@@ -98,9 +103,9 @@ class AppGraph(context: Context) {
     /** Which of two ways the guide and the library were last looked at. */
     val views = ViewChoices(places)
 
-    // --- Saving to SAND: films, folders and recordings, sent as they are read.
+    // --- Saving: films, folders and recordings, sent as they are read.
 
-    /** Where to save: SAND's WebDAV share and its password. */
+    /** Where to save: a share and its password, or a folder on this device. */
     val saveTo = SaveToSettings(context.getSharedPreferences("settings", Context.MODE_PRIVATE), KeystoreSecrets())
 
     /** The portal sessions transfers use: the one on screen, or their own. */
@@ -150,14 +155,23 @@ class AppGraph(context: Context) {
         scope = scope,
         store = FileTransferStore(File(context.filesDir, "transfers.json")),
         links = PortalLinks(portals),
-        share = saveTo::share,
+        place = saveTo::place,
         http = streams,
         log = ::note,
         shareHttp = direct,
     )
 
-    /** Asks [share] what it is: reachable, the password right, and taking files in parts. */
-    suspend fun testShare(share: Share): Result<ShareInfo> = runCatching { WebDavClient(share, direct).probe() }
+    /** Tries [place] out, the way saving a file goes: a small file is written into it, and removed. */
+    suspend fun testPlace(place: Place): Result<ShareInfo> = runCatching { tryPlace(place, direct) }
+
+    private val app: Context = context.applicationContext
+
+    /** The folders on this device there are to save to. */
+    fun localPlaces(): List<LocalPlace> = LocalPlaces.offered(
+        downloads = runCatching { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS) }.getOrNull(),
+        appFolders = runCatching { app.getExternalFilesDirs(null).toList<File?>() }.getOrDefault(emptyList()),
+        sdk = Build.VERSION.SDK_INT,
+    )
 
     /**
      * Resumes what was being saved, and from now on keeps the background

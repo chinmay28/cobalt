@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/chinmay28/cobalt/server/internal/relay"
+	"github.com/chinmay28/cobalt/server/internal/sink"
 	"github.com/chinmay28/cobalt/server/internal/webdav"
 )
 
@@ -19,8 +20,8 @@ import (
 type Options struct {
 	// Links gives a fresh link for a job, each time a stream is opened.
 	Links LinkSource
-	// Shares gives the share to save to, as it is set now.
-	Shares Shares
+	// Places gives the place to save to, as it is set now.
+	Places Places
 	// Store keeps the jobs between runs; a MemoryStore when nil.
 	Store Store
 	// HTTP carries every request to the portal's stream servers;
@@ -78,7 +79,7 @@ type Options struct {
 //   - It is safe for use by many goroutines at once.
 type Manager struct {
 	links  LinkSource
-	shares Shares
+	places Places
 	store  Store
 	http   *http.Client
 	share  *http.Client
@@ -114,7 +115,7 @@ type worker struct {
 func NewManager(o Options) *Manager {
 	m := &Manager{
 		links:   o.Links,
-		shares:  o.Shares,
+		places:  o.Places,
 		store:   o.Store,
 		http:    o.HTTP,
 		share:   o.ShareHTTP,
@@ -128,8 +129,8 @@ func NewManager(o Options) *Manager {
 			return Stream{}, &Unobtainable{Message: "There is no portal to ask for this"}
 		})
 	}
-	if m.shares == nil {
-		m.shares = ShareFunc(func() (webdav.Share, bool) { return webdav.Share{}, false })
+	if m.places == nil {
+		m.places = PlaceFunc(func() (sink.Place, bool) { return sink.Place{}, false })
 	}
 	if m.store == nil {
 		m.store = MemoryStore()
@@ -652,7 +653,7 @@ func (m *Manager) work(ctx context.Context, id string, w *worker) {
 	job.Origin = job.Origin.clone()
 	m.mu.Unlock()
 
-	to, have := m.shares.Share()
+	to, have := m.places.Place()
 	length, err := m.transfer(ctx, job, to, have, w)
 
 	// Cancelled by hand, the share is told to drop it. Stopped with the
@@ -678,7 +679,7 @@ func (m *Manager) work(ctx context.Context, id string, w *worker) {
 		case errors.As(err, &gaveUp):
 			job.State, job.Error, job.Retryable = Failed, gaveUp.message, gaveUp.again
 		case errors.As(err, &refused):
-			job.State, job.Error = Failed, refused.Text(to.URL)
+			job.State, job.Error = Failed, refused.Text(to.String())
 		default:
 			m.env.log(fmt.Sprintf("job %s: %v", id, err))
 			job.State, job.Error = Failed, fmt.Sprintf("Something went wrong: %v", err)
@@ -700,14 +701,14 @@ func (m *Manager) cancelled(id string) bool {
 
 // transfer does a job's work, and returns the file's length once it is
 // stored. A panic along the way fails the one job, not the server.
-func (m *Manager) transfer(ctx context.Context, job Job, to webdav.Share, have bool, w *worker) (length int64, err error) {
+func (m *Manager) transfer(ctx context.Context, job Job, to sink.Place, have bool, w *worker) (length int64, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("%v", r)
 		}
 	}()
 	if !have {
-		return 0, fail("SAND is not set up. Add its address in Settings.")
+		return 0, fail("There is nowhere to save to. Choose where in Settings.")
 	}
 	if len(pathNames(job.Path)) == 0 {
 		return 0, &failed{message: "This was queued with no name to save it under", again: false}
@@ -744,7 +745,9 @@ func (m *Manager) transfer(ctx context.Context, job Job, to webdav.Share, have b
 	}
 	defer src.close()
 
-	t := newTransfer(m.env, job, webdav.New(to, m.share), src, endsAt, meter,
+	into := to.Open(m.share)
+	defer into.Close()
+	t := newTransfer(m.env, job, into, src, endsAt, meter,
 		func(rate int64) { m.speed(job.ID, rate) },
 		func(p progress) { m.progress(job.ID, p) })
 	return t.run(ctx)
@@ -753,13 +756,15 @@ func (m *Manager) transfer(ctx context.Context, job Job, to webdav.Share, have b
 // discard has the share drop what it holds of job. Best effort: an upload
 // nobody asks after is dropped there in time.
 func (m *Manager) discard(job Job) {
-	to, ok := m.shares.Share()
+	to, ok := m.places.Place()
 	if !ok || len(pathNames(job.Path)) == 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(m.ctx, m.env.t.discardWithin)
 	defer cancel()
-	if err := webdav.New(to, m.share).Delete(ctx, job.Path); err != nil {
+	into := to.Open(m.share)
+	defer into.Close()
+	if err := into.Delete(ctx, job.Path); err != nil {
 		m.env.log(fmt.Sprintf("dropping %s from the share: %v", job.Title, err))
 	}
 }

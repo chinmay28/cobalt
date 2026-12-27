@@ -217,8 +217,11 @@ class WebDavClientTest {
             DavError.Refused(500, "boom"), DavError.Refused(500, ""),
         )
         all.forEach { assertTrue(it.message(url).length > 10) }
-        assertEquals("SAND did not answer at $url", all[0].message(url))
-        assertEquals("The password for SAND was not accepted", DavError.WrongPassword.message(url))
+        assertEquals("The share did not answer at $url", all[0].message(url))
+        assertEquals("The share's password was not accepted", DavError.WrongPassword.message(url))
+        assertEquals("There is no room left at $url", DavError.Full.message(url))
+        assertEquals("Nothing may be written at $url", DavError.Denied.message(url))
+        assertEquals("Saving to /sdcard/Download failed: input/output error", DavError.Refused(0, "input/output error").message("/sdcard/Download"))
     }
 
     @Test

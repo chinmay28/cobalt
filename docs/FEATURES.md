@@ -106,18 +106,19 @@ where it also fails a change to either app's code that neither changes this file
 | Cast to a Chromecast or Google TV | yes | no | Off while the VPS proxy is on, and says why: a Chromecast fetches the video itself, round the VPS. A page can start a Cast session only with Google's sender script, fetched from Google at every start: the page's content policy allows no script but its own, and a server on a home network must work with the internet down. Chrome's own menu still casts the tab, and Safari is offered AirPlay. |
 | AirPlay to an Apple TV | no | yes | Safari offers it for what it plays itself. The Android app's player has no AirPlay. |
 
-## Saving to SAND
+## Saving films and recordings
 
 | Feature | Android | Web | Notes |
 |---|---|---|---|
-| The share's address and password, tried out when they are saved | yes | yes | |
+| Save to a share on the network: SAND Harbor's, a NAS's, any WebDAV server; its address and password are tried out when they are saved | yes | yes | A share that takes a file in parts (SAND Harbor's) is sent parts. Any other is sent each file in one request, under a name of its own until it is whole. A NAS that speaks only SMB is reached by turning its WebDAV on, or on the web by mounting it on the server and saving to that folder. |
+| Save to a folder on the device the app runs on | yes | yes | Android: Downloads, or the app's own folder on a USB drive or SD card, which is all Android lets an app write to there. Web: the device is the server, so it is a folder on the Pi (a USB disk, a mounted NAS), given as a path; a browser cannot be handed files of this size to keep. |
 | Save a film, a series, a season or an album, after a count of the files and their sizes | yes | yes | |
 | Download all of the list on show | yes | yes | |
 | Record a channel: thirty minutes to twelve hours, or to the end of the programme on now | yes | yes | |
 | Downloads: under way, waiting and done, how fast, cancel, try again, remove, stop a recording and keep it | yes | yes | |
 | Clear finished takes what is saved or cancelled off the list; Clear failed takes every failure, those that could be tried again too | yes | yes | |
 | Pause all, Resume all and Cancel all, for every download at once; a recording is left alone | yes | yes | |
-| Sent in parts and carried on after a dropped network or a restart; what the share already has is not sent again | yes | yes | |
+| Sent in parts and carried on after a dropped network or a restart; what is already there is not sent again | yes | yes | To a folder, and to a share that takes parts. A plain WebDAV server cannot be asked how far a file got, so there a file that was interrupted or paused begins again, and a recording that is cut off keeps nothing. |
 | Carries on with the app closed | yes | yes | On the web it is the server that fetches and sends, so the page can be closed and the phone put away. |
 
 ## The device in hand

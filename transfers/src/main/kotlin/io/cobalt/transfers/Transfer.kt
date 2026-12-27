@@ -3,7 +3,7 @@ package io.cobalt.transfers
 import io.cobalt.webdav.DavError
 import io.cobalt.webdav.DavException
 import io.cobalt.webdav.PartAnswer
-import io.cobalt.webdav.WebDavClient
+import io.cobalt.webdav.Sink
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -29,7 +29,7 @@ internal data class Progress(val state: State, val sent: Long, val total: Long?,
  */
 internal class Transfer(
     private val job: TransferJob,
-    private val client: WebDavClient,
+    private val client: Sink,
     private val source: Source,
     private val timing: Timing,
     private val clock: () -> Long,
@@ -79,8 +79,8 @@ internal class Transfer(
             try {
                 return once()
             } catch (e: Lost) {
-                if (live) throw TransferFailed("SAND lost the recording before it was stored")
-                if (++restarts > timing.restarts) throw TransferFailed("SAND kept losing the file before it was stored")
+                if (live) throw TransferFailed("The recording was lost where it was being saved, before it was stored")
+                if (++restarts > timing.restarts) throw TransferFailed("The file kept being lost where it was being saved, before it was stored")
                 log("the share lost the file; beginning it again")
             }
         }
@@ -145,7 +145,7 @@ internal class Transfer(
                     is Sent.Dropped -> log("a part of the recording could not be sent, and was dropped")
                     is Sent.Moved -> {
                         if (total != null && answer.at == total) return finish(answer.at)
-                        if (++moves > timing.restarts) throw TransferFailed("SAND kept losing its place in the file")
+                        if (++moves > timing.restarts) throw TransferFailed("The file kept having to begin again: what was sent of it was not kept")
                         log("the share is at ${answer.at}, not $sent; going there")
                         cursor = null
                         landed(source.start(answer.at, null), State.RUNNING)
@@ -201,7 +201,7 @@ internal class Transfer(
                         // The share took the part and threw it away: it did not arrive whole.
                         if (now() - began >= patience) {
                             if (live) return Sent.Dropped
-                            throw TransferFailed("SAND kept discarding what was sent to it")
+                            throw TransferFailed("What was sent kept being discarded where it was being saved")
                         }
                         delay(timing.backoff(tries++))
                     }

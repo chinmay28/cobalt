@@ -111,7 +111,7 @@ class LeakTest {
 
         // Saved, cut off, refused and cancelled.
         val timing = Timing(backoff = { 5 }, sourceFailures = 3, storingPoll = 20, checkpointEvery = 0)
-        val manager = TransferManager(scope, MemoryTransferStore(), portal.links, { Share(share.url("Cobalt"), share.password) }, http, System::currentTimeMillis, {}, timing)
+        val manager = TransferManager(scope, MemoryTransferStore(), portal.links, { Place.Dav(Share(share.url("Cobalt"), share.password)) }, http, System::currentTimeMillis, {}, timing)
         manager.start()
         manager.enqueue(listOf(film("film", bytes.size.toLong()), film("cut", bytes.size.toLong()), film("refused"), film("list"), film("slow")))
         withTimeout(20_000) { manager.jobs.first { all -> all.first { it.id == "slow" }.sent > 0 } }

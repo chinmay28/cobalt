@@ -24,13 +24,14 @@ On a phone, the same app lays itself out for a finger:
 | ![Channels on a phone](docs/screenshots/p2-browse.png) | ![Categories on a phone](docs/screenshots/p11-categories.png) | ![Guide on a phone](docs/screenshots/p3-guide.png) | ![The library on a phone](docs/screenshots/p4-video-club.png) |
 | ![Live TV full screen on a phone](docs/screenshots/p12-player.png) | ![A film on a phone](docs/screenshots/p14-film-player.png) | ![The grid guide on a phone](docs/screenshots/p13-guide-grid.png) | ![Search on a phone](docs/screenshots/p5-search.png) |
 
-Films, whole series and live recordings can be **saved straight to
-[SAND Harbor](https://github.com/chinmay28/SandHarbor)** on your network, in the background:
+Films, whole series and live recordings can be **saved** in the background: to
+[SAND Harbor](https://github.com/chinmay28/SandHarbor), a NAS or any other WebDAV share on your
+network, or to the device itself:
 
 | | |
 |---|---|
 | ![A download's preview](docs/screenshots/18-download-preview.png) | ![Downloads](docs/screenshots/20-downloads.png) |
-| ![How long to record](docs/screenshots/21-record.png) | ![Save to SAND in Settings](docs/screenshots/17-save-to-sand.png) |
+| ![How long to record](docs/screenshots/21-record.png) | ![Where to save, in Settings](docs/screenshots/17-save-to-sand.png) |
 
 The screenshots are drawn by the app's own walkthrough tests (`app/src/test/.../ui`),
 which run the real app under Robolectric against a fake portal.
@@ -173,15 +174,22 @@ is off: it fetches the video itself, and would go round. What else there is to k
 |---|---|
 | ![The key, to add to the VPS](docs/screenshots/31-vps-key.png) | ![Setting the VPS up](docs/screenshots/32-vps-setting-up.png) |
 
-### Saving to SAND
+### Saving films and recordings
 
-Cobalt TV can save what the portal plays to [SAND Harbor](https://github.com/chinmay28/SandHarbor)'s
-WebDAV share (`sand serve --webdav`), without keeping anything on the TV stick or phone on the way.
+Cobalt TV can save what the portal plays to one place, chosen in **Settings → Where to save**:
 
-1. **Settings → Save to SAND**: the share's address (`http://192.168.1.20:8123/dav/`, or
-   `…/sub/<name>/` for a sub vault) and the password that opens it. *Save and test* asks the share
-   whether both are right. A sub vault's address and password keep the main vault's password off
-   the device.
+- **A share on the network**: any WebDAV share. [SAND Harbor](https://github.com/chinmay28/SandHarbor)'s
+  (`sand serve --webdav`), a NAS's (Synology, QNAP and others have WebDAV to turn on), Nextcloud,
+  `rclone serve webdav`. Give its address (`http://192.168.1.20:8123/dav/`, or `…/sub/<name>/` for
+  a SAND sub vault) and the password that opens it, and the user if the server has users (SAND has none). *Save and test*
+  writes a small file there and removes it. Nothing is kept on the TV stick or phone on the way.
+- **This device**: its Downloads folder (`Download/Cobalt TV`, where a player or a file manager
+  finds what is saved), or a USB drive or SD card plugged into it. On a drive, Android lets an app
+  write only to its own folder, and removes that folder if the app is uninstalled.
+
+Then:
+
+1. Choose the place, as above.
 2. **Hold OK** (long-press on a phone) on a film, a series, a season or an album in the video club,
    or choose **↓ Download all** for the whole list on show. A preview counts the files and adds up
    their sizes, as the portal reports them, before anything is sent; *Download* queues them.
@@ -193,19 +201,32 @@ WebDAV share (`sand serve --webdav`), without keeping anything on the TV stick o
    Pause all, Resume all and Cancel all do it to every download at once, and leave a recording alone.
 
 Files are read from the portal's stream server and sent on as they arrive, **in parts**: each part
-is held in memory, sent, and confirmed by SAND before the next. If the network drops, the app is
-killed or the device restarts, the transfer asks SAND how far the file got and carries on from the
-last whole part; the part that was cut off is discarded and sent again. The part size follows the
-link (about eight seconds of it, between 1 and 16 MiB), so a slow link repeats little and a fast one
-wastes no round trips. A file SAND already holds at the same path and size is not sent again, so
-saving a folder twice only fetches what is new.
+is held in memory and handed on before the next is read. How a place takes them differs:
+
+- **SAND Harbor** (and any share that says it takes a file in parts) confirms each part. If the
+  network drops, the app is killed or the device restarts, the transfer asks the share how far the
+  file got and carries on from the last whole part. The part size follows the link (about eight
+  seconds of it, between 1 and 16 MiB).
+- **A folder on the device** is appended to, as `.<name>.part` until the file is whole, and is
+  carried on from what is there.
+- **Any other WebDAV share** is sent each file in one request, as `.<name>.part`, and the file is
+  given its name when the last byte has landed, so a half-sent film is never mistaken for a whole
+  one. Such a server cannot be asked how far a file got: a file that is interrupted or paused
+  **begins again**, and a recording that is cut off keeps nothing. *Save and test* says when a
+  share is of this kind.
+
+A file already there at the same path and size is not sent again, so saving a folder twice only
+fetches what is new.
 
 Saving carries on **with the app closed**: a foreground service keeps the process, the CPU and the
 Wi-Fi up, shows progress in a notification, and keeps the portal session alive. Films go one at a
 time; a recording runs alongside. Things to know:
 
-- SAND Harbor must be a version whose WebDAV share takes a file in parts (it says so when asked;
-  *Save and test* tells you if it does not). Other WebDAV servers are not supported.
+- One place at a time: everything queued goes to the place set in Settings.
+- A NAS is reached over WebDAV. SMB and NFS are not spoken; on the web app a NAS mounted on the
+  server is a folder like any other.
+- A recording's length is not known beforehand, so a plain WebDAV server must accept a `PUT`
+  without a `Content-Length`. Most do; one that does not says so and the recording fails.
 - A recording is a second stream. On an account that allows one stream at a time, the channel on
   screen may stop while one records, or the recording may be refused.
 - Sizes come from the stream server. An HLS stream has no size until it has been read, and is saved
@@ -265,7 +286,7 @@ stalker-cli/     a terminal smoke test on top of it
 profiles/        Profile model, editor validation, DataStore persistence
 catalog/         channel cache in Room (12 h), now/next cache (15 min, paced)
 player/          retry rules (PlaybackSupervisor) and the Media3 wrapper
-webdav/          pure Kotlin/JVM: a WebDAV share that takes a file in parts (SAND Harbor's)
+webdav/          pure Kotlin/JVM: a WebDAV share, sent a file in parts (SAND Harbor's) or whole (any other)
 webdav-fake/     that share on MockWebServer, to test against
 vps/             pure Kotlin/JVM: the one way out to the portals, straight or by a VPS, and its setup
 vps-fake/        a VPS to test against: a real SSH server, and a Cobalt for it to install

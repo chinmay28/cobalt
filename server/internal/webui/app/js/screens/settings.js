@@ -6,25 +6,26 @@ import { useApp, useLoad, useSession, Button, Notice } from '../ui.js'
 import { problem } from '../messages.js'
 import { summary } from '../vps.js'
 import { standingLine } from '../control.js'
+import { FOLDER, SHARE, draftOf, isSet, kindOf, request, savedLine } from '../place.js'
 
 /**
- * Where films and recordings are saved: the address, user and password of a
- * WebDAV share, tried out by the server when they are saved.
+ * Where films and recordings are saved: a share on the network or a folder
+ * on the server, tried out by the server when it is saved.
  */
-function Share() {
+function Place() {
   const { api, nav, info } = useApp()
   const [kept, setKept] = useState(null)
-  const [draft, setDraft] = useState({ url: '', user: '', password: '', folder: '' })
+  const [draft, setDraft] = useState(draftOf(null))
   const [state, setState] = useState({ busy: false, error: null, done: '' })
   const [open, setOpen] = useState(false)
 
   const took = (got) => {
     setKept(got)
-    setDraft({ url: got.url || '', user: got.user || '', password: '', folder: got.folder || '' })
+    setDraft(draftOf(got))
   }
   useEffect(() => {
     let wanted = true
-    api.sand().then((got) => wanted && took(got), () => wanted && setKept({ url: '' }))
+    api.sand().then((got) => wanted && took(got), () => wanted && setKept({ configured: false }))
     return () => {
       wanted = false
     }
@@ -34,8 +35,9 @@ function Share() {
     event.preventDefault()
     setState({ busy: true, error: null, done: '' })
     try {
-      took(await api.saveSand(draft))
-      setState({ busy: false, error: null, done: 'Saved. The share answered and took a test file.' })
+      const got = await api.saveSand(request(draft))
+      took(got)
+      setState({ busy: false, error: null, done: savedLine(got) })
       setOpen(false)
     } catch (error) {
       setState({ busy: false, error, done: '' })
@@ -45,7 +47,7 @@ function Share() {
     setState({ busy: true, error: null, done: '' })
     try {
       await api.forgetSand()
-      took({ url: '' })
+      took({ configured: false })
       setState({ busy: false, error: null, done: 'Forgotten. Nothing that was saved has been touched.' })
     } catch (error) {
       setState({ busy: false, error, done: '' })
@@ -60,35 +62,50 @@ function Share() {
   </label>`
 
   if (!kept) return html`<p class="muted">Looking…</p>`
-  const set = !!kept.url
+  const set = isSet(kept)
+  const local = kindOf(kept) === FOLDER
   const failed = state.error && problem(state.error)
   return html`
-    ${set && !open && html`<dl class="facts">
-      <dt>Share</dt><dd>${kept.url}</dd>
-      <dt>User</dt><dd>${kept.user || '—'}</dd>
-      <dt>Folder</dt><dd>${kept.folder || 'The top of the share'}</dd>
-    </dl>`}
-    ${!set && !open && html`<p class="muted">Films, whole series and recordings of live channels can be saved to SAND Harbor’s WebDAV share on your
-      network. The Cobalt server fetches and sends them itself, so they carry on with this page closed.</p>`}
+    ${set && !open && (local
+      ? html`<dl class="facts">
+          <dt>Folder</dt><dd>${kept.path}</dd>
+          <dt>On</dt><dd>The Cobalt server</dd>
+        </dl>`
+      : html`<dl class="facts">
+          <dt>Share</dt><dd>${kept.url}</dd>
+          <dt>User</dt><dd>${kept.user || '—'}</dd>
+          <dt>Folder</dt><dd>${kept.folder || 'The top of the share'}</dd>
+        </dl>`)}
+    ${!set && !open && html`<p class="muted">Films, whole series and recordings of live channels can be saved to a share on your network
+      (SAND Harbor, a NAS, any WebDAV server) or to a folder on the Cobalt server, such as a drive plugged into it. The server
+      fetches and saves them itself, so they carry on with this page closed.</p>`}
     ${state.done && html`<p class="good">${state.done}</p>`}
     ${open && html`<form class="form" onSubmit=${save} novalidate>
-      ${input('url', 'Share address', 'As SAND shows it, for example http://sand.local:8080/dav/', { type: 'url', inputmode: 'url', placeholder: 'http://sand.local:8080/dav/' })}
-      ${input('user', 'User name', 'The share’s user', { autocomplete: 'username' })}
-      ${input('password', 'Password', set && kept.hasPassword ? 'Leave empty to keep the one already saved' : 'The share’s password', { type: 'password', autocomplete: 'current-password' })}
-      ${input('folder', 'Folder', 'Where in the share to put things; made if it is not there', { placeholder: 'Cobalt' })}
+      <p class="muted small label">Save to</p>
+      <div class="chips" data-focus-group>
+        <${Button} kind="chip" current=${draft.kind === SHARE} onPress=${() => setDraft({ ...draft, kind: SHARE })}>A share on the network<//>
+        <${Button} kind="chip" current=${draft.kind === FOLDER} onPress=${() => setDraft({ ...draft, kind: FOLDER })}>A folder on the server<//>
+      </div>
+      ${draft.kind === FOLDER
+        ? html`${input('path', 'Folder', 'Its whole path on the machine the Cobalt server runs on: a drive plugged into it, a NAS mounted on it. Made if it is not there. As a service, the server may write only under /mnt, /media and /srv.', { placeholder: '/mnt/nas/Cobalt' })}`
+        : html`
+          ${input('url', 'Share address', 'A WebDAV address: SAND shows its own as http://sand.local:8080/dav/, a NAS in its file-sharing settings', { type: 'url', inputmode: 'url', placeholder: 'http://sand.local:8080/dav/' })}
+          ${input('user', 'User name', 'The share’s user', { autocomplete: 'username' })}
+          ${input('password', 'Password', set && !local && kept.hasPassword ? 'Leave empty to keep the one already saved' : 'The share’s password', { type: 'password', autocomplete: 'current-password' })}
+          ${input('folder', 'Folder', 'Where in the share to put things; made if it is not there', { placeholder: 'Cobalt' })}`}
       ${failed && html`<${Notice} title=${failed.title} body=${failed.body} tone="bad" />`}
       <div class="row">
-        <button type="submit" class="button primary" data-focus disabled=${state.busy}>${state.busy ? 'Trying the share…' : 'Save and test'}</button>
+        <button type="submit" class="button primary" data-focus disabled=${state.busy}>${state.busy ? 'Trying it…' : 'Save and test'}</button>
         <${Button} onPress=${() => setOpen(false)}>Cancel<//>
-        ${info.demoShare && html`<${Button} kind="quiet" onPress=${() => setDraft({ ...info.demoShare, folder: 'Cobalt' })}>Fill in the demo share<//>`}
+        ${info.demoShare && html`<${Button} kind="quiet" onPress=${() => setDraft({ ...draft, kind: SHARE, ...info.demoShare, folder: 'Cobalt' })}>Fill in the demo share<//>`}
       </div>
       ${info.demoShare && html`<p class="muted small">This server was started with <code>--demo</code>: it has a pretend share of its own to try
         saving with. What goes to it is held in memory and gone when the server stops.</p>`}
     </form>`}
     ${!open && html`<div class="row">
-      <${Button} onPress=${() => setOpen(true)}>${set ? 'Change the share' : 'Set up a share'}<//>
+      <${Button} onPress=${() => setOpen(true)}>${set ? 'Change where to save' : 'Choose where to save'}<//>
       ${set && html`<${Button} onPress=${() => nav.push('downloads', {})}>Downloads and recordings<//>`}
-      ${set && html`<${Button} kind="danger" onPress=${forget} disabled=${state.busy}>Forget the share<//>`}
+      ${set && html`<${Button} kind="danger" onPress=${forget} disabled=${state.busy}>Forget it<//>`}
     </div>`}`
 }
 
@@ -151,8 +168,8 @@ export function Settings() {
       <${Vps} />
     </section>`}
     ${info.saves && html`<section>
-      <h2>Save to SAND</h2>
-      <${Share} />
+      <h2>Where to save</h2>
+      <${Place} />
     </section>`}
     <section>
       <h2>This screen</h2>

@@ -2,8 +2,6 @@ package io.cobalt.transfers
 
 import io.cobalt.stalker.Stream
 import io.cobalt.webdav.DavException
-import io.cobalt.webdav.Share
-import io.cobalt.webdav.WebDavClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -42,7 +40,7 @@ import java.util.concurrent.atomic.AtomicLong
  * - A file that is [State.PAUSED] is left where it is, on the share as in
  *   the list, until [resumeAll] has it wait its turn again; it is not
  *   [TransferJob.active], so nothing stays alive for it.
- * - [share] is read each time a job starts, so a change in Settings counts
+ * - [place] is read each time a job starts, so a change in Settings counts
  *   from the next job. [clock] is the wall clock, for when recordings end.
  * - [http] fetches from the portal's servers; [shareHttp] speaks to the share,
  *   which is at home however far the streams come.
@@ -51,7 +49,7 @@ public class TransferManager internal constructor(
     private val scope: CoroutineScope,
     private val store: TransferStore,
     private val links: LinkSource,
-    private val share: () -> Share?,
+    private val place: () -> Place?,
     private val http: OkHttpClient,
     private val clock: () -> Long,
     private val log: (String) -> Unit,
@@ -62,12 +60,12 @@ public class TransferManager internal constructor(
         scope: CoroutineScope,
         store: TransferStore,
         links: LinkSource,
-        share: () -> Share?,
+        place: () -> Place?,
         http: OkHttpClient,
         clock: () -> Long = System::currentTimeMillis,
         log: (String) -> Unit = {},
         shareHttp: OkHttpClient = http,
-    ) : this(scope, store, links, share, http, clock, log, Timing(), shareHttp)
+    ) : this(scope, store, links, place, http, clock, log, Timing(), shareHttp)
 
     private val lock = Any()
     private val list = MutableStateFlow<List<TransferJob>>(emptyList())
@@ -304,9 +302,9 @@ public class TransferManager internal constructor(
     /** One job, start to finish. Never throws but for cancellation. */
     private suspend fun work(id: String) {
         val job = list.value.firstOrNull { it.id == id } ?: return
-        val to = share()
+        val to = place()
         try {
-            if (to == null) throw TransferFailed("SAND is not set up. Add its address in Settings.")
+            if (to == null) throw TransferFailed("There is nowhere to save to. Choose where in Settings.")
             val meter = Meter()
             val fetch = Fetch(http.forOneTitle(), meter::read)
             val link: suspend () -> Stream = { links.link(job) }
@@ -321,13 +319,15 @@ public class TransferManager internal constructor(
                     }
                 }
             }
+            val into = to.open(shareHttp)
             val length = try {
-                Transfer(job, WebDavClient(to, shareHttp), source, timing, clock, endsAt::get, meter, log, { speed(id, it) }) {
+                Transfer(job, into, source, timing, clock, endsAt::get, meter, log, { speed(id, it) }) {
                     progress(id, it)
                 }.run()
             } finally {
                 synchronized(lock) { recorders.remove(id) }
                 source.close()
+                into.close()
             }
             end(id) { it.copy(state = State.DONE, sent = length, total = length, error = null) }
         } catch (e: CancellationException) {
@@ -340,7 +340,7 @@ public class TransferManager internal constructor(
         } catch (e: TransferFailed) {
             end(id) { it.copy(state = State.FAILED, error = e.message, retryable = e.again) }
         } catch (e: DavException) {
-            end(id) { it.copy(state = State.FAILED, error = e.error.message(to?.url.orEmpty())) }
+            end(id) { it.copy(state = State.FAILED, error = e.error.message(to?.name.orEmpty())) }
         } catch (e: Throwable) {
             log("job $id: $e")
             end(id) { it.copy(state = State.FAILED, error = "Something went wrong: ${e.message ?: e::class.simpleName}") }
@@ -349,13 +349,15 @@ public class TransferManager internal constructor(
 
     /** Has the share drop what it holds of [job]. Best effort: an upload nobody asks after is dropped there in time. */
     private suspend fun discard(job: TransferJob) {
-        val to = share() ?: return
+        val into = (place() ?: return).open(shareHttp)
         try {
-            withTimeoutOrNull(DISCARD_WITHIN) { WebDavClient(to, shareHttp).delete(job.path) }
+            withTimeoutOrNull(DISCARD_WITHIN) { into.delete(job.path) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             log("dropping ${job.title} from the share: ${e.message}")
+        } finally {
+            into.close()
         }
     }
 

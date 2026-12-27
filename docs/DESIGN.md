@@ -55,7 +55,7 @@ cobalt/
 ├── catalog/          # Android library: repository, Room cache, sync policy
 ├── profiles/         # Android library: profile model + DataStore persistence
 ├── player/           # Android library: Media3 wrapper, header injection, retry
-├── webdav/           # pure Kotlin/JVM: SAND Harbor's WebDAV share, a file in parts
+├── webdav/           # pure Kotlin/JVM: a WebDAV share, a file in parts (SAND Harbor's) or whole
 ├── webdav-fake/      # that share on MockWebServer, for tests
 ├── vps/              # pure Kotlin/JVM: the one way out to the portals, and going by a VPS (§18)
 ├── vps-fake/         # a VPS to test against
@@ -394,9 +394,10 @@ The modules, contracts and rules above are what the code does. Where it differs:
 
 
 
-## 16. Saving to SAND
+## 16. Saving films and recordings
 
-Films, folders of them, and live recordings are saved to SAND Harbor's WebDAV share from a
+Films, folders of them, and live recordings are saved to one place (§16.5): at first only SAND
+Harbor's WebDAV share, from a
 device with nowhere to keep them: a Fire TV stick has a few hundred megabytes free and a film
 is several gigabytes. So nothing is stored on the way. Bytes are read from the portal's stream
 server into one in-memory part, the part is sent, and the next is read.
@@ -477,13 +478,49 @@ which outlives the request; the caller asks again until `Stored`. Every failure 
 
 ### 16.4 Limits
 
-- Only a share that keeps SAND Harbor's contract; a plain WebDAV server is told apart by
-  `probe()` and refused.
+- One place at a time; there is no choosing per download.
+- A plain WebDAV server, told apart by `probe()`, has no way to be asked how far a file got: an
+  interrupted or paused file begins again, and a recording cut off keeps nothing (§16.5).
+- SMB and NFS are not spoken. A NAS is a WebDAV share, or on the server a mounted folder.
 - A recording is a second stream on the account.
 - On Android 12 and later a foreground service cannot be started from the background, so after
   the system kills the process the restarted service may run without its notification.
 - HTTPS to a share with a self-signed certificate is not trusted; use http on the LAN, or a
   certificate the device trusts.
+
+
+### 16.5 Places
+
+What the transfer loop needs of a place is five calls, `probe`, `mkdirs`, `putPart`, `ask` and
+`delete` (§16.1), and it never knew they were WebDAV. So a place is anything that keeps them
+(`Sink`), and the loop, the queue and the part sizes are the same for all three:
+
+| Place | `putPart` | `ask` | When cut off |
+|---|---|---|---|
+| A share that takes parts (`WebDavClient`) | a `PUT` with `Content-Range` | the share's count | carries on from the last whole part |
+| Any other WebDAV share (`WholeDavClient`) | the next piece of the body of one `PUT` to `.<name>.part`, kept open across parts; `MOVE` to the name after the last | `HEAD`: `Stored` if the file is there at that length, else `At(0)` | begins again |
+| A folder (`FolderSink`) | appended to `.<name>.part`; synced and renamed after the last | the part file's length | carries on from what is on disk |
+
+- **Which kind a share is, is asked, not set.** `DavSink` probes: `Upload-Parts` in the answer to
+  `OPTIONS` means parts, its absence means whole. `ShareInfo.whole` carries that to Settings, which
+  says what it costs.
+- **A file is never under its own name until it is whole.** A server that keeps what it got of a
+  `PUT` that was cut off would otherwise leave a short film that a later `ask` could only tell
+  from a whole one by its length, and a person not at all.
+- **A part out of place is answered, not obeyed.** Both new sinks answer `At(where they are)`, as
+  the share does with `409`, and the loop reads the source again from there.
+- **A recording** has no length, so the one `PUT` has none either and goes chunked; a server that
+  wants a `Content-Length` (`411`) is told apart and the failure says so.
+- **Android's folders** (`LocalPlaces.offered`): `Download/Cobalt TV`, which needs
+  `WRITE_EXTERNAL_STORAGE` asked for before Android 11 and nothing after, and the app's own folder
+  on each further volume, which is all an app may write to on a USB drive or SD card without the
+  system's folder picker; a picker's folder is not a path, and would need a fourth sink.
+- **The server's folder** is any absolute path. The page can set it, so the page can have the
+  server write under whatever its user can write to. The unit keeps that small: the disk is
+  read-only to the service but for its state and `/mnt`, `/media` and `/srv` (`ReadWritePaths`).
+- **What is kept** adds and renames nothing: Android's `save_to_kind` and `save_to_dir` beside the
+  address and password, the server's `kind` and `path` in `sand.json` and on `/api/sand`. Without a
+  kind it is a share, as it was.
 
 ## 17. In a browser, on a Raspberry Pi (`server/`)
 
@@ -546,14 +583,18 @@ Each is small, has one job, and is tested by itself.
   was watched, which categories are pinned), as named JSON values per
   portal, in a file each, bounded in size and number. The page reads them
   with the login and writes them one at a time.
-- **`webdav`**, **`transfers`**, **`save`**: saving to SAND, ported from the
-  Kotlin modules of the same names with their tests (§12–§13). `webdav` sends
-  a file to SAND Harbor's share in parts; `transfers` is the queue (`Manager`:
+- **`webdav`**, **`localdir`**, **`sink`**, **`transfers`**, **`save`**: saving,
+  ported from the Kotlin modules with their tests (§12–§13, §16.5). `sink.Sink` is
+  the contract a place keeps and `sink.Place` opens one: `webdav.Open` for a
+  share (`Client` sends a file to SAND Harbor's in parts, `Whole` sends it in one
+  request to any other, `Either` asks which), `localdir.Folder` for a folder on
+  the server; `transfers` is the queue (`Manager`:
   one file at a time, a part of at most 16 MiB in memory, picked up from the
   share's own count after a dropped network or a restart, kept in
   `transfers.json`); `save` works out what a folder holds and how large
   (`Planner`, at most 500 files), what each file is called, and keeps the
-  share's settings (`sand.json`, mode 0600). `api.Saving` puts them behind
+  settings (`sand.json`, mode 0600: a share's as they always were, a folder's
+  as `kind: "folder"` and `path`, which a version from before reads as no share). `api.Saving` puts them behind
   the routes listed at `Saving.Routes`: a share is tried (a test file written
   and removed) before it is kept, a kept password is only ever sent to the
   server it was given for, and neither it nor a portal's link reaches a page

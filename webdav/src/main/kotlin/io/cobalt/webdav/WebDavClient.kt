@@ -28,7 +28,7 @@ import kotlin.coroutines.resumeWithException
  * - Paths are lists of names under the share's folder, as people would read
  *   them; the client does the escaping.
  */
-public class WebDavClient(private val share: Share, http: OkHttpClient) {
+public class WebDavClient(private val share: Share, http: OkHttpClient) : Sink {
 
     /** For the requests that carry nothing: an answer is seconds away or not coming. */
     private val control: OkHttpClient = http.newBuilder()
@@ -53,12 +53,15 @@ public class WebDavClient(private val share: Share, http: OkHttpClient) {
 
     private val credentials = Credentials.basic(share.user, share.password, Charsets.UTF_8)
 
+    /** Does nothing: nothing is held between requests. */
+    override fun close() {}
+
     /**
      * Asks the share what it is, and makes its folder if it is not there:
      * what the Test button does. Throws [DavError.NotWebDav] or
      * [DavError.NoParts] for a server files cannot be saved to this way.
      */
-    public suspend fun probe(): ShareInfo {
+    override suspend fun probe(): ShareInfo {
         val base = base()
         val answer = send(control, request(base).method("OPTIONS", null))
         refuse(answer)
@@ -72,7 +75,7 @@ public class WebDavClient(private val share: Share, http: OkHttpClient) {
      * Makes [folders], one inside the next, under the share's folder. Those
      * already there are left as they are.
      */
-    public suspend fun mkdirs(folders: List<String>) {
+    override suspend fun mkdirs(folders: List<String>) {
         var at = base()
         ensure(at, depth = 0)
         for (name in folders) {
@@ -94,13 +97,13 @@ public class WebDavClient(private val share: Share, http: OkHttpClient) {
      * kilobytes at a time and from another thread: for showing a speed, not
      * for counting what arrived, which only the answer says.
      */
-    public suspend fun putPart(
+    override suspend fun putPart(
         path: List<String>,
         start: Long,
         bytes: ByteArray,
         length: Int,
         total: Long?,
-        sent: ((Int) -> Unit)? = null,
+        sent: ((Int) -> Unit)?,
     ): PartAnswer {
         require(length in 1..bytes.size) { "a part holds at least one byte" }
         val range = "bytes $start-${start + length - 1}/${total ?: "*"}"
@@ -112,7 +115,7 @@ public class WebDavClient(private val share: Share, http: OkHttpClient) {
      * Asks how far the file at [path] has got. If [total] is given and that
      * is all of it, the share stores it: how a file of unknown length ends.
      */
-    public suspend fun ask(path: List<String>, total: Long?): PartAnswer {
+    override suspend fun ask(path: List<String>, total: Long?): PartAnswer {
         val answer = send(
             control,
             request(file(path)).header("Content-Range", "bytes */${total ?: "*"}").put(EMPTY),
@@ -121,10 +124,72 @@ public class WebDavClient(private val share: Share, http: OkHttpClient) {
     }
 
     /** Gives up the upload to [path], and removes the file if one is stored there. Neither being there is fine. */
-    public suspend fun delete(path: List<String>) {
+    override suspend fun delete(path: List<String>) {
         val answer = send(control, request(file(path)).delete())
         if (answer.code == 404) return
         refuse(answer)
+    }
+
+    // --- what WholeDavClient borrows: the same folders, addresses and refusals ---
+
+    /** Asks the server whether it is a WebDAV share at all, and makes the share's folder. */
+    internal suspend fun probeFolder() {
+        val base = base()
+        val answer = send(control, request(base).method("OPTIONS", null))
+        refuse(answer)
+        if (answer.header("DAV") == null) fail(DavError.NotWebDav)
+        ensure(base, depth = 0)
+    }
+
+    /** A request for the file at [path], with the password on it. */
+    internal fun toFile(path: List<String>): Request.Builder = request(file(path))
+
+    /** Whether the share takes a file in parts. Nothing else is asked of it: no folder is made. */
+    internal suspend fun takesParts(): Boolean {
+        val answer = send(control, request(base()).method("OPTIONS", null))
+        refuse(answer)
+        return answer.header(PARTS)?.let(::maxSize) != null
+    }
+
+    /** Gives the file at [from] the name at [to], over whatever has it. */
+    internal suspend fun move(from: List<String>, to: List<String>) {
+        val answer = send(
+            control,
+            request(file(from)).header("Destination", file(to).toString()).header("Overwrite", "T").method("MOVE", null),
+        )
+        when (answer.code) {
+            409 -> fail(DavError.NoFolder)
+            403 -> fail(DavError.Denied)
+            507 -> fail(DavError.Full)
+            404, 405, 501 -> fail(DavError.Refused(answer.code, "this server would not give the file its name once it had it"))
+            else -> refuse(answer)
+        }
+    }
+
+    /** How long the file at [path] is on the share; null if it is not there. */
+    internal suspend fun length(path: List<String>): Long? {
+        val answer = send(control, request(file(path)).head())
+        return when {
+            answer.code == 200 -> answer.header("Content-Length")?.trim()?.toLongOrNull()
+            answer.code == 401 -> fail(DavError.WrongPassword)
+            answer.code >= 500 || answer.code == 429 -> {
+                refuse(answer)
+                null
+            }
+            else -> null
+        }
+    }
+
+    /** The failure an answer comes to; null for 2xx. */
+    internal fun refusal(code: Int, body: String): DavError? = when (code) {
+        in 200..299 -> null
+        401 -> DavError.WrongPassword
+        404, 405 -> DavError.NotWebDav
+        413 -> DavError.TooLarge
+        423 -> DavError.Locked
+        429 -> DavError.Busy
+        502 -> DavError.StoreFailed(body)
+        else -> DavError.Refused(code, body)
     }
 
     // ---------------------------------------------------------------------
@@ -171,16 +236,7 @@ public class WebDavClient(private val share: Share, http: OkHttpClient) {
 
     /** Throws for an answer that is a refusal; returns for 2xx. */
     private fun refuse(answer: Answer) {
-        when (answer.code) {
-            in 200..299 -> return
-            401 -> fail(DavError.WrongPassword)
-            404, 405 -> fail(DavError.NotWebDav)
-            413 -> fail(DavError.TooLarge)
-            423 -> fail(DavError.Locked)
-            429 -> fail(DavError.Busy)
-            502 -> fail(DavError.StoreFailed(answer.body))
-            else -> fail(DavError.Refused(answer.code, answer.body))
-        }
+        refusal(answer.code, answer.body)?.let { fail(it) }
     }
 
     /**

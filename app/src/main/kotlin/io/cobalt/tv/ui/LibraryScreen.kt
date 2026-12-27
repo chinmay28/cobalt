@@ -188,7 +188,7 @@ fun LibraryScreen(vm: AppViewModel, here: Screen.Library) {
         vm, session, Destination.LIBRARY,
         hint = listOfNotNull(
             if (state.section.live) "OK  Play" else "OK  Play or open",
-            "Hold OK  Save to SAND".takeUnless { state.section.live },
+            "Hold OK  Save".takeUnless { state.section.live },
             "≡  Categories".takeIf { state.section.hasCategories },
             if (state.stack.size > 1) "Back  Up a level" else "Back  Live TV",
         ).joinToString("     "),

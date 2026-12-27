@@ -1,5 +1,6 @@
 package io.cobalt.webdav.fake
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -170,7 +171,23 @@ public class FakeShare(
                 }
                 if (upload || file || folder) MockResponse().setResponseCode(204) else text(404, "nothing there")
             }
-            "GET", "HEAD" -> files[clean]?.let { MockResponse().setResponseCode(200).setBody(Buffer().write(it)) } ?: text(404, "nothing there")
+            "GET" -> files[clean]?.let { MockResponse().setResponseCode(200).setBody(Buffer().write(it)) } ?: text(404, "nothing there")
+            // The headers a GET would have, and no body.
+            "HEAD" -> files[clean]?.let { MockResponse().setResponseCode(200).setHeader("Content-Length", it.size) }
+                ?: MockResponse().setResponseCode(404)
+            // A file takes another name, over whatever had it: how a server
+            // that takes no parts is given a file that is whole or not there.
+            "MOVE" -> {
+                val file = files[clean] ?: return text(404, "nothing there")
+                val to = request.getHeader("Destination")?.toHttpUrlOrNull()?.pathSegments?.filter { it.isNotEmpty() }.orEmpty()
+                if (to.size < 2 || to.first() != PREFIX.trim('/')) return text(502, "the destination is not on the share")
+                val dest = "/" + to.drop(1).joinToString("/")
+                if (parent(dest) !in folders) return text(409, "the folder is not there")
+                val replaced = dest in files
+                files.remove(clean)
+                files[dest] = file
+                MockResponse().setResponseCode(if (replaced) 204 else 201)
+            }
             "PUT" -> if (range == null) putWhole(clean, request) else putPart(clean, range, request)
             else -> text(405, "not a method the share takes")
         }
