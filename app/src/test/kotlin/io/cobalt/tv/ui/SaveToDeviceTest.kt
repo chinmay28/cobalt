@@ -40,6 +40,9 @@ class SaveToDeviceTest : AppScenario() {
         rule.runOnUiThread {
             vm.saveProfile(null, ProfileDraft(name = "Living room", portalUrl = portal.url, mac = "00:1A:79:00:00:01"))
         }
+        // The wall of categories first; All is every channel.
+        waitForText("7 categories")
+        tap("All")
         waitForText("Harbour News 24")
 
         // Settings offers the device's folders beside the share; choosing one tries it and keeps it.
@@ -60,6 +63,9 @@ class SaveToDeviceTest : AppScenario() {
 
         tap("Library")
         rule.waitUntil(10_000) { vm.screen == Screen.Library(MediaSection.VOD) }
+        // The library starts on the wall of the section's categories.
+        waitForText("Drama")
+        tap("All")
         waitForText("The Long Harbour")
         rule.onNode(hasText("The Long Harbour") and hasClickAction()).performTouchInput { longClick() }
         rule.waitUntil(10_000) { vm.dialog == SaveDialog.Download }
